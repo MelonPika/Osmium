@@ -1,0 +1,52 @@
+using System.Net.Http.Json;
+
+namespace Osmium.App.Services;
+
+internal sealed record UpdateRelease(string Version, string? Notes, Dictionary<string, string>? Downloads)
+{
+    public Uri? GetDownloadUri(string kind)
+    {
+        return Downloads != null &&
+               Downloads.TryGetValue(kind, out var link) &&
+               Uri.TryCreate(link, UriKind.Absolute, out var uri) &&
+               uri.Scheme == Uri.UriSchemeHttps &&
+               uri.Host.Length > 0 && uri.UserInfo.Length == 0
+            ? uri
+            : null;
+    }
+}
+
+internal static class UpdateService
+{
+    private sealed record UpdateResponse(bool Ok, UpdateRelease? Data);
+
+    private static readonly HttpClient Client = new(new HttpClientHandler
+    {
+        AllowAutoRedirect = false,
+        Proxy = Osmium.Core.Network.LocalProxyPolicy.Instance
+    })
+    {
+        Timeout = TimeSpan.FromSeconds(8),
+        MaxResponseContentBufferSize = 128 * 1024
+    };
+
+    public static async Task<UpdateRelease?> CheckAsync(Uri endpoint, string currentVersion, CancellationToken token)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
+        if (!string.IsNullOrWhiteSpace(currentVersion))
+        {
+            request.Headers.TryAddWithoutValidation("X-Client-Version", currentVersion.Trim());
+        }
+
+        using var response = await Client.SendAsync(request, token).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        var manifest = await response.Content.ReadFromJsonAsync<UpdateResponse>(cancellationToken: token)
+            .ConfigureAwait(false);
+        var release = manifest is { Ok: true } ? manifest.Data : null;
+        var latest = Osmium.Core.Models.AppVersionInfo.ParseFourPart(release?.Version);
+        var current = Osmium.Core.Models.AppVersionInfo.ParseFourPart(currentVersion);
+        return release != null && latest != null && current != null && latest > current
+            ? release
+            : null;
+    }
+}
