@@ -12,7 +12,7 @@
 
 **If you find this project helpful, please consider giving it a Star to support ongoing development.**
 
-- [Web Client](https://web.osmiumremote.org) - [OsmiumWeb Repository](https://github.com/OsmiumRemote/OsmiumWeb)
+- [Web Client](https://web.osmiumremote.org) - [OsmiumWeb Repository](https://github.com/OsmiumRemote/OsmiumWeb) - [OsmiumServer](https://github.com/OsmiumRemote/OsmiumServer)
 
 - [简体中文](./README-CN.md)
 
