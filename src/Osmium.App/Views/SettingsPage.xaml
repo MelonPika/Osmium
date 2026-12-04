@@ -61,6 +61,7 @@
                 <NavigationViewItem x:Name="NavTabNetwork" Tag="Network" />
                 <NavigationViewItem x:Name="NavTabDevices" Tag="Devices" />
                 <NavigationViewItem x:Name="NavTabAdvanced" Tag="Advanced" />
+                <NavigationViewItem x:Name="NavTabSponsor" Tag="Sponsor" />
                 <NavigationViewItem x:Name="NavTabAbout" Tag="About" />
             </NavigationView.MenuItems>
         </NavigationView>
@@ -1237,6 +1238,41 @@
                         </StackPanel>
                     </StackPanel>
 
+
+                    <StackPanel x:Name="PanelSponsor" Visibility="Collapsed">
+                        <StackPanel.RenderTransform>
+                            <TranslateTransform x:Name="PanelSponsorTranslate" />
+                        </StackPanel.RenderTransform>
+
+                        <Border Style="{StaticResource OsmiumCardContainerStyle}" Padding="20">
+                            <StackPanel Spacing="12">
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Image Source="ms-appx:///Assets/icons/afdian.png"
+                                           Width="34"
+                                           Height="34"
+                                           VerticalAlignment="Center"
+                                           AutomationProperties.AccessibilityView="Raw" />
+                                    <StackPanel Grid.Column="1" Spacing="4">
+                                        <HyperlinkButton x:Name="SponsorLink"
+                                                         NavigateUri="https://ifdian.net/a/codecubist/plan"
+                                                         HorizontalAlignment="Left"
+                                                         Padding="0" />
+                                        <TextBlock x:Name="SponsorQrHint"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                   TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Grid>
+                                <Image x:Name="SponsorQrImage"
+                                       Width="224"
+                                       Height="224"
+                                       HorizontalAlignment="Left" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
 
                     <StackPanel x:Name="PanelAbout" Spacing="8" Visibility="Collapsed">
                         <StackPanel.RenderTransform>

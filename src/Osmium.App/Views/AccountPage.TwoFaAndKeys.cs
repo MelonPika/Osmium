@@ -1,8 +1,8 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Osmium.App.Helpers;
 using Osmium.App.Services;
-using Osmium.Core.Helpers;
 using Osmium.Core.Models;
 using Windows.ApplicationModel.DataTransfer;
 
@@ -403,8 +403,7 @@ public sealed partial class AccountPage : Page
                     }
 
                     setupData = startRes.Data;
-                    bool[,] matrix = QrCodeEncoder.Encode(setupData.OtpAuthUri);
-                    qrImage.Source = RenderQrMatrixToBitmap(matrix, targetPixels: 352);
+                    qrImage.Source = QrCodeBitmap.Create(setupData.OtpAuthUri, targetPixels: 352);
                     secretBox.Text = setupData.Secret;
                     step = 1;
                     step1Panel.Visibility = Visibility.Collapsed;

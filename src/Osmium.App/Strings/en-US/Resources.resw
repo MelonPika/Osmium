@@ -144,7 +144,10 @@
   <data name="Tab_Video" xml:space="preserve"><value>Video</value></data>
   <data name="Tab_AudioInput" xml:space="preserve"><value>Audio &amp; Input</value></data>
   <data name="Tab_Network" xml:space="preserve"><value>Network</value></data>
+  <data name="Tab_Sponsor" xml:space="preserve"><value>Sponsor</value></data>
   <data name="Tab_About" xml:space="preserve"><value>About</value></data>
+  <data name="Set_SponsorLink" xml:space="preserve"><value>Sponsor on Afdian</value></data>
+  <data name="Set_SponsorQrHint" xml:space="preserve"><value>Scan the QR code with your phone to open Afdian</value></data>
   <data name="Set_Language" xml:space="preserve"><value>Language</value></data>
   <data name="Set_LangAuto" xml:space="preserve"><value>System Default</value></data>
   <data name="Set_LangZh" xml:space="preserve"><value>简体中文</value></data>

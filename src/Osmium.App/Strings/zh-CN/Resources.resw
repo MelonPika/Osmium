@@ -144,7 +144,10 @@
   <data name="Tab_Video" xml:space="preserve"><value>画面</value></data>
   <data name="Tab_AudioInput" xml:space="preserve"><value>音频与输入</value></data>
   <data name="Tab_Network" xml:space="preserve"><value>网络</value></data>
+  <data name="Tab_Sponsor" xml:space="preserve"><value>赞助</value></data>
   <data name="Tab_About" xml:space="preserve"><value>关于</value></data>
+  <data name="Set_SponsorLink" xml:space="preserve"><value>在爱发电赞助</value></data>
+  <data name="Set_SponsorQrHint" xml:space="preserve"><value>用手机扫描二维码打开爱发电</value></data>
   <data name="Set_Language" xml:space="preserve"><value>界面语言</value></data>
   <data name="Set_LangAuto" xml:space="preserve"><value>跟随系统</value></data>
   <data name="Set_LangZh" xml:space="preserve"><value>简体中文</value></data>

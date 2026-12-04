@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
@@ -13,11 +14,12 @@ namespace Osmium.App.Views;
 
 public sealed partial class SettingsPage : Page
 {
-    private const int TabCount = 9;
+    private const int TabCount = 10;
     private const int CaptureSecurityTabIndex = 1;
     private const int RemotePowerTabIndex = 2;
     private const int VideoTabIndex = 3;
     private const int DevicesTabIndex = 6;
+    private const int SponsorTabIndex = 8;
 
     private static bool IsHostLockedTab(int index)
         => index is CaptureSecurityTabIndex or RemotePowerTabIndex;
@@ -30,6 +32,7 @@ public sealed partial class SettingsPage : Page
     public SettingsPage()
     {
         InitializeComponent();
+        SponsorQrImage.Source = QrCodeBitmap.Create(SponsorLink.NavigateUri.AbsoluteUri, targetPixels: 224);
         Loaded += SettingsPage_Loaded;
         Unloaded += SettingsPage_Unloaded;
         LocalizationService.LanguageChanged += () => DispatcherQueue.TryEnqueue(() =>
@@ -370,7 +373,8 @@ public sealed partial class SettingsPage : Page
         "Network" => 5,
         "Devices" => 6,
         "Advanced" => 7,
-        "About" => 8,
+        "Sponsor" => SponsorTabIndex,
+        "About" => 9,
         _ => -1
     };
 
@@ -384,6 +388,7 @@ public sealed partial class SettingsPage : Page
         5 => NavTabNetwork,
         6 => NavTabDevices,
         7 => NavTabAdvanced,
+        SponsorTabIndex => NavTabSponsor,
         _ => NavTabAbout
     };
 
@@ -397,6 +402,7 @@ public sealed partial class SettingsPage : Page
         5 => (PanelNetwork, PanelNetworkTranslate),
         6 => (PanelDevices, PanelDevicesTranslate),
         7 => (PanelAdvanced, PanelAdvancedTranslate),
+        SponsorTabIndex => (PanelSponsor, PanelSponsorTranslate),
         _ => (PanelAbout, PanelAboutTranslate)
     };
 
@@ -553,7 +559,11 @@ public sealed partial class SettingsPage : Page
         NavTabNetwork.Content = LocalizationService.GetString("Tab_Network");
         NavTabDevices.Content = LocalizationService.GetString("Tab_Devices");
         NavTabAdvanced.Content = LocalizationService.GetString("Tab_Advanced");
+        NavTabSponsor.Content = LocalizationService.GetString("Tab_Sponsor");
         NavTabAbout.Content = LocalizationService.GetString("Tab_About");
+        SponsorLink.Content = LocalizationService.GetString("Set_SponsorLink");
+        SponsorQrHint.Text = LocalizationService.GetString("Set_SponsorQrHint");
+        AutomationProperties.SetName(SponsorQrImage, SponsorQrHint.Text);
 
         RowLanguage.Title = LocalizationService.GetString("Set_Language");
         RowTheme.Title = LocalizationService.GetString("Set_Theme");
