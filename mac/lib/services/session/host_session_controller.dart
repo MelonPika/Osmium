@@ -645,6 +645,7 @@ class HostSessionController extends ChangeNotifier {
         'targetClientDeviceId': request.clientId,
         'hostPublicKey': key.publicKeyBase64,
         'hostChallengeNonce': base64Encode(nonce),
+        'boundAuth': true,
         'enableEncryption': request.encrypted,
         'webrtcSupported': false,
       })) {
@@ -652,8 +653,12 @@ class HostSessionController extends ChangeNotifier {
       }
       final proof = await auth;
       if (!attempt.active || proof == null) return;
-      if (!_validTag(proof.$3, material.authTag32) &&
-          (fixedTag == null || !_validTag(proof.$3, fixedTag))) {
+      final expected = proof.$4 ? material.bindSignalingAuthTag() : material.authTag32;
+      final expectedFixed = fixedTag != null && proof.$4
+          ? material.bindSignalingAuthTag(fixedTag)
+          : fixedTag;
+      if (!_validTag(proof.$3, expected) &&
+          (expectedFixed == null || !_validTag(proof.$3, expectedFixed))) {
         return _reject(
           request,
           'INVALID_ACCESS_CODE',
@@ -1343,6 +1348,7 @@ class HostSessionController extends ChangeNotifier {
         'targetClientDeviceId': request.clientId,
         'hostPublicKey': key.publicKeyBase64,
         'hostChallengeNonce': base64Encode(nonce),
+        'boundAuth': true,
         'enableEncryption': request.encrypted,
         'webrtcSupported': false,
         'relayOnly': relayOnly,
@@ -1351,7 +1357,8 @@ class HostSessionController extends ChangeNotifier {
       }
       final proof = await auth;
       if (!rt.active || proof == null) return;
-      if (!_validTag(proof.$3, material.authTag32)) {
+      final expected = proof.$4 ? material.bindSignalingAuthTag() : material.authTag32;
+      if (!_validTag(proof.$3, expected)) {
         return _reject(
           request,
           'INVALID_ACCESS_CODE',
@@ -1952,7 +1959,10 @@ class _HostRelay {
     bool closed() => !attempt.active || _closed || cancelled?.call() == true;
     WebSocket? opened;
     try {
-      final ws = await openRelaySocket(_signaling.connectSocket(uri, headers: relayAdmissionHeaders(allocation, ticket)));
+      final headers = relayAdmissionHeaders(allocation, ticket);
+      final ws = await openVerifiedRelaySocket(
+        uri, allocation?.node?.address, () => _signaling.connectSocket(uri, headers: headers), headers,
+      );
       if (closed()) {
         await ws.close();
         return false;

@@ -169,6 +169,8 @@ public sealed class ExtendedDisplayInviteReplyEventArgs : EventArgs
 
 public sealed class ConnectChallengeEventArgs : EventArgs
 {
+    public bool BoundAuth { get; init; }
+
     public bool EncryptionRequired
     {
         get;
@@ -244,6 +246,8 @@ public sealed class ConnectChallengeEventArgs : EventArgs
 
 public sealed class ConnectAuthEventArgs : EventArgs
 {
+    public bool BoundAuth { get; init; }
+
     public required string SessionId
     {
         get;
@@ -502,7 +506,7 @@ public sealed class ChatSignalEventArgs : EventArgs
 
 internal sealed record RelayQueueStatus(string SessionId, string Channel, int Position, int Total);
 
-internal sealed record RelayNodeInfo(string Label, string Location, string Isp);
+internal sealed record RelayNodeInfo(string Label, string Location, string Isp, string Address = "");
 
 public sealed class RelayFallbackEventArgs : EventArgs
 {
@@ -1278,6 +1282,7 @@ public sealed partial class SignalingClient : IDisposable
             targetDeviceId,
             clientName = _deviceName,
             clientPublicKey = clientPublicKeyBase64,
+            boundAuth = true,
             enableEncryption,
             ltoken = string.IsNullOrWhiteSpace(ltoken) ? _ltoken : ltoken,
             sameAccountConnect,
@@ -1303,6 +1308,7 @@ public sealed partial class SignalingClient : IDisposable
             targetClientDeviceId,
             hostPublicKey = hostPublicKeyBase64,
             hostChallengeNonce = hostChallengeNonceBase64,
+            boundAuth = true,
             enableEncryption,
             webrtcSupported,
             relayOnly

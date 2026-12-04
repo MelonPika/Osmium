@@ -829,7 +829,9 @@ class RemoteSessionController extends ChangeNotifier {
       final authSent = signaling.sendConnectAuth(
         sessionId: sid,
         targetDeviceId: req.targetDeviceId,
-        authTagBase64: material.authTagBase64,
+        authTagBase64: challenge.boundAuth
+            ? base64Encode(material.bindSignalingAuthTag())
+            : material.authTagBase64,
         candidatesJson: relayOnly ? '[]' : localCandidatesJson,
         audioCandidatesJson: relayOnly ? '[]' : localAudioCandidatesJson,
       );
@@ -1307,7 +1309,10 @@ class RemoteSessionController extends ChangeNotifier {
         routeId: allocation?.routeId,
       );
 
-      final ws = await openRelaySocket(WebSocket.connect(relayUri.toString(), headers: relayAdmissionHeaders(allocation, relayToken)));
+      final headers = relayAdmissionHeaders(allocation, relayToken);
+      final ws = await openVerifiedRelaySocket(
+        relayUri, allocation?.node?.address, () => WebSocket.connect(relayUri.toString(), headers: headers), headers,
+      );
       if (aborted() || _transportHandle == null) {
         await ws.close();
         return false;
@@ -1652,7 +1657,10 @@ class RemoteSessionController extends ChangeNotifier {
         routeId: allocation?.routeId,
       );
 
-      final ws = await openRelaySocket(WebSocket.connect(relayUri.toString(), headers: relayAdmissionHeaders(allocation, relayToken)));
+      final headers = relayAdmissionHeaders(allocation, relayToken);
+      final ws = await openVerifiedRelaySocket(
+        relayUri, allocation?.node?.address, () => WebSocket.connect(relayUri.toString(), headers: headers), headers,
+      );
       final audioAddr = audioTransport.address;
       if (aborted() || _audioTransportHandle?.address != audioAddr) {
         await ws.close();

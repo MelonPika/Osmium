@@ -2028,9 +2028,6 @@ namespace osmium::mobile
         }
         {
             std::lock_guard<std::mutex> rl(m_RecvCryptoMutex);
-            m_FirstRecvSeq = 0;
-            m_MaxRecvSeq = 0;
-            m_RecvWindowMask = 0;
             m_WinStartMs = 0;
             m_WinRecv = 0;
             m_WinLost = 0;
@@ -2211,6 +2208,8 @@ namespace osmium::mobile
 
     bool MobileTransport::RecordReceivedSequence(uint64_t seq)
     {
+        std::lock_guard<std::mutex> lock(m_RecvCryptoMutex);
+        if (!m_ReplayWindow.Accept(seq)) return false;
         uint64_t newlyLost = 0;
         if (m_MaxRecvSeq == 0)
         {
@@ -2252,14 +2251,9 @@ namespace osmium::mobile
         else
         {
             uint64_t diff = m_MaxRecvSeq - seq;
-            // Windows tolerates reordering up to 4096 packets; only the last
-            // 64 fit the bitmap, deeper-but-recent packets are still accepted.
-            if (diff >= 4096) return false;
             if (diff < 64)
             {
-                uint64_t bit = 1ULL << diff;
-                if ((m_RecvWindowMask & bit) != 0) return false;
-                m_RecvWindowMask |= bit;
+                m_RecvWindowMask |= 1ULL << diff;
             }
         }
         m_RecvPacketCount.fetch_add(1, std::memory_order_relaxed);

@@ -227,9 +227,17 @@ public sealed partial class P2PCoordinator : IDisposable
                     return;
                 }
 
+                byte[] expectedTemp = tempTag;
+                byte[] expectedFixed = fixedTag;
+                if (authMsg.BoundAuth)
+                {
+                    aesKey = DeriveSessionAesKey(hostEcdh, clientPubBytes, sessionToken);
+                    expectedTemp = BindSignalingAuthTag(aesKey, tempTag);
+                    if (hasFixed) expectedFixed = BindSignalingAuthTag(aesKey, fixedTag);
+                }
                 bool tagMatched = receivedTag.Length == 32 &&
-                                  (CryptographicOperations.FixedTimeEquals(receivedTag, tempTag) ||
-                                   (hasFixed && CryptographicOperations.FixedTimeEquals(receivedTag, fixedTag)));
+                                  (CryptographicOperations.FixedTimeEquals(receivedTag, expectedTemp) ||
+                                   (hasFixed && CryptographicOperations.FixedTimeEquals(receivedTag, expectedFixed)));
                 if (!tagMatched)
                 {
                     _log.Warn($"Rejected incoming connection from {args.ClientDeviceId}: invalid access code");
@@ -281,7 +289,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     }
 
                     bridgeReadyReached = true;
-                    aesKey = DeriveSessionAesKey(hostEcdh, clientPubBytes, sessionToken);
+                    aesKey ??= DeriveSessionAesKey(hostEcdh, clientPubBytes, sessionToken);
                     if (audioTransport != IntPtr.Zero)
                     {
                         byte[] audioAesKey = DeriveAudioAesKey(aesKey);
@@ -436,7 +444,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         }
                     }
 
-                    aesKey = DeriveSessionAesKey(hostEcdh, clientPubBytes, sessionToken);
+                    aesKey ??= DeriveSessionAesKey(hostEcdh, clientPubBytes, sessionToken);
                     chatSupported = bridge.ChatSupported;
                     chatStunHost = !string.IsNullOrWhiteSpace(bridge.StunHost) ? bridge.StunHost : (stunHost ?? string.Empty);
                     chatStunPort = bridge.StunPort > 0 ? bridge.StunPort : stunPort;

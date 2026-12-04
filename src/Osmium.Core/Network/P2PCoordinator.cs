@@ -898,6 +898,17 @@ public sealed partial class P2PCoordinator : IDisposable
         }
     }
 
+    private static byte[] BindSignalingAuthTag(byte[] aesKey, byte[] authTag)
+    {
+        ReadOnlySpan<byte> context = "OSM1-CONNECT-AUTH-V2"u8;
+        Span<byte> input = stackalloc byte[context.Length + 32];
+        context.CopyTo(input);
+        authTag.CopyTo(input[context.Length..]);
+        byte[] bound = HMACSHA256.HashData(aesKey, input);
+        CryptographicOperations.ZeroMemory(input);
+        return bound;
+    }
+
     public Task<(bool success, string message)> ConnectToSameAccountDeviceAsync(
         string targetDeviceId,
         bool viewOnly,
@@ -1280,7 +1291,7 @@ public sealed partial class P2PCoordinator : IDisposable
                 if (!await _signaling.SendConnectAuthAsync(
                         sessionId,
                         normalizedTarget,
-                        Convert.ToBase64String(authTag),
+                        Convert.ToBase64String(challenge.BoundAuth ? BindSignalingAuthTag(aesKey, authTag) : authTag),
                         relayOnly ? "[]" : localCandidatesJson,
                         relayOnly ? "[]" : localAudioCandidatesJson,
                         ct))

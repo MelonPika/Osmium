@@ -454,7 +454,13 @@ public sealed partial class P2PCoordinator : IDisposable
                     return;
                 }
 
-                if (receivedTag.Length != 32 || !CryptographicOperations.FixedTimeEquals(receivedTag, tempTag))
+                byte[] expectedTag = tempTag;
+                if (authMsg.BoundAuth)
+                {
+                    aesKey = DeriveSessionAesKey(hostEcdh, clientPubBytes, sessionToken);
+                    expectedTag = BindSignalingAuthTag(aesKey, tempTag);
+                }
+                if (receivedTag.Length != 32 || !CryptographicOperations.FixedTimeEquals(receivedTag, expectedTag))
                 {
                     await _signaling.SendConnectRejectAsync(args.SessionId, args.ClientDeviceId, "INVALID_ACCESS_CODE", "Auth failed");
                     return;
@@ -499,7 +505,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     }
                 }
 
-                aesKey = DeriveSessionAesKey(hostEcdh, clientPubBytes, sessionToken);
+                aesKey ??= DeriveSessionAesKey(hostEcdh, clientPubBytes, sessionToken);
                 NativeMethods.Osmium_SetTransportPunchHint(transport, bridge.PunchDelayMs, bridge.SamePublicNetwork ? 1 : 0);
 
                 int transportRoute = 0;

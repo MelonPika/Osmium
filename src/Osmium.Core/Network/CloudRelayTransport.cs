@@ -40,9 +40,6 @@ public sealed class CloudRelayTransport : IDisposable
         Volatile.Write(ref s_silenceTimeoutMs, Math.Clamp(silenceTimeoutMs, 2000, 15000));
     }
 
-    private static readonly ConcurrentDictionary<string, (IPAddress[] Addrs, long ExpiresTickMs)> RelayDnsCache =
-        new(StringComparer.OrdinalIgnoreCase);
-
     private readonly IntPtr _nativeTransport;
     private readonly LoggingService _log;
     private readonly string _relayLabel;
@@ -361,15 +358,39 @@ public sealed class CloudRelayTransport : IDisposable
             using var connectTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
             using var connectLinked =
                 CancellationTokenSource.CreateLinkedTokenSource(linked.Token, connectTimeout.Token);
+            var verifiedRelayIp = IPAddress.TryParse(allocation?.Node?.Address, out var address) &&
+                                  address.AddressFamily == AddressFamily.InterNetwork ? address : null;
 
             using var handler = new SocketsHttpHandler
             {
                 Proxy = LocalProxyPolicy.Instance,
+                UseProxy = verifiedRelayIp == null,
                 AllowAutoRedirect = allocation == null,
                 ConnectCallback = async (context, token) =>
                 {
                     string host = context.DnsEndPoint.Host;
                     int port = context.DnsEndPoint.Port;
+                    if (verifiedRelayIp != null)
+                    {
+                        if (!string.Equals(host, relayUri.IdnHost, StringComparison.OrdinalIgnoreCase) || port != relayUri.Port)
+                            throw new InvalidOperationException("Relay endpoint changed");
+                        var relaySocket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp)
+                        {
+                            NoDelay = true,
+                            SendBufferSize = SocketBufferBytes,
+                            ReceiveBufferSize = SocketBufferBytes
+                        };
+                        try
+                        {
+                            await relaySocket.ConnectAsync(verifiedRelayIp, port, token);
+                            return new NetworkStream(relaySocket, ownsSocket: true);
+                        }
+                        catch
+                        {
+                            relaySocket.Dispose();
+                            throw;
+                        }
+                    }
                     Socket socket;
                     try
                     {
@@ -378,18 +399,9 @@ public sealed class CloudRelayTransport : IDisposable
                         {
                             v4Addrs = parsed.AddressFamily == AddressFamily.InterNetwork ? [parsed] : [];
                         }
-                        else if (RelayDnsCache.TryGetValue(host, out var cached) &&
-                                 Environment.TickCount64 < cached.ExpiresTickMs)
-                        {
-                            v4Addrs = cached.Addrs;
-                        }
                         else
                         {
                             v4Addrs = await Dns.GetHostAddressesAsync(host, AddressFamily.InterNetwork, token);
-                            if (v4Addrs.Length > 0)
-                            {
-                                RelayDnsCache[host] = (v4Addrs, Environment.TickCount64 + 300_000L);
-                            }
                         }
 
                         if (v4Addrs.Length > 0)

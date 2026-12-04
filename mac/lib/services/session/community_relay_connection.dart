@@ -144,6 +144,37 @@ class CommunityRelayConnection {
   }
 }
 
+Future<WebSocket> openVerifiedRelaySocket(
+  Uri endpoint,
+  String? address,
+  Future<WebSocket> Function() legacy,
+  Map<String, dynamic>? headers,
+) async {
+  if (address == null || address.isEmpty) return openRelaySocket(legacy());
+  final target = InternetAddress.tryParse(address);
+  if (target == null || target.type != InternetAddressType.IPv4) {
+    throw const FormatException('Invalid relay address');
+  }
+  final port = endpoint.hasPort ? endpoint.port : 443;
+  final client = HttpClient();
+  client.findProxy = (_) => 'DIRECT';
+  client.connectionFactory = (uri, proxyHost, proxyPort) {
+    if (proxyHost != null || uri.host != endpoint.host || uri.port != port) {
+      throw StateError('Relay endpoint changed');
+    }
+    return Socket.startConnect(target, port);
+  };
+  try {
+    return await openRelaySocket(WebSocket.connect(
+      endpoint.toString(),
+      headers: headers,
+      customClient: client,
+    ));
+  } finally {
+    client.close();
+  }
+}
+
 Future<WebSocket> openRelaySocket(Future<WebSocket> opening) async {
   var expired = false;
   try {

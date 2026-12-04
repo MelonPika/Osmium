@@ -5,6 +5,7 @@
 #include "OsmiumNatPunch.h"
 #include "OsmiumPortMapper.h"
 #include "OsmiumProtocol.h"
+#include "PacketReplayWindow.h"
 #include "RelayPathPolicy.h"
 
 #include <bcrypt.h>
@@ -268,6 +269,7 @@ namespace osmium
         uint64_t m_FirstRecvSeq = 0;
         uint64_t m_MaxRecvSeq = 0;
         uint64_t m_RecvWindowMask = 0;
+        PacketReplayWindow m_ReplayWindow;
         uint64_t m_WinStartMs = 0;
         uint64_t m_WinRecv = 0;
         uint64_t m_WinLost = 0;

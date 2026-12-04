@@ -2633,6 +2633,12 @@ namespace osmium
 
     bool OsmiumTransport::RecordReceivedSequence(uint64_t seq)
     {
+        std::lock_guard<std::mutex> lock(m_RecvCryptoMutex);
+        if (!m_ReplayWindow.Accept(seq))
+        {
+            m_SeqRejectCount.fetch_add(1, std::memory_order_relaxed);
+            return false;
+        }
         uint64_t newlyLost = 0;
         if (m_MaxRecvSeq == 0)
         {
@@ -2675,20 +2681,9 @@ namespace osmium
         else
         {
             uint64_t diff = m_MaxRecvSeq - seq;
-            if (diff >= 4096)
-            {
-                m_SeqRejectCount.fetch_add(1, std::memory_order_relaxed);
-                return false;
-            }
             if (diff < 64)
             {
-                const uint64_t bit = 1ULL << diff;
-                if ((m_RecvWindowMask & bit) != 0)
-                {
-                    m_SeqRejectCount.fetch_add(1, std::memory_order_relaxed);
-                    return false;
-                }
-                m_RecvWindowMask |= bit;
+                m_RecvWindowMask |= 1ULL << diff;
             }
         }
 
@@ -2909,9 +2904,6 @@ namespace osmium
         }
         {
             std::lock_guard<std::mutex> rl(m_RecvCryptoMutex);
-            m_FirstRecvSeq = 0;
-            m_MaxRecvSeq = 0;
-            m_RecvWindowMask = 0;
             m_WinStartMs = 0;
             m_WinRecv = 0;
             m_WinLost = 0;

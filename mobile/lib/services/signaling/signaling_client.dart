@@ -16,6 +16,7 @@ class ConnectChallengeEvent {
     required this.hostPublicKeyBase64,
     required this.hostChallengeNonceBase64,
     required this.enableEncryption,
+    this.boundAuth = false,
     this.sameAccountAuthSecret,
     required this.stunHost,
     required this.stunPort,
@@ -27,6 +28,7 @@ class ConnectChallengeEvent {
   final String hostPublicKeyBase64;
   final String hostChallengeNonceBase64;
   final bool enableEncryption;
+  final bool boundAuth;
   final String? sameAccountAuthSecret;
   final String stunHost;
   final int stunPort;
@@ -133,11 +135,13 @@ class RelayNodeInfo {
     this.label = '',
     this.location = '',
     this.isp = '',
+    this.address = '',
   });
 
   final String label;
   final String location;
   final String isp;
+  final String address;
 
   static RelayNodeInfo? fromJson(dynamic raw) {
     if (raw is! Map) return null;
@@ -156,6 +160,7 @@ class RelayNodeInfo {
       label: read('label'),
       location: location,
       isp: read('isp'),
+      address: read('address'),
     );
   }
 }
@@ -895,6 +900,7 @@ class SignalingClient {
             hostChallengeNonceBase64: (root['hostChallengeNonce'] ?? '')
                 .toString(),
             enableEncryption: root['enableEncryption'] != false,
+            boundAuth: root['boundAuth'] == true,
             sameAccountAuthSecret: root['sameAccountAuthSecret'] as String?,
             stunHost: (root['stunHost'] as String?)?.isNotEmpty == true
                 ? root['stunHost'] as String
@@ -1158,6 +1164,7 @@ class SignalingClient {
       'targetDeviceId': DeviceIdentity.normalizeDeviceId(targetDeviceId),
       'clientName': _deviceName,
       'clientPublicKey': clientPublicKeyBase64,
+      'boundAuth': true,
       'enableEncryption': enableEncryption,
       'ltoken': ltoken.isNotEmpty ? ltoken : _ltoken,
       'sameAccountConnect': sameAccountConnect,

@@ -615,6 +615,7 @@ public sealed partial class SignalingClient : IDisposable
                                 : null,
                         HostPublicKeyBase64 = root.GetProperty("hostPublicKey").GetString() ?? string.Empty,
                         HostChallengeNonceBase64 = root.GetProperty("hostChallengeNonce").GetString() ?? string.Empty,
+                        BoundAuth = root.TryGetProperty("boundAuth", out var boundAuth) && boundAuth.ValueKind == JsonValueKind.True,
                         EncryptionRequired = root.TryGetProperty("encryptionRequired", out var er) &&
                                              er.ValueKind == JsonValueKind.True,
                         RelayOnly = root.TryGetProperty("relayOnly", out var relayOnly) &&
@@ -642,7 +643,8 @@ public sealed partial class SignalingClient : IDisposable
                     {
                         SessionId = root.GetProperty("sessionId").GetString() ?? string.Empty,
                         ClientDeviceId = root.GetProperty("clientDeviceId").GetString() ?? string.Empty,
-                        AuthTagBase64 = root.GetProperty("authTag").GetString() ?? string.Empty
+                        AuthTagBase64 = root.GetProperty("authTag").GetString() ?? string.Empty,
+                        BoundAuth = root.TryGetProperty("boundAuth", out var boundAuth) && boundAuth.ValueKind == JsonValueKind.True
                     };
                     ConnectAuthReceived?.Invoke(args);
                     break;
@@ -1086,7 +1088,7 @@ public sealed partial class SignalingClient : IDisposable
             .Where(part => part.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase));
         if (location.Length == 0) location = Read("country");
 
-        return new RelayNodeInfo(Read("label"), location, Read("isp"));
+        return new RelayNodeInfo(Read("label"), location, Read("isp"), Read("address"));
     }
 
     private void CompletePendingRegister(bool registered)

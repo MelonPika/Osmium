@@ -3,6 +3,7 @@ import 'dart:ffi';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:ffi/ffi.dart';
 
 import '../../core/models/host_status.dart';
@@ -28,6 +29,13 @@ class DerivedSessionMaterial {
   final Uint8List authTag32;
 
   String get authTagBase64 => base64Encode(authTag32);
+
+  Uint8List bindSignalingAuthTag([Uint8List? tag]) => Uint8List.fromList(
+    crypto.Hmac(crypto.sha256, aesKey32).convert([
+      ...ascii.encode('OSM1-CONNECT-AUTH-V2'),
+      ...(tag ?? authTag32),
+    ]).bytes,
+  );
 }
 
 class TransportCreationResult {
