@@ -2364,14 +2364,16 @@ class AccountService {
 
   /// Persists the session carried by a successful sign-in envelope. A success
   /// envelope without both tokens is reported as a failure so callers never
-  /// close the login flow while still signed out. The live server answers a
-  /// captcha step with `ok:true, code:100`, so challenge and pending envelopes
-  /// pass through untouched.
+  /// close the login flow while still signed out. Verification steps can
+  /// also carry `ok:true` and must pass through without saving a session.
   Future<AccountApiResult<T>> _finishSignIn<T>(
     AccountApiResult<T> parsed,
     AccountSessionData? session,
   ) async {
-    if (!parsed.ok || parsed.challenge != null || parsed.isPending) {
+    if (!parsed.ok ||
+        parsed.needsCaptcha ||
+        parsed.requiresTwoFa ||
+        parsed.isPending) {
       return parsed;
     }
     if (session == null || session.stoken.isEmpty || session.ltoken.isEmpty) {

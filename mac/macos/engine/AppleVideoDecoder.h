@@ -2,8 +2,8 @@
 
 // VideoToolbox hardware decoder for the macOS client. Mirrors the public
 // surface of AndroidVideoDecoder so the shared OsmiumMobileApi.cpp drives both.
-// Decoded frames are BGRA IOSurface-backed CVPixelBuffers handed to an
-// AppleFrameSink, which a Flutter external texture reads (zero copy).
+// The Flutter texture reads IOSurface-backed BGRA frames from AppleFrameSink.
+// HDR frames are tone-mapped to sRGB before reaching the sink.
 
 #include "VideoReassembler.h"
 
@@ -90,6 +90,7 @@ namespace osmium::mobile
         bool BuildFormatLocked(uint8_t codecId, const std::vector<Nal>& units, uint16_t width, uint16_t height,
                                bool isHdr);
         void DestroySessionLocked();
+        CVPixelBufferRef ToneMapHdr(CVPixelBufferRef source);
         bool BuildSampleLocked(uint8_t codecId, const std::vector<Nal>& units, std::vector<uint8_t>& out) const;
 
         static void SplitAnnexB(const uint8_t* data, size_t size, std::vector<Nal>& out);
@@ -111,6 +112,9 @@ namespace osmium::mobile
         std::atomic<uint32_t> m_Height{0};
         uint32_t m_ConsecutiveErrors = 0;
         bool m_IsHdr = false;
+        CVPixelBufferPoolRef m_HdrOutputPool = nullptr;
+        size_t m_HdrOutputWidth = 0;
+        size_t m_HdrOutputHeight = 0;
 
         // Written by OnDecoded during the synchronous DecodeFrame call.
         uint32_t m_FramesOut = 0;

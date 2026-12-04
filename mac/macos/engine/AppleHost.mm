@@ -98,12 +98,17 @@ bool ScreenIsLocked() {
 }
 
 bool DisplaySupportsHdrOnMain(CGDirectDisplayID target) {
-    for (NSScreen* screen in NSScreen.screens) {
-        NSNumber* num = screen.deviceDescription[@"NSScreenNumber"];
-        if (num && static_cast<CGDirectDisplayID>(num.unsignedIntValue) == target) {
-            return screen.maximumPotentialExtendedDynamicRangeColorComponentValue > 1.0;
+#if defined(__arm64__) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000
+    // ScreenCaptureKit only captures HDR on Apple Silicon with macOS 15 or later.
+    if (@available(macOS 15.0, *)) {
+        for (NSScreen* screen in NSScreen.screens) {
+            NSNumber* num = screen.deviceDescription[@"NSScreenNumber"];
+            if (num && static_cast<CGDirectDisplayID>(num.unsignedIntValue) == target) {
+                return screen.maximumPotentialExtendedDynamicRangeColorComponentValue > 1.0;
+            }
         }
     }
+#endif
     return false;
 }
 
@@ -784,7 +789,7 @@ void Host::RunCapture() {
             config.colorSpaceName = kCGColorSpaceITUR_2100_PQ;
 #if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000
             if (@available(macOS 15.0, *)) {
-                config.captureDynamicRange = SCCaptureDynamicRangeHDRLocalDisplay;
+                config.captureDynamicRange = SCCaptureDynamicRangeHDRCanonicalDisplay;
             }
 #endif
         } else {

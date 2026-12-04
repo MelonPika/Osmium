@@ -4,6 +4,7 @@
 #include "OsmiumMobileApi.h"
 
 #include <android/log.h>
+#import <CoreImage/CoreImage.h>
 
 #include <algorithm>
 #include <cstring>
@@ -385,6 +386,11 @@ namespace osmium::mobile
             CFRelease(m_Format);
             m_Format = nullptr;
         }
+        if (m_HdrOutputPool)
+        {
+            CVPixelBufferPoolRelease(m_HdrOutputPool);
+            m_HdrOutputPool = nullptr;
+        }
         m_ParamSets.clear();
         m_CodecId.store(0, std::memory_order_relaxed);
         m_ConsecutiveErrors = 0;
@@ -572,7 +578,7 @@ namespace osmium::mobile
         CFDictionaryRef spec = CFDictionaryCreate(kCFAllocatorDefault, specKeys, specValues, 1,
                                                   &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 
-        int32_t pixelFormat = kCVPixelFormatType_32BGRA;
+        int32_t pixelFormat = isHdr ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_32BGRA;
         CFNumberRef pf = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &pixelFormat);
         CFDictionaryRef ioSurface = CFDictionaryCreate(kCFAllocatorDefault, nullptr, nullptr, 0,
                                                        &kCFTypeDictionaryKeyCallBacks,
@@ -598,29 +604,6 @@ namespace osmium::mobile
             return false;
         }
         VTSessionSetProperty(m_Session, kVTDecompressionPropertyKey_RealTime, kCFBooleanTrue);
-        if (isHdr)
-        {
-            // Flutter's macOS FlutterTexture samples 32BGRA as sRGB; instruct VideoToolbox's
-            // hardware pixel transfer to tone-map BT.2020 PQ into Rec.709/sRGB instead of raw PQ.
-            const void* ptKeys[] = {
-                kVTPixelTransferPropertyKey_DestinationColorPrimaries,
-                kVTPixelTransferPropertyKey_DestinationTransferFunction,
-                kVTPixelTransferPropertyKey_DestinationYCbCrMatrix,
-            };
-            const void* ptValues[] = {
-                kCVImageBufferColorPrimaries_ITU_R_709_2,
-                kCVImageBufferTransferFunction_sRGB,
-                kCVImageBufferYCbCrMatrix_ITU_R_709_2,
-            };
-            CFDictionaryRef pt = CFDictionaryCreate(kCFAllocatorDefault, ptKeys, ptValues, 3,
-                                                    &kCFTypeDictionaryKeyCallBacks,
-                                                    &kCFTypeDictionaryValueCallBacks);
-            if (pt)
-            {
-                VTSessionSetProperty(m_Session, kVTDecompressionPropertyKey_PixelTransferProperties, pt);
-                CFRelease(pt);
-            }
-        }
         m_CodecId.store(frame.codecId, std::memory_order_relaxed);
         m_IsHdr = isHdr;
         m_ConsecutiveErrors = 0;
@@ -664,13 +647,78 @@ namespace osmium::mobile
         return !out.empty();
     }
 
+    CVPixelBufferRef AppleVideoDecoder::ToneMapHdr(CVPixelBufferRef source)
+    {
+        @autoreleasepool
+        {
+            const size_t width = CVPixelBufferGetWidth(source);
+            const size_t height = CVPixelBufferGetHeight(source);
+            if (m_HdrOutputPool && (width != m_HdrOutputWidth || height != m_HdrOutputHeight))
+            {
+                CVPixelBufferPoolRelease(m_HdrOutputPool);
+                m_HdrOutputPool = nullptr;
+            }
+            if (!m_HdrOutputPool)
+            {
+                NSDictionary* attrs = @{
+                    (__bridge NSString*)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
+                    (__bridge NSString*)kCVPixelBufferWidthKey: @(width),
+                    (__bridge NSString*)kCVPixelBufferHeightKey: @(height),
+                    (__bridge NSString*)kCVPixelBufferIOSurfacePropertiesKey: @{},
+                    (__bridge NSString*)kCVPixelBufferMetalCompatibilityKey: @YES,
+                };
+                const auto status = CVPixelBufferPoolCreate(kCFAllocatorDefault, nullptr,
+                    (__bridge CFDictionaryRef)attrs, &m_HdrOutputPool);
+                if (status != kCVReturnSuccess)
+                {
+                    LOGE("HDR output pool creation failed (%d)", status);
+                    return nullptr;
+                }
+                m_HdrOutputWidth = width;
+                m_HdrOutputHeight = height;
+            }
+            CVPixelBufferRef output = nullptr;
+            const auto status = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, m_HdrOutputPool, &output);
+            if (status != kCVReturnSuccess)
+            {
+                LOGE("HDR output allocation failed (%d)", status);
+                return nullptr;
+            }
+
+            // Flutter samples BGRA without honoring HDR transfer or gamut metadata.
+            static CIContext* const context = [CIContext contextWithOptions:@{kCIContextCacheIntermediates: @NO}];
+            static id const pq = CFBridgingRelease(CGColorSpaceCreateWithName(kCGColorSpaceITUR_2100_PQ));
+            static id const srgb = CFBridgingRelease(CGColorSpaceCreateWithName(kCGColorSpaceSRGB));
+            CVBufferSetAttachment(source, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_2020,
+                                  kCVAttachmentMode_ShouldPropagate);
+            CIImage* image = [CIImage imageWithCVPixelBuffer:source
+                options:@{kCIImageColorSpace: pq, kCIImageToneMapHDRtoSDR: @YES}];
+            [context render:image toCVPixelBuffer:output bounds:CGRectMake(0, 0, width, height)
+                  colorSpace:(__bridge CGColorSpaceRef)srgb];
+            return output;
+        }
+    }
+
     void AppleVideoDecoder::OnDecoded(void* refCon, void* frameRefCon, OSStatus status, VTDecodeInfoFlags /*flags*/,
                                       CVImageBufferRef image, CMTime pts, CMTime /*duration*/)
     {
         auto* self = static_cast<AppleVideoDecoder*>(refCon);
         auto* outPts = static_cast<uint64_t*>(frameRefCon);
         if (status != noErr || !image || !self) return;
-        if (self->m_Sink) self->m_Sink->Present(image);
+        if (self->m_Sink)
+        {
+            if (self->m_IsHdr)
+            {
+                CVPixelBufferRef output = self->ToneMapHdr(image);
+                if (!output) return;
+                self->m_Sink->Present(output);
+                CVPixelBufferRelease(output);
+            }
+            else
+            {
+                self->m_Sink->Present(image);
+            }
+        }
         self->m_FramesOut++;
         if (outPts && CMTIME_IS_NUMERIC(pts) && pts.value > 0)
         {

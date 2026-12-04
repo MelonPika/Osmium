@@ -130,7 +130,11 @@ class _CaptchaWebViewPageState extends State<CaptchaWebViewPage> {
       if (res.ok) {
         _completed = true;
         _pollTimer?.cancel();
-        Navigator.of(context).pop(res.data ?? const <String, dynamic>{});
+        Navigator.of(context).pop(
+          res.requiresTwoFa
+              ? <String, dynamic>{'two_fa_token': res.twoFaToken}
+              : res.data ?? const <String, dynamic>{},
+        );
       } else if (res.isPending) {
         // Code 101: the user is still solving the challenge.
       } else if (res.httpStatusCode == 0) {

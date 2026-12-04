@@ -154,7 +154,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
       );
 
   Future<void> _finish(AccountApiResult<AccountSessionData> result) async {
-    if (!mounted || result.ok) return;
+    if (!mounted || _service.isLoggedIn) return;
     var token = result.twoFaToken;
     if (result.needsCaptcha) {
       final verified = await _captcha(result.challenge!);
