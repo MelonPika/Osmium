@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Osmium.App.Services;
@@ -26,9 +27,7 @@ public partial class App
         _checkingForUpdate = true;
         try
         {
-            string language = Uri.EscapeDataString(LocalizationService.ActiveLanguage);
-            var endpoint = new Uri(Engine.AccountService.GetServiceBaseUri(),
-                $"/api/update?platform=windows&lang={language}");
+            var endpoint = GetUpdateEndpoint();
             _pendingUpdate = await UpdateService.CheckAsync(endpoint, AppVersionInfo.Current, _updateLifetime.Token);
         }
         catch (OperationCanceledException)
@@ -81,9 +80,7 @@ public partial class App
         if (_updateLifetime.IsCancellationRequested) return ManualUpdateResult.Failed;
         try
         {
-            string language = Uri.EscapeDataString(LocalizationService.ActiveLanguage);
-            var endpoint = new Uri(Engine.AccountService.GetServiceBaseUri(),
-                $"/api/update?platform=windows&lang={language}");
+            var endpoint = GetUpdateEndpoint();
             var release = await UpdateService.CheckAsync(endpoint, AppVersionInfo.Current, _updateLifetime.Token);
             _pendingUpdate = release;
             if (release == null) return ManualUpdateResult.UpToDate;
@@ -98,6 +95,14 @@ public partial class App
             Engine.Logging.Info($"Manual update check failed: {ex.GetType().Name}");
             return ManualUpdateResult.Failed;
         }
+    }
+
+    private Uri GetUpdateEndpoint()
+    {
+        string language = Uri.EscapeDataString(LocalizationService.ActiveLanguage);
+        string architecture = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "arm64" : "x64";
+        return new Uri(Engine.AccountService.GetServiceBaseUri(),
+            $"/api/update?platform=windows&arch={architecture}&lang={language}");
     }
 
     private bool ShowUpdateWindow(UpdateRelease release)
