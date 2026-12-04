@@ -725,7 +725,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     {
                         try
                         {
-                            if (string.IsNullOrWhiteSpace(bridge.RelayToken))
+                            if (string.IsNullOrWhiteSpace(bridge.RelayToken) && !relayFallbackTcs.Task.IsCompleted)
                             {
                                 await _signaling.SendRelayFallbackAsync(args.SessionId);
                             }
@@ -782,21 +782,17 @@ public sealed partial class P2PCoordinator : IDisposable
                         return true;
                     }
 
-                    bool connected;
                     bool punched = false;
                     try
                     {
-                        connected = await SwitchHostToCloudRelayAsync();
-                        if (!connected)
-                        {
-                            punched = await TryDirectVideoAsync();
-                            connected = punched;
-                        }
+                        punched = await TryDirectVideoAsync();
                     }
                     finally
                     {
                         videoPunchDoneTcs.TrySetResult(punched);
                     }
+
+                    bool connected = punched || await SwitchHostToCloudRelayAsync();
 
                     if (!connected)
                     {

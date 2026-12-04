@@ -436,7 +436,7 @@ void main() {
     final engine = _Engine();
     final createdSlots = <(int, int, int, int)>[];
     final stoppedHosts = <int>[];
-    var relayUnavailable = false;
+    var punchCalled = false;
     final host = HostSessionController(
       signaling,
       engine,
@@ -445,7 +445,7 @@ void main() {
       createTransport: (_, _) async => (20, '[{"type":"host"}]'),
       createLocalTransport: () async => (20, '[]'),
       punchPeer: (_, _, _) async {
-        expect(relayUnavailable, isTrue);
+        punchCalled = true;
         return true;
       },
       createVirtualDisplay: ({
@@ -510,9 +510,11 @@ void main() {
     final confirmed = signaling.sent.stream.firstWhere(
       (m) => m['type'] == 'session_confirm',
     );
-    final relayRequested = signaling.sent.stream.firstWhere(
-      (m) => m['type'] == 'relay_fallback',
-    );
+    var relayRequested = false;
+    final relaySub = signaling.sent.stream.listen((m) {
+      if (m['type'] == 'relay_fallback') relayRequested = true;
+    });
+    addTearDown(relaySub.cancel);
     signaling.bridges.add(
       const BridgeReadyEvent(
         sessionId: sid,
@@ -525,17 +527,9 @@ void main() {
         kcpEnabled: true,
       ),
     );
-    expect((await relayRequested)['sessionId'], sid);
-    relayUnavailable = true;
-    signaling.relays.add(
-      const RelayFallbackEvent(
-        sessionId: sid,
-        relayToken: '',
-        relayPath: '',
-        unavailable: true,
-      ),
-    );
     await confirmed;
+    expect(punchCalled, isTrue);
+    expect(relayRequested, isFalse);
 
     expect(createdSlots, [(1, 2560, 1440, 120)]);
     expect(host.isDeviceExtendedDisplayActive(peer), isTrue);

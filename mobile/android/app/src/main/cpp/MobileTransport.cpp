@@ -2056,6 +2056,7 @@ namespace osmium::mobile
         m_Route.store(static_cast<int32_t>(TransportRoute::CloudRelay), std::memory_order_release);
         m_Connected.store(true, std::memory_order_release);
         LOGI("Cloud Relay enabled: %s", label ? label : "WSS");
+        MaybeStartUpgradeLoop();
         return true;
     }
 

@@ -825,7 +825,7 @@ class HostSessionController extends ChangeNotifier {
         RelayFallbackEvent? allocation;
         var relayToken = route.relayToken;
         var path = route.relayPath;
-        if (relayToken.isEmpty) {
+        if (relayToken.isEmpty && !fallback.isCompleted) {
           _signaling.sendRelayFallback(sessionId: sid);
         }
         if (relayToken.isEmpty) {
@@ -872,10 +872,11 @@ class HostSessionController extends ChangeNotifier {
         return connected;
       }
 
-      final usedRelay = await switchToRelay();
+      final punched = await tryDirectVideo();
       if (!attempt.active) return;
-      final punched = !usedRelay && await tryDirectVideo();
-      if (!usedRelay && !punched) {
+      final usedRelay = !punched && await switchToRelay();
+      if (!attempt.active) return;
+      if (!punched && !usedRelay) {
         if (attempt.active) throw StateError('Relay unavailable');
         return;
       }
@@ -910,6 +911,7 @@ class HostSessionController extends ChangeNotifier {
           attempt.active &&
           await switchToRelay() &&
           attempt.active) {
+        _engine.setTransportKcpEnabled(transport: transport, enabled: false);
         (result, hostAddress) = await _startHost(
           address,
           tag,
@@ -1476,7 +1478,7 @@ class HostSessionController extends ChangeNotifier {
         RelayFallbackEvent? allocation;
         var relayToken = route.relayToken;
         var path = route.relayPath;
-        if (relayToken.isEmpty) {
+        if (relayToken.isEmpty && !fallback.isCompleted) {
           _signaling.sendRelayFallback(sessionId: sid);
         }
         if (relayToken.isEmpty) {
@@ -1524,10 +1526,11 @@ class HostSessionController extends ChangeNotifier {
         return connected;
       }
 
-      final usedRelay = await switchToRelay();
+      final punched = await tryDirectVideo();
       if (!rt.active) return;
-      final punched = !usedRelay && await tryDirectVideo();
-      if (!usedRelay && !punched) {
+      final usedRelay = !punched && await switchToRelay();
+      if (!rt.active) return;
+      if (!punched && !usedRelay) {
         if (rt.active) throw StateError('Relay unavailable');
         return;
       }
@@ -1614,6 +1617,7 @@ class HostSessionController extends ChangeNotifier {
           rt.active &&
           await switchToRelay() &&
           rt.active) {
+        _engine.setTransportKcpEnabled(transport: transport, enabled: false);
         (result, hostAddress) = await _startHostExtendedFn(
           address,
           tag,

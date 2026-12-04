@@ -1018,7 +1018,7 @@ class RemoteSessionController extends ChangeNotifier {
         );
         RelayFallbackEvent? allocation;
         var relayToken = bridge.relayToken;
-        if (relayToken.trim().isEmpty) {
+        if (relayToken.trim().isEmpty && !relayFallbackComp.isCompleted) {
           signaling.sendRelayFallback(sessionId: sid);
         }
         var relayPath = bridge.relayPath;
@@ -1089,13 +1089,16 @@ class RemoteSessionController extends ChangeNotifier {
         return true;
       }
 
-      var usedRelay = await switchToRelay();
+      var usedRelay = false;
+      final punched = await tryDirectVideo();
       if (aborted()) return;
-      if (!usedRelay && !await tryDirectVideo()) {
-        if (!aborted()) {
+      if (!punched) {
+        usedRelay = await switchToRelay();
+        if (aborted()) return;
+        if (!usedRelay) {
           _fail(skipDirectVideo ? '云端中继连接失败' : '直连与云端中继均失败');
+          return;
         }
-        return;
       }
 
       if (aborted()) return;
@@ -1140,6 +1143,10 @@ class RemoteSessionController extends ChangeNotifier {
       if (authOutcome.$1 == 0 && !usedRelay && _relayAttempts == 0) {
         if (await switchToRelay()) {
           usedRelay = true;
+          engine.setTransportKcpEnabled(
+            transport: _transportHandle!,
+            enabled: false,
+          );
           if (!aborted()) authOutcome = await authenticate(relay: true);
         }
       }

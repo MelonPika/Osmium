@@ -546,7 +546,7 @@ public sealed partial class P2PCoordinator : IDisposable
                 {
                     try
                     {
-                        if (string.IsNullOrWhiteSpace(bridge.RelayToken))
+                        if (string.IsNullOrWhiteSpace(bridge.RelayToken) && !relayFallbackTcs.Task.IsCompleted)
                         {
                             await _signaling.SendRelayFallbackAsync(args.SessionId);
                         }
@@ -600,7 +600,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     return true;
                 }
 
-                if (!await SwitchToRelayAsync() && !await TryDirectVideoAsync())
+                if (!await TryDirectVideoAsync() && !await SwitchToRelayAsync())
                 {
                     return;
                 }
@@ -613,6 +613,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     transport, tempTag, emptyFixed, 0, hostAuthTimeoutMs, out var negotiatedProfile);
                 if (authOk != 1 && transportRoute != 4 && await SwitchToRelayAsync())
                 {
+                    NativeMethods.Osmium_SetTransportKcpEnabled(transport, 0);
                     authOk = NativeMethods.Osmium_WaitClientAuthHost(
                         transport, tempTag, emptyFixed, 0, 12000, out negotiatedProfile);
                 }

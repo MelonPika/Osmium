@@ -1604,7 +1604,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     ClientStageUpdated?.Invoke(Tr("Conn_ConnectingRelay", "Connecting to Cloud Relay…"));
                     try
                     {
-                        if (string.IsNullOrWhiteSpace(bridge.RelayToken))
+                        if (string.IsNullOrWhiteSpace(bridge.RelayToken) && !relayFallbackTcs.Task.IsCompleted)
                         {
                             await _signaling.SendRelayFallbackAsync(sessionId);
                         }
@@ -1667,20 +1667,25 @@ public sealed partial class P2PCoordinator : IDisposable
                     return true;
                 }
 
-                bool connected;
                 bool punched = false;
                 try
                 {
-                    connected = await SwitchToCloudRelayAsync();
-                    if (!connected)
-                    {
-                        punched = await TryDirectVideoAsync();
-                        connected = punched;
-                    }
+                    punched = await TryDirectVideoAsync();
                 }
                 finally
                 {
                     videoPunchDoneTcs.TrySetResult(punched);
+                }
+
+                bool connected = punched;
+                if (!connected)
+                {
+                    if (!skipDirectVideo)
+                    {
+                        ClientStageUpdated?.Invoke(Tr("Conn_SwitchingRelay",
+                            "Direct channel unreachable, switching to Cloud Relay..."));
+                    }
+                    connected = await SwitchToCloudRelayAsync();
                 }
 
                 if (!connected)
