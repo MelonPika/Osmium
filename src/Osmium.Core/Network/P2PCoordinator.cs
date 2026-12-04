@@ -63,6 +63,9 @@ public sealed class HostStatusDisplayDto
 
 public sealed class HostSessionStatusDto
 {
+    [JsonPropertyName("transportRoute")]
+    public int TransportRoute { get; set; }
+
     [JsonPropertyName("activeDisplayIndex")]
     public int ActiveDisplayIndex
     {

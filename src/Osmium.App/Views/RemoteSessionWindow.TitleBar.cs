@@ -789,6 +789,22 @@ public sealed partial class RemoteSessionWindow : Window
         }
     }
 
+    private void RefreshVideoParamsForRoute(bool renderedOnStableRoute = false)
+    {
+        int route = _latestStats.TransportRoute;
+        if (_clientHandle == IntPtr.Zero || route <= 0 || route == _videoParamsRoute) return;
+
+        bool usesRelay = route == 4;
+        int hostRoute = _hostStatus.TransportRoute;
+        bool hostReady = hostRoute > 0 ? (hostRoute == 4) == usesRelay : renderedOnStableRoute;
+        if (!hostReady) return;
+
+        int previousRoute = _videoParamsRoute;
+        _videoParamsRoute = route;
+        if (usesRelay != (previousRoute == 4))
+            SendUpdatedVideoParams();
+    }
+
     private int GetSessionBitrateLimitKbps()
     {
         int route = _latestStats.TransportRoute > 0 ? _latestStats.TransportRoute : _launchArgs.TransportRoute;

@@ -644,20 +644,14 @@ public sealed partial class P2PCoordinator : IDisposable
                 pluggedVdd = true;
 
                 var s = _settings.Settings;
-                int maxBitrateKbps = s.HostLimitVideoRates ? s.HostMaxBitrateKbps : 0;
-                int relayMaxBitrateKbps = GetEffectiveRelayMaxBitrateKbps();
-                if (transportRoute == 4 && (maxBitrateKbps <= 0 || maxBitrateKbps > relayMaxBitrateKbps))
-                {
-                    maxBitrateKbps = relayMaxBitrateKbps;
-                }
-
                 var hostCfg = new OsmiumHostConfig
                 {
                     DisplayIndex = vddInfo.DisplayIndex,
                     MaxWidth = vddInfo.Width,
                     MaxHeight = vddInfo.Height,
                     MaxFps = reqHz,
-                    MaxBitrateKbps = maxBitrateKbps,
+                    MaxBitrateKbps = s.HostLimitVideoRates ? s.HostMaxBitrateKbps : 0,
+                    RelayMaxBitrateKbps = GetEffectiveRelayMaxBitrateKbps(),
                     CodecPreference = (int)s.HostCodec,
                     EncoderPreference = (int)s.HostEncoderMode,
                     CaptureAudio = 0,

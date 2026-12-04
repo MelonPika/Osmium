@@ -290,6 +290,7 @@ public struct OsmiumHostConfig
     [MarshalAs(UnmanagedType.LPUTF8Str)] public string? PreferredEncoderGpuId;
     [MarshalAs(UnmanagedType.LPUTF8Str)] public string? TargetDisplayDeviceName;
     public int IsExtendedDisplay;
+    public int RelayMaxBitrateKbps;
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 8)]

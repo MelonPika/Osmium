@@ -164,6 +164,7 @@ typedef struct OsmiumHostConfig
     const char* preferredEncoderGpuId;
     const char* targetDisplayDeviceName;
     int32_t isExtendedDisplay;
+    int32_t relayMaxBitrateKbps;
 } OsmiumHostConfig;
 
 typedef struct OsmiumClientConfig

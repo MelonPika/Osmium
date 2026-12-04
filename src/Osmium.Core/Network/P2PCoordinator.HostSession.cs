@@ -870,18 +870,14 @@ public sealed partial class P2PCoordinator : IDisposable
 
                 _ = Task.Run(() => WindowsClipboardHelper.CleanupOldStagingDirs(TimeSpan.FromHours(6)));
 
-                int maxBitrateKbps = s.HostLimitVideoRates ? s.HostMaxBitrateKbps : 0;
-                int relayMaxBitrateKbps = GetEffectiveRelayMaxBitrateKbps();
-                if (transportRoute == 4 && (maxBitrateKbps <= 0 || maxBitrateKbps > relayMaxBitrateKbps))
-                    maxBitrateKbps = relayMaxBitrateKbps;
-
                 var hostCfg = new OsmiumHostConfig
                 {
                     DisplayIndex = s.HostDisplayIndex,
                     MaxWidth = s.HostMaxWidth,
                     MaxHeight = s.HostMaxHeight,
                     MaxFps = s.HostLimitVideoRates ? s.HostMaxFps : 0,
-                    MaxBitrateKbps = maxBitrateKbps,
+                    MaxBitrateKbps = s.HostLimitVideoRates ? s.HostMaxBitrateKbps : 0,
+                    RelayMaxBitrateKbps = GetEffectiveRelayMaxBitrateKbps(),
                     CodecPreference = (int)s.HostCodec,
                     EncoderPreference = (int)s.HostEncoderMode,
                     CaptureAudio = s.HostCaptureAudio ? 1 : 0,

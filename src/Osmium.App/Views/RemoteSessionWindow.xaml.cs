@@ -260,6 +260,7 @@ public sealed partial class RemoteSessionWindow : Window
     private bool _hasSessionFpsOverride;
     private readonly int _maxBitrateKbps;
     private int _requestedBitrateKbps;
+    private int _videoParamsRoute;
     private bool _autoAdjustBitrate;
     private bool _enableHdr;
     private bool _hasReceivedHostHdrStatus;
@@ -279,6 +280,7 @@ public sealed partial class RemoteSessionWindow : Window
     public RemoteSessionWindow(RemoteSessionLaunchArgs launchArgs)
     {
         _launchArgs = launchArgs;
+        _videoParamsRoute = launchArgs.TransportRoute;
         InitializeComponent();
 
         var s = App.Engine.SettingsService.Settings;
@@ -712,10 +714,12 @@ public sealed partial class RemoteSessionWindow : Window
 
                 _lastStatsSampleTime = sampleTime;
                 bool renderedNewFrame = copy.RenderedFrames != _latestStats.RenderedFrames;
+                int previousRoute = _latestStats.TransportRoute;
                 _latestStats = copy;
                 int route = copy.TransportRoute > 0 ? copy.TransportRoute : _launchArgs.TransportRoute;
                 UpdateLinkInterruptionNotice(copy.LinkSilentMs, route, renderedNewFrame);
                 if (_remoteSessionEnded) return;
+                RefreshVideoParamsForRoute(renderedNewFrame && previousRoute == route);
                 if (copy.VideoWidth > 0 && copy.VideoHeight > 0)
                 {
                     _cachedStreamWidth = copy.VideoWidth;
@@ -851,6 +855,7 @@ public sealed partial class RemoteSessionWindow : Window
             _hostStatus = dto;
             if (_fpsPreference is OsmiumSettings.FollowHostFps or OsmiumSettings.LocalDisplayFps)
                 UpdateEffectiveFps();
+            RefreshVideoParamsForRoute();
             if (dto.StreamWidth > 0 && dto.StreamHeight > 0 && _cachedStreamWidth <= 0)
             {
                 _cachedStreamWidth = dto.StreamWidth;

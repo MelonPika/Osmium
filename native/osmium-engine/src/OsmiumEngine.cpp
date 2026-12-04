@@ -254,8 +254,12 @@ namespace
             return value > 0 ? std::min(value, limit) : limit;
         };
         constexpr int32_t supportedMaxFps = 240;
+        constexpr int32_t supportedRelayMaxBitrateKbps = 16000;
         const int32_t supportedMaxBitrateKbps =
-            route == static_cast<int32_t>(TransportRoute::CloudRelay) ? 16000 : 500000;
+            route == static_cast<int32_t>(TransportRoute::CloudRelay)
+                ? std::clamp(config.relayMaxBitrateKbps > 0 ? config.relayMaxBitrateKbps : supportedRelayMaxBitrateKbps,
+                             500, supportedRelayMaxBitrateKbps)
+                : 500000;
         const int32_t maxFps = std::clamp(config.maxFps > 0 ? config.maxFps : supportedMaxFps, 10, supportedMaxFps);
         const int32_t maxBitrateKbps = std::clamp(
             config.maxBitrateKbps > 0 ? config.maxBitrateKbps : supportedMaxBitrateKbps, 500, supportedMaxBitrateKbps);
@@ -296,6 +300,7 @@ namespace
 
         std::mutex cfgMutex;
         int32_t activeDisplayIndex = 0;
+        HostVideoSettings requestedVideoSettings;
         HostVideoSettings videoSettings;
         bool lastHostHdr = false;
         int32_t mouseMode = 0;
@@ -461,6 +466,7 @@ namespace
 
         std::ostringstream oss;
         oss << "{\"activeDisplayIndex\":" << activeIdx
+            << ",\"transportRoute\":" << ctx->transport->GetTransportRoute()
             << ",\"nativeWidth\":" << nativeW
             << ",\"nativeHeight\":" << nativeH
             << ",\"streamWidth\":" << streamW
@@ -1524,7 +1530,18 @@ namespace
             const int32_t route = ctx->transport->GetTransportRoute();
             if (route != previousRoute)
             {
+                const bool relayChanged = (route == static_cast<int32_t>(TransportRoute::CloudRelay)) !=
+                                          (previousRoute == static_cast<int32_t>(TransportRoute::CloudRelay));
+                const bool lanChanged = (route == static_cast<int32_t>(TransportRoute::LanIPv4)) !=
+                                        (previousRoute == static_cast<int32_t>(TransportRoute::LanIPv4));
                 previousRoute = route;
+                if (relayChanged || lanChanged)
+                {
+                    std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+                    ctx->videoSettings = ApplyHostVideoLimits(ctx->config, ctx->requestedVideoSettings, route);
+                    ctx->reconfigNeeded.store(true);
+                }
+                NotifyHostStatusDirty(ctx);
                 baselineRttMs = highRttSevereStreak = highRttMildStreak = 0;
                 wanLossEpisodeKbps = 0;
                 wanLossEpisodePermille = wanPathLossPermille = 0;
@@ -2707,13 +2724,14 @@ namespace
                 {
                     const auto* p = reinterpret_cast<const proto::ControlVideoParamsPayload*>(plain.data());
                     std::lock_guard<std::mutex> lock(ctx->cfgMutex);
-                    HostVideoSettings settings = ctx->videoSettings;
+                    HostVideoSettings settings = ctx->requestedVideoSettings;
                     if (p->targetWidth >= 0) settings.width = p->targetWidth;
                     if (p->targetHeight >= 0) settings.height = p->targetHeight;
                     if (p->fps > 0) settings.fps = p->fps;
                     if (p->bitrateKbps > 0) settings.bitrateKbps = p->bitrateKbps;
                     settings.hdr = (p->enableHdr != 0);
                     settings.yuv444 = (p->enableYuv444 != 0);
+                    ctx->requestedVideoSettings = settings;
                     settings = ApplyHostVideoLimits(ctx->config, settings, ctx->transport->GetTransportRoute());
 
                     if (settings != ctx->videoSettings)
@@ -5480,11 +5498,12 @@ OSMIUM_API int32_t Osmium_StartHostSession(
 
     const auto& profile = ctx->clientProfile;
     ctx->activeDisplayIndex = ctx->config.displayIndex;
-    ctx->videoSettings = ApplyHostVideoLimits(ctx->config, {
-                                                  profile.targetWidth, profile.targetHeight, profile.fps,
-                                                  profile.bitrateKbps,
-                                                  profile.enableHdr != 0, profile.enableYuv444 != 0
-                                              }, ctx->transport->GetTransportRoute());
+    ctx->requestedVideoSettings = {
+        profile.targetWidth, profile.targetHeight, profile.fps, profile.bitrateKbps,
+        profile.enableHdr != 0, profile.enableYuv444 != 0
+    };
+    ctx->videoSettings = ApplyHostVideoLimits(ctx->config, ctx->requestedVideoSettings,
+                                             ctx->transport->GetTransportRoute());
     ctx->mouseMode = profile.mouseMode;
     ctx->hideHostCursorInHostMode = (ctx->mouseMode != 1);
     ctx->sessionLocked = HostSystemAgent::IsSessionLocked();
