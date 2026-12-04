@@ -539,6 +539,7 @@ struct Host {
     std::deque<std::vector<uint8_t>> auxPackets;
     uint32_t frame = 0;
     int width = 0, height = 0, fps = 0, bitrate = 0;
+    bool encoderUsesRelay = false;
     int routeAtEncode = 0;
     int pathBitrate = 0;
     uint64_t lastBitrateChange = 0;
@@ -842,6 +843,10 @@ void Host::RunCapture() {
                         lastRx = now;
                         Process(packet);
                     }
+                    if (OnRelay() != encoderUsesRelay) {
+                        reconfigure = true;
+                        break;
+                    }
                     if (auto* audio = audioTransport.load()) {
                         for (int i = 0; i < 8; ++i) {
                             if (audio->ReceiveEncrypted(packet, 0) != 1) break;
@@ -924,7 +929,9 @@ bool Host::SetupEncoder() {
     const auto cap = [](int setting, int minimum, int maximum) {
         return setting > 0 ? std::clamp(setting, minimum, maximum) : maximum;
     };
-    const bool relay = OnRelay();
+    const int route = transport.GetRoute();
+    const bool relay = route == static_cast<int>(TransportRoute::CloudRelay);
+    encoderUsesRelay = relay;
     const auto maxWidth = cap(config.maxWidth, 320, relay ? 1920 : (isExtendedDisplay ? 7680 : 3840));
     const auto maxHeight = cap(config.maxHeight, 240, relay ? 1080 : (isExtendedDisplay ? 4320 : 2160));
     const double scale = std::min({1.0, static_cast<double>(cap(profile.desiredWidth, 320, maxWidth)) / nativeW,
@@ -960,8 +967,15 @@ bool Host::SetupEncoder() {
     VTSessionSetProperty(encoder, kVTCompressionPropertyKey_RealTime, kCFBooleanTrue);
     VTSessionSetProperty(encoder, kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse);
     VTSessionSetProperty(encoder, kVTCompressionPropertyKey_ExpectedFrameRate, (__bridge CFNumberRef)@(fps));
-    if (routeAtEncode == 0) routeAtEncode = transport.GetRoute();
-    pathBitrate = rampDirectBitrate && !OnRelay() ? std::min(pathBitrate, bitrate) : bitrate;
+    if (routeAtEncode != route) {
+        rampDirectBitrate = routeAtEncode != 0 && !relay &&
+            route != static_cast<int>(TransportRoute::LanIPv4);
+        routeAtEncode = route;
+        pathBitrate = rampDirectBitrate ? std::min(bitrate, 500) : bitrate;
+        lastBitrateChange = MobileTransport::NowMillis();
+    } else {
+        pathBitrate = rampDirectBitrate ? std::min(pathBitrate, bitrate) : bitrate;
+    }
     VTSessionSetProperty(encoder, kVTCompressionPropertyKey_AverageBitRate, (__bridge CFNumberRef)@(pathBitrate * 1000));
     VTSessionSetProperty(encoder, kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, (__bridge CFNumberRef)@2);
     if (wantHdr && codec == kCMVideoCodecType_HEVC &&
@@ -1075,17 +1089,17 @@ void Host::ProcessAudio(MobileTransport& channel, const std::vector<uint8_t>& pa
 
 void Host::Encode(CVPixelBufferRef image, CMTime pts) {
     if (Stopping()) return;
+    const int route = transport.GetRoute();
+    const bool relay = route == static_cast<int>(TransportRoute::CloudRelay);
+    if (relay != encoderUsesRelay) return; // Capture restarts with the new path's limits.
     if (!CMTIME_IS_NUMERIC(pts) || (CMTIME_IS_VALID(lastPts) && CMTimeCompare(pts, lastPts) <= 0))
         pts = CMTIME_IS_VALID(lastPts) ? CMTimeAdd(lastPts, CMTimeMake(1, fps)) : CMTimeMake(0, fps);
     lastPts = pts;
-    const int route = transport.GetRoute();
     const auto now = MobileTransport::NowMillis();
     int target = pathBitrate;
     if (route != routeAtEncode) {
-        rampDirectBitrate = !OnRelay() && route != static_cast<int>(TransportRoute::LanIPv4);
-        target = bitrate;
-        if (rampDirectBitrate) target = std::min(bitrate, 500);
-        else if (OnRelay()) target = std::min(bitrate, 8000);
+        rampDirectBitrate = !relay && route != static_cast<int>(TransportRoute::LanIPv4);
+        target = rampDirectBitrate ? std::min(bitrate, 500) : bitrate;
         routeAtEncode = route;
         lastBitrateChange = now;
         forceKey.store(true);
@@ -1151,6 +1165,7 @@ void Host::SendFrame(CMSampleBufferRef sample) {
     }
     const int route = transport.GetRoute();
     const bool relay = route == static_cast<int>(TransportRoute::CloudRelay);
+    if (relay != encoderUsesRelay) return;
     size_t chunkSize = relay ? proto::kMaxRelayVideoChunkPayload : proto::kMaxWanVideoChunkPayload;
     if (!relay && config.udpVideoMtu != 0) {
         constexpr size_t overhead = sizeof(proto::EncryptedFrameHeader) + sizeof(proto::VideoChunkHeader) + 48;
@@ -1218,6 +1233,7 @@ void Host::SendStatus() {
         @"activeDisplayIndex": @(isExtendedDisplay ? 0 : activeDisplay),
         @"nativeWidth": @(nativeW), @"nativeHeight": @(nativeH),
         @"streamWidth": @(width), @"streamHeight": @(height), @"fps": @(fps),
+        @"transportRoute": @(transport.GetRoute()),
         @"bitrateKbps": @(bitrate), @"displays": screens,
         @"extendedDisplay": @(isExtendedDisplay),
         @"hostHdrEnabled": @(hostHdrEnabled), @"hdr": @(hdrActive),

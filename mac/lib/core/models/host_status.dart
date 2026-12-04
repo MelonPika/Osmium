@@ -43,6 +43,7 @@ class HostSessionStatusDto {
     this.streamWidth = 1920,
     this.streamHeight = 1080,
     this.fps = 60,
+    this.transportRoute = 0,
     this.hostHdrEnabled = false,
     this.hdr = false,
     this.yuv444 = false,
@@ -70,6 +71,7 @@ class HostSessionStatusDto {
   final int streamWidth;
   final int streamHeight;
   final int fps;
+  final int transportRoute;
   final bool hostHdrEnabled;
   final bool hdr;
   final bool yuv444;
@@ -111,6 +113,7 @@ class HostSessionStatusDto {
       streamWidth: (json['streamWidth'] as num?)?.toInt() ?? 1920,
       streamHeight: (json['streamHeight'] as num?)?.toInt() ?? 1080,
       fps: (json['fps'] as num?)?.toInt() ?? 60,
+      transportRoute: (json['transportRoute'] as num?)?.toInt() ?? 0,
       hostHdrEnabled: json['hostHdrEnabled'] == true,
       hdr: json['hdr'] == true,
       yuv444: json['yuv444'] == true,

@@ -380,8 +380,7 @@ class RemoteSessionController extends ChangeNotifier {
   Timer? _relayPumpTimer;
   Timer? _relaySilenceTimer;
   Timer? _videoRouteTimer;
-  bool _videoOnDirect = false;
-  bool get _isVideoOnRelay => _relayWs != null && !_videoOnDirect;
+  bool get _isVideoOnRelay => engine.getTransportRoute(_transportHandle) == 4;
   String _videoRelayLocation = '';
   String get videoRelayLocation => _videoRelayLocation;
   WebSocket? _audioRelayWs;
@@ -1087,7 +1086,6 @@ class RemoteSessionController extends ChangeNotifier {
           initialDelayMs: 1000,
           intervalMs: 15000,
         );
-        _watchVideoRoute(epoch, _transportHandle!);
         return true;
       }
 
@@ -1177,6 +1175,7 @@ class RemoteSessionController extends ChangeNotifier {
         return;
       }
       if (aborted()) return;
+      if (usedRelay) _watchVideoRoute(epoch, _transportHandle!);
 
       if (_audioTransportConnected &&
           !_audioTransportAttached &&
@@ -1845,7 +1844,7 @@ class RemoteSessionController extends ChangeNotifier {
     unawaited(_relayBitrateSub?.cancel());
     _relayBitrateSub = signaling.relayBitrateStream.listen((id) {
       if (_sessionId.toUpperCase() == id && _isVideoOnRelay) {
-        applySettings(_settings, updateVideo: true);
+        _sendVideoParams(onRelay: true, keepSizeAndFps: true);
       }
     });
     _sessionEndSub?.cancel();
@@ -2023,17 +2022,39 @@ class RemoteSessionController extends ChangeNotifier {
 
   void _watchVideoRoute(int epoch, Pointer<Void> transport) {
     _videoRouteTimer?.cancel();
-    _videoOnDirect = false;
-    _videoRouteTimer = Timer.periodic(const Duration(milliseconds: 250), (timer) {
-      if (_isStale(epoch) || _transportHandle?.address != transport.address) {
+    const pollInterval = Duration(milliseconds: 250);
+    bool? lastOnRelay;
+    HostSessionStatusDto? statusAtSwitch;
+    var nextRefreshTick = 0;
+    _videoRouteTimer = Timer.periodic(pollInterval, (timer) {
+      if (_isStale(epoch) ||
+          _sessionHandle == null ||
+          _transportHandle?.address != transport.address) {
         timer.cancel();
         return;
       }
       final route = engine.getTransportRoute(transport);
-      final direct = route >= 1 && route <= 3;
-      if (direct == _videoOnDirect) return;
-      _videoOnDirect = direct;
-      applySettings(_settings, updateVideo: true);
+      if (route < 1 || route > 4) return;
+      final onRelay = route == 4;
+      if (onRelay != lastOnRelay) {
+        // Authentication started on relay, even if the first poll sees direct.
+        if (onRelay != (lastOnRelay ?? true)) statusAtSwitch = _hostStatus;
+        lastOnRelay = onRelay;
+      } else if (statusAtSwitch == null || timer.tick < nextRefreshTick) {
+        return;
+      }
+
+      _sendVideoParams(onRelay: onRelay, keepSizeAndFps: true);
+      // The endpoints can switch at different times. Continue refreshing after
+      // the peer catches up so a lost control packet cannot stick indefinitely.
+      final peerRoute = _hostStatus.transportRoute;
+      final peerReady =
+          statusAtSwitch != null &&
+          !identical(_hostStatus, statusAtSwitch) &&
+          (peerRoute == 0 || (peerRoute == 4) == onRelay);
+      final interval = Duration(seconds: peerReady ? 5 : 1);
+      nextRefreshTick =
+          timer.tick + interval.inMilliseconds ~/ pollInterval.inMilliseconds;
     });
   }
 
@@ -2402,20 +2423,28 @@ class RemoteSessionController extends ChangeNotifier {
         _sendGamepad(pad.key, next.multiController ? pad.value : null);
       }
     }
-    if (updateVideo && _sessionHandle != null) {
-      engine.updateVideoParams(
-        _sessionHandle,
-        width: next.desiredWidth,
-        height: next.desiredHeight,
-        fps: next.desiredFps,
-        bitrateKbps: _isVideoOnRelay
-            ? next.streamBitrateKbps.clamp(1, signaling.relayBitrateLimitKbps(_sessionId))
-            : next.streamBitrateKbps,
-        hdr: next.enableHdr,
-        yuv444: next.enableYuv444,
-      );
-    }
+    if (updateVideo) _sendVideoParams(onRelay: _isVideoOnRelay);
     notifyListeners();
+  }
+
+  void _sendVideoParams({required bool onRelay, bool keepSizeAndFps = false}) {
+    final session = _sessionHandle;
+    if (session == null) return;
+    final settings = _settings;
+    engine.updateVideoParams(
+      session,
+      width: keepSizeAndFps ? -1 : settings.desiredWidth,
+      height: keepSizeAndFps ? -1 : settings.desiredHeight,
+      fps: keepSizeAndFps ? 0 : settings.desiredFps,
+      bitrateKbps: onRelay
+          ? settings.streamBitrateKbps.clamp(
+              1,
+              signaling.relayBitrateLimitKbps(_sessionId),
+            )
+          : settings.streamBitrateKbps,
+      hdr: settings.enableHdr,
+      yuv444: settings.enableYuv444,
+    );
   }
 
   void switchDisplay(int displayIndex) {
@@ -2648,7 +2677,6 @@ class RemoteSessionController extends ChangeNotifier {
     _relaySilenceTimer = null;
     _videoRouteTimer?.cancel();
     _videoRouteTimer = null;
-    _videoOnDirect = false;
     _videoRelayLocation = '';
     _audioRelayPumpTimer?.cancel();
     _audioRelayPumpTimer = null;
