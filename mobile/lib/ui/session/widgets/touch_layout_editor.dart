@@ -847,176 +847,129 @@ class _KeyPickerSheetState extends State<_KeyPickerSheet> {
   }
 }
 
-/// Single-button editor, opened by long-pressing a button in edit mode.
-/// Position, binding, size and opacity can all be changed without going back
-/// to the list, and the change is saved on every adjustment.
-class TouchButtonEditorSheet extends StatefulWidget {
-  const TouchButtonEditorSheet({
+/// Narrow side panel for one button, opened by long-pressing it.
+///
+/// It is deliberately not a modal sheet: the remote picture stays interactive
+/// so the button can be dragged to a new position while this panel is open.
+/// Binding changes and deletion happen here; size/opacity sliders were removed
+/// because they covered the game and were hard to read in the dark theme.
+class TouchButtonSidePanel extends StatelessWidget {
+  const TouchButtonSidePanel({
     super.key,
     required this.button,
     required this.onChanged,
     required this.onDelete,
+    required this.onClose,
   });
 
   final TouchButtonSpec button;
   final ValueChanged<TouchButtonSpec> onChanged;
   final VoidCallback onDelete;
+  final VoidCallback onClose;
 
-  @override
-  State<TouchButtonEditorSheet> createState() => _TouchButtonEditorSheetState();
-}
-
-class _TouchButtonEditorSheetState extends State<TouchButtonEditorSheet> {
-  late TouchButtonSpec _button = widget.button;
-
-  void _emit(TouchButtonSpec next) {
-    setState(() => _button = next);
-    widget.onChanged(next);
-  }
-
-  Future<void> _changeBinding() async {
+  Future<void> _changeBinding(BuildContext context) async {
     final binding = await showModalBottomSheet<TouchBinding>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => const _KeyPickerSheet(),
     );
-    if (binding == null || !mounted) return;
-    _emit(_button.copyWith(
+    if (binding == null || !context.mounted) return;
+    onChanged(button.copyWith(
       label: binding.label,
       action: binding.action,
       keyLabel: binding.keyLabel,
       comboLabels: binding.comboLabels,
       mouseButton: binding.mouseButton,
       stickLabels: binding.stickLabels,
-      size: binding.action == TouchButtonAction.joystick && _button.size < 0.20
+      size: binding.action == TouchButtonAction.joystick && button.size < 0.20
           ? 0.20
-          : _button.size,
+          : button.size,
     ));
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = OsmiumTheme.darkColors();
-    return _SessionDarkTheme(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+    return Align(
+      alignment: Alignment.centerRight,
+      child: Container(
+        width: 232,
+        margin: EdgeInsets.only(
+          top: MediaQuery.paddingOf(context).top + 56,
+          right: 10,
+          bottom: 12,
         ),
-        child: Container(
-          decoration: const BoxDecoration(
-            color: Color(0xEE151A24),
-            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-            border: Border(
-              top: BorderSide(
-                color: OsmiumColors.sessionGlassBorder,
-                width: 0.8,
-              ),
-            ),
+        decoration: BoxDecoration(
+          color: const Color(0xEE151A24),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: OsmiumColors.sessionGlassBorder,
+            width: 0.8,
           ),
-          child: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+        ),
+        child: _SessionDarkTheme(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
                 children: [
-                  Text(
-                    OsmiumStrings.editButton,
-                    style: TextStyle(
-                      color: colors.onSurface,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    describeTouchButton(_button),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: colors.onSurfaceVariantSummary,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      icon: const Icon(Icons.keyboard_outlined, size: 18),
-                      label: Text(OsmiumStrings.changeBinding),
-                      onPressed: _changeBinding,
-                    ),
-                  ),
-                  _sliderRow(
-                    label: OsmiumStrings.horizontalPosition,
-                    value: _button.x,
-                    onChanged: (v) => _button.copyWith(x: v),
-                  ),
-                  _sliderRow(
-                    label: OsmiumStrings.verticalPosition,
-                    value: _button.y,
-                    onChanged: (v) => _button.copyWith(y: v),
-                  ),
-                  _sliderRow(
-                    label: OsmiumStrings.size,
-                    value: _button.size,
-                    min: 0.06,
-                    max: 0.34,
-                    onChanged: (v) => _button.copyWith(size: v),
-                  ),
-                  _sliderRow(
-                    label: OsmiumStrings.opacity,
-                    value: _button.opacity,
-                    min: 0.2,
-                    max: 1.0,
-                    onChanged: (v) => _button.copyWith(opacity: v),
-                  ),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      icon: const Icon(Icons.delete_outline, size: 18),
-                      label: Text(OsmiumStrings.deleteButton),
-                      style: TextButton.styleFrom(
-                        foregroundColor: Colors.redAccent,
+                  Expanded(
+                    child: Text(
+                      OsmiumStrings.editButton,
+                      style: TextStyle(
+                        color: colors.onSurface,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
                       ),
-                      onPressed: () {
-                        Navigator.of(context).pop();
-                        widget.onDelete();
-                      },
                     ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 18),
+                    color: colors.onSurfaceVariantSummary,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 32,
+                      height: 32,
+                    ),
+                    onPressed: onClose,
                   ),
                 ],
               ),
-            ),
+              const SizedBox(height: 4),
+              Text(
+                describeTouchButton(button),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: colors.onSurfaceVariantSummary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                OsmiumStrings.dragToReposition,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: colors.onSurfaceVariantSummary,
+                ),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.keyboard_outlined, size: 18),
+                label: Text(OsmiumStrings.changeBinding),
+                onPressed: () => _changeBinding(context),
+              ),
+              const SizedBox(height: 2),
+              TextButton.icon(
+                icon: const Icon(Icons.delete_outline, size: 18),
+                label: Text(OsmiumStrings.deleteButton),
+                style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
+                onPressed: onDelete,
+              ),
+            ],
           ),
         ),
       ),
-    );
-  }
-
-  Widget _sliderRow({
-    required String label,
-    required double value,
-    required TouchButtonSpec Function(double value) onChanged,
-    double min = 0.0,
-    double max = 1.0,
-  }) {
-    return Row(
-      children: [
-        SizedBox(
-          width: 72,
-          child: Text(label, style: const TextStyle(fontSize: 12)),
-        ),
-        Expanded(
-          child: Slider(
-            min: min,
-            max: max,
-            value: value.clamp(min, max).toDouble(),
-            // Only update this sheet while dragging; persist once on release.
-            onChanged: (v) => setState(() => _button = onChanged(v)),
-            onChangeEnd: (_) => widget.onChanged(_button),
-          ),
-        ),
-      ],
     );
   }
 }

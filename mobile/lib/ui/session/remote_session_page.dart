@@ -41,6 +41,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   bool _touchEditing = false;
   bool _touchEnabled = false;
   bool _touchGameMode = false;
+  String? _editingButtonId;
 
   @override
   void initState() {
@@ -261,45 +262,55 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     );
   }
 
-  /// Long-pressing a button in edit mode opens this single-button editor.
-  Future<void> _openButtonEditor(TouchButtonSpec button) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      barrierColor: const Color(0xB3000000),
-      builder: (ctx) => TouchButtonEditorSheet(
-        button: button,
-        onChanged: (updated) {
-          final presets = _touchPresets
-              .map(
-                (p) => p.id == _touchActiveId
-                    ? p.copyWith(
-                        buttons: p.buttons
-                            .map((b) => b.id == updated.id ? updated : b)
-                            .toList(),
-                      )
-                    : p,
-              )
-              .toList();
-          _commitOrStageTouchLayout(presets);
-        },
-        onDelete: () {
-          final presets = _touchPresets
-              .map(
-                (p) => p.id == _touchActiveId
-                    ? p.copyWith(
-                        buttons: p.buttons
-                            .where((b) => b.id != button.id)
-                            .toList(),
-                      )
-                    : p,
-              )
-              .toList();
-          _commitOrStageTouchLayout(presets);
-        },
-      ),
-    );
+  /// Long-pressing a button opens a narrow side panel; the picture stays
+  /// interactive so the button can be dragged while the panel is open.
+  void _openButtonEditor(TouchButtonSpec button) {
+    if (!mounted) return;
+    setState(() {
+      _editingButtonId = button.id;
+      // Edit mode keeps the button draggable so its position is changed
+      // directly on the picture instead of through sliders.
+      _touchEditing = true;
+    });
+  }
+
+  TouchButtonSpec? get _editingButton {
+    if (_editingButtonId == null) return null;
+    for (final button in _activeTouchButtons) {
+      if (button.id == _editingButtonId) return button;
+    }
+    return null;
+  }
+
+  void _updateEditingButton(TouchButtonSpec updated) {
+    final presets = _touchPresets
+        .map(
+          (p) => p.id == _touchActiveId
+              ? p.copyWith(
+                  buttons: p.buttons
+                      .map((b) => b.id == updated.id ? updated : b)
+                      .toList(),
+                )
+              : p,
+        )
+        .toList();
+    _commitOrStageTouchLayout(presets);
+  }
+
+  void _deleteEditingButton() {
+    final id = _editingButtonId;
+    if (id == null) return;
+    final presets = _touchPresets
+        .map(
+          (p) => p.id == _touchActiveId
+              ? p.copyWith(
+                  buttons: p.buttons.where((b) => b.id != id).toList(),
+                )
+              : p,
+        )
+        .toList();
+    _commitOrStageTouchLayout(presets);
+    if (mounted) setState(() => _editingButtonId = null);
   }
 
   void _toggleControlMode() {
@@ -392,33 +403,44 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       child: Scaffold(
         backgroundColor: Colors.black,
         resizeToAvoidBottomInset: false,
-        body: SessionView(
-          controller: _session,
-          signals: _signals,
-          settings: settings,
-          panelOpen: _panelOpen,
-          keyboardMode: _keyboardMode,
-          chatOpen: _chatOpen,
-          chatUnreadCount: chatSvc.unreadCount,
-          chatSupported: chatSvc.isChatSupportedByPeer,
-          onOpenPanel: _openPanel,
-          onClosePanel: _closePanel,
-          onOpenChat: _openChat,
-          onCloseChat: _closeChat,
-          onToggleControlMode: _toggleControlMode,
-          onKeyboardModeChanged: _setKeyboardMode,
-          onSettingsChanged: _updateSettings,
-          touchButtons: _activeTouchButtons,
-          touchEnabled: _touchEnabled,
-          touchGameMode: _touchGameMode,
-          touchEditing: _touchEditing,
-          onTouchButtonsChanged: _updateTouchButtons,
-          onTouchEditingChanged: (v) => setState(() => _touchEditing = v),
-          onOpenTouchEditor: _openTouchEditor,
-          onEditTouchButton: _openButtonEditor,
-          onApplyTouchEditing: _applyTouchEditing,
-          onDisconnect: _exitSession,
-          onRetry: _startConnect,
+        body: Stack(
+          children: [
+            SessionView(
+              controller: _session,
+              signals: _signals,
+              settings: settings,
+              panelOpen: _panelOpen,
+              keyboardMode: _keyboardMode,
+              chatOpen: _chatOpen,
+              chatUnreadCount: chatSvc.unreadCount,
+              chatSupported: chatSvc.isChatSupportedByPeer,
+              onOpenPanel: _openPanel,
+              onClosePanel: _closePanel,
+              onOpenChat: _openChat,
+              onCloseChat: _closeChat,
+              onToggleControlMode: _toggleControlMode,
+              onKeyboardModeChanged: _setKeyboardMode,
+              onSettingsChanged: _updateSettings,
+              touchButtons: _activeTouchButtons,
+              touchEnabled: _touchEnabled,
+              touchGameMode: _touchGameMode,
+              touchEditing: _touchEditing,
+              onTouchButtonsChanged: _updateTouchButtons,
+              onTouchEditingChanged: (v) => setState(() => _touchEditing = v),
+              onOpenTouchEditor: _openTouchEditor,
+              onEditTouchButton: _openButtonEditor,
+              onApplyTouchEditing: _applyTouchEditing,
+              onDisconnect: _exitSession,
+              onRetry: _startConnect,
+            ),
+            if (_editingButton != null)
+              TouchButtonSidePanel(
+                button: _editingButton!,
+                onChanged: _updateEditingButton,
+                onDelete: _deleteEditingButton,
+                onClose: () => setState(() => _editingButtonId = null),
+              ),
+          ],
         ),
       ),
     );
