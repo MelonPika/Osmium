@@ -446,7 +446,9 @@ class HostSessionController extends ChangeNotifier {
       'ready' when _engine.isAvailable => null,
       'screen' => '请在系统设置中允许 Osmium 屏幕录制，再开启远程控制。',
       'input' => '请在系统设置中允许 Osmium 使用辅助功能，再开启远程控制。',
-      'unsupported' => '受控需要 macOS 12.3 或更新版本。',
+      'unsupported' => Platform.isLinux
+          ? '请登录 X11 桌面会话，再开启远程控制。'
+          : '受控需要 macOS 12.3 或更新版本。',
       _ => '受控引擎不可用。',
     };
     if (_error == null) {

@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show FileSystemException;
+import 'dart:io' show FileSystemException, Platform;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
@@ -333,7 +333,7 @@ class _MacShellState extends ConsumerState<MacShell>
 
   /// Startup / post-session update notice; each version is announced once.
   Future<void> _checkForUpdate() async {
-    if (_checkingUpdate) return;
+    if (_checkingUpdate || Platform.isLinux) return;
     _checkingUpdate = true;
     try {
       final app = ref.read(appControllerProvider);

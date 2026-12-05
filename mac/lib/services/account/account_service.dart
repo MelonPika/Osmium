@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
@@ -39,7 +40,7 @@ class AccountService {
     }
   }
 
-  static const _oauthPlatform = 'macos';
+  static final _oauthPlatform = Platform.isLinux ? 'linux' : 'macos';
 
   final SecureStorageService _secureStorage;
   late final Dio _dio;
@@ -373,7 +374,10 @@ class AccountService {
       final result = _parseEnvelope<Map<String, dynamic>>(response, (m) => m);
       final data = result.data;
       if (result.ok && data != null) {
-        return (enabled: data['enabled'] == true, verifyEmail: data['verify_email'] != false);
+        return (
+          enabled: data['enabled'] == true,
+          verifyEmail: data['verify_email'] != false,
+        );
       }
     } catch (_) {}
     return (enabled: true, verifyEmail: true);
@@ -464,7 +468,7 @@ class AccountService {
     try {
       final resp = await _dio.get<dynamic>(
         '/api/auth/oauth/providers',
-        queryParameters: const {'platform': _oauthPlatform},
+        queryParameters: {'platform': _oauthPlatform},
       );
       final parsed = _parseEnvelope<OAuthProvidersData>(
         resp,
