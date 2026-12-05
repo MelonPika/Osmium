@@ -39,6 +39,7 @@ class OsmiumErrorCode {
   static const int accountCaptchaRequired = captchaRequired;
   static const int challengePending = 101;
   static const int twoFaRequired = 102;
+  static const int invalidInput = 1001;
   static const int payloadTooLarge = 1003;
   static const int invalidEmail = 1004;
   static const int invalidPassword = 1005;

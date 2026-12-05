@@ -456,11 +456,40 @@ class AccountService {
     }
   }
 
+  Future<Response<dynamic>> _sendOAuthRequest(
+    Future<Response<dynamic>> Function(String platform) send, {
+    bool isListRequest = false,
+  }) async {
+    if (!Platform.isIOS) return send('android');
+    final response = await send('ios');
+    final envelope = response.data;
+    if (envelope is! Map<String, dynamic>) return response;
+
+    // Older servers treat an iOS list request as Windows and reject iOS starts.
+    final data = envelope['data'];
+    final needsLegacyList =
+        isListRequest &&
+        response.statusCode == 200 &&
+        envelope['ok'] == true &&
+        data is Map<String, dynamic> &&
+        data['platform'] != 'ios';
+    final rejectedPlatform =
+        !isListRequest &&
+        response.statusCode == 400 &&
+        envelope['ok'] == false &&
+        envelope['code'] == OsmiumErrorCode.invalidInput;
+    if (needsLegacyList || rejectedPlatform) return send('android');
+    return response;
+  }
+
   Future<AccountApiResult<OAuthProvidersData>> fetchOAuthProviders() async {
     try {
-      final resp = await _dio.get<dynamic>(
-        '/api/auth/oauth/providers',
-        queryParameters: const {'platform': 'android'},
+      final resp = await _sendOAuthRequest(
+        (platform) => _dio.get<dynamic>(
+          '/api/auth/oauth/providers',
+          queryParameters: {'platform': platform},
+        ),
+        isListRequest: true,
       );
       final parsed = _parseEnvelope<OAuthProvidersData>(
         resp,
@@ -489,18 +518,20 @@ class AccountService {
     required DeviceIdentity identity,
   }) async {
     try {
-      final resp = await _dio.post<dynamic>(
-        '/api/auth/oauth/start',
-        data: {
-          'provider': provider.trim().toLowerCase(),
-          'platform': 'android',
-          'device_id': identity.deviceId,
-          'device_name': identity.deviceName,
-          'os_version': Platform.isAndroid
-              ? 'Android'
-              : Platform.operatingSystem,
-          'device_secret': identity.deviceSecret,
-        },
+      final resp = await _sendOAuthRequest(
+        (platform) => _dio.post<dynamic>(
+          '/api/auth/oauth/start',
+          data: {
+            'provider': provider.trim().toLowerCase(),
+            'platform': platform,
+            'device_id': identity.deviceId,
+            'device_name': identity.deviceName,
+            'os_version': Platform.isAndroid
+                ? 'Android'
+                : Platform.operatingSystem,
+            'device_secret': identity.deviceSecret,
+          },
+        ),
       );
       final parsed = _parseEnvelope<OAuthStartData>(
         resp,
@@ -594,9 +625,12 @@ class AccountService {
       );
     }
     try {
-      final resp = await _sendAuthed(
-        'GET',
-        '/api/account/oauth/bindings?platform=android',
+      final resp = await _sendOAuthRequest(
+        (platform) => _sendAuthed(
+          'GET',
+          '/api/account/oauth/bindings?platform=$platform',
+        ),
+        isListRequest: true,
       );
       final parsed = _parseEnvelope<OAuthBindingsData>(
         resp,
@@ -635,13 +669,15 @@ class AccountService {
       );
     }
     try {
-      final resp = await _sendAuthed(
-        'POST',
-        '/api/account/oauth/bind/start',
-        body: {
-          'provider': provider.trim().toLowerCase(),
-          'platform': 'android',
-        },
+      final resp = await _sendOAuthRequest(
+        (platform) => _sendAuthed(
+          'POST',
+          '/api/account/oauth/bind/start',
+          body: {
+            'provider': provider.trim().toLowerCase(),
+            'platform': platform,
+          },
+        ),
       );
       final parsed = _parseEnvelope<OAuthStartData>(
         resp,

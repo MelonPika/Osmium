@@ -37,6 +37,7 @@
 - Windows Desktop: .NET 8, WinUI 3
 - Native Engine: C++, Direct3D 11 / DXGI, FFmpeg, Opus, SDL3
 - Android Mobile: Flutter, C++, MediaCodec
+- Harmony NEXT Client: ArkTS,ArkUI
 - Web Client: WebRTC, WebCodecs, AudioWorklet
 
 ## How to Use

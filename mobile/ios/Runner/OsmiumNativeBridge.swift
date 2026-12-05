@@ -125,12 +125,9 @@ final class OsmiumNativeBridge: NSObject, FlutterStreamHandler, FlutterSceneLife
       }
     case "getDeviceBrandModel":
       result(UIDevice.current.model)
-    case "getAppStoreInfo":
-      result([
-        "bundleId": Bundle.main.bundleIdentifier ?? "",
-        "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "",
-        "region": Locale.current.regionCode ?? "US",
-      ])
+    case "getAppVersionCode":
+      let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+      result(build.flatMap { Int($0) })
     case "compressAvatar":
       let bytes = args?["bytes"] as? FlutterStandardTypedData
       result(bytes.flatMap { compressAvatar($0.data) })
