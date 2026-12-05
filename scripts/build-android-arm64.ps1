@@ -62,9 +62,9 @@
 [CmdletBinding()]
 param(
     [string]$KeystorePath,
-    [string]$StorePassword = "2832165",
+    [string]$StorePassword,
     [string]$KeyAlias = "shirkneko",
-    [string]$KeyPassword = "2832165",
+    [string]$KeyPassword,
     [string]$FlutterExe,
     [string]$OutputDir,
     [switch]$AppBundle,
@@ -73,6 +73,12 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+# The secrets never belong in this file: they are read from the environment
+# (the same names the CI uses) or from the git-ignored key.properties.
+if (-not $StorePassword) { $StorePassword = $env:ANDROID_KEYSTORE_PASSWORD }
+if (-not $KeyPassword) { $KeyPassword = $env:ANDROID_KEY_PASSWORD }
+if ($env:ANDROID_KEY_ALIAS) { $KeyAlias = $env:ANDROID_KEY_ALIAS }
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $mobileDir = Join-Path $repoRoot "mobile"
@@ -246,12 +252,14 @@ if (-not $DebugBuild) {
         if (-not $KeyPassword) { $KeyPassword = $StorePassword }
 
         $storeFile = (Resolve-Path $KeystorePath).Path -replace '\\', '/'
-        @(
+        $keyPropsText = @(
             "storeFile=$storeFile"
             "storePassword=$StorePassword"
             "keyAlias=$KeyAlias"
             "keyPassword=$KeyPassword"
-        ) | Set-Content -Path $keyProps -Encoding utf8
+        ) -join "`r`n"
+        # No BOM: java.util.Properties would read the first key as "﻿storeFile".
+        [IO.File]::WriteAllText($keyProps, $keyPropsText, (New-Object System.Text.UTF8Encoding $false))
         Write-Ok "key.properties written (alias: $KeyAlias)"
     }
     elseif (Test-Path $keyProps) {

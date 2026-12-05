@@ -10,6 +10,8 @@
       3. verifies the native runtime files the app and installer need
       4. builds src\Osmium.App with the .NET SDK for the matching runtime identifier
       5. compiles Osmium.Installer\setup.iss with Inno Setup 6
+      6. with -Android also builds the arm64 (aarch64) Android APK through
+         scripts\build-android-arm64.ps1
 
     Prerequisites: Visual Studio with the "Desktop development with C++" workload, the .NET SDK,
     and Inno Setup 6 (winget install JRSoftware.InnoSetup). The virtual display driver binaries are
@@ -37,6 +39,23 @@
 
 .PARAMETER Clean
     Delete intermediate output before building.
+
+.PARAMETER Android
+    Also build the Android arm64 (aarch64) APK.
+
+.PARAMETER AndroidKeystore
+    Keystore used for the Android release build. When it is not given, the
+    git-ignored mobile\android\key.properties is used, and the password comes
+    from ANDROID_KEYSTORE_PASSWORD.
+
+.PARAMETER AndroidKeyAlias
+    Alias of the signing key inside the Android keystore. Default: shirkneko.
+
+.PARAMETER AndroidAppBundle
+    Also build the Android App Bundle (.aab).
+
+.PARAMETER AndroidSplitPerAbi
+    Also produce the per-ABI Android APK (app-arm64-v8a-release.apk).
 
 .PARAMETER TagWithCommit
     Also copy the installer to <name>-<short sha>.exe, matching the CI artifact naming.
@@ -69,7 +88,22 @@ param(
     [switch]$Clean,
 
     # Also copy the installer to <name>-<short sha>.exe (matches the CI artifact naming).
-    [switch]$TagWithCommit
+    [switch]$TagWithCommit,
+
+    # Also build the Android arm64 (aarch64) APK with scripts\build-android-arm64.ps1.
+    [switch]$Android,
+
+    # Keystore for the Android release build (optional: mobile\android\key.properties is used when present).
+    [string]$AndroidKeystore,
+
+    # Alias of the signing key inside the Android keystore.
+    [string]$AndroidKeyAlias = "shirkneko",
+
+    # Also build the Android App Bundle (.aab) next to the APK.
+    [switch]$AndroidAppBundle,
+
+    # Also produce the per-ABI Android APK (app-arm64-v8a-release.apk).
+    [switch]$AndroidSplitPerAbi
 )
 
 Set-StrictMode -Version Latest
@@ -486,6 +520,31 @@ if ($Portable) {
         Remove-Item -Force -ErrorAction SilentlyContinue
     Compress-Archive -Path (Join-Path $appOutDir "*") -DestinationPath $zipPath -CompressionLevel Optimal
     Write-Ok "Portable ZIP: $(Split-Path -Leaf $zipPath)"
+}
+
+# 6) Optional Android arm64 build -------------------------------------------
+$androidOut = $null
+if ($Android) {
+    Write-Step "Building the Android arm64 (aarch64) APK"
+    $androidScript = Join-Path $PSScriptRoot "build-android-arm64.ps1"
+    if (-not (Test-Path $androidScript)) {
+        Fail "build-android-arm64.ps1 not found next to this script"
+    }
+
+    $androidArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $androidScript)
+    if ($AndroidKeystore) { $androidArgs += @("-KeystorePath", $AndroidKeystore) }
+    if ($AndroidKeyAlias) { $androidArgs += @("-KeyAlias", $AndroidKeyAlias) }
+    if ($AndroidAppBundle) { $androidArgs += "-AppBundle" }
+    if ($AndroidSplitPerAbi) { $androidArgs += "-SplitPerAbi" }
+
+    # The keystore password stays out of the command line: it is taken from
+    # ANDROID_KEYSTORE_PASSWORD or from the git-ignored key.properties.
+    $code = Invoke-Exe -Exe "powershell.exe" -Arguments $androidArgs -WorkingDirectory $repoRoot
+    if ($code -ne 0) {
+        Fail "the Android build failed ($code)"
+    }
+    $androidOut = Join-Path $repoRoot "mobile\build\output"
+    Write-Ok "Android artifacts: $androidOut"
 }
 
 $elapsed = (Get-Date) - $started
