@@ -44,6 +44,7 @@ class SessionView extends StatefulWidget {
     required this.onKeyboardModeChanged,
     required this.onSettingsChanged,
     required this.touchButtons,
+    required this.touchEnabled,
     required this.touchEditing,
     required this.onTouchButtonsChanged,
     required this.onTouchEditingChanged,
@@ -70,6 +71,9 @@ class SessionView extends StatefulWidget {
 
   /// Virtual touch buttons of the active layout (#11).
   final List<TouchButtonSpec> touchButtons;
+
+  /// The layout is opt-in: nothing is drawn until the user enables it.
+  final bool touchEnabled;
 
   /// True while the buttons can be dragged around.
   final bool touchEditing;
@@ -336,6 +340,7 @@ class _SessionViewState extends State<SessionView>
             child: TouchKeyOverlay(
               controller: widget.controller,
               buttons: widget.touchButtons,
+              enabled: widget.touchEnabled,
               editing: widget.touchEditing,
               onButtonsChanged: widget.onTouchButtonsChanged,
             ),
@@ -419,7 +424,7 @@ class _SessionViewState extends State<SessionView>
               SessionRailAction(
                 icon: Icons.gamepad_outlined,
                 label: '键位',
-                active: widget.touchEditing,
+                active: widget.touchEnabled || widget.touchEditing,
                 onTap: widget.onOpenTouchEditor,
               ),
             ],

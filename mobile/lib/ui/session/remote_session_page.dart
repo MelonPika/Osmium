@@ -39,6 +39,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   List<TouchLayoutPreset> _touchPresets = defaultTouchLayoutPresets();
   String _touchActiveId = defaultTouchLayoutId;
   bool _touchEditing = false;
+  bool _touchEnabled = false;
 
   @override
   void initState() {
@@ -157,6 +158,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     setState(() {
       _touchPresets = loaded.presets;
       _touchActiveId = loaded.activeId;
+      _touchEnabled = loaded.enabled;
     });
   }
 
@@ -169,13 +171,15 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
 
   Future<void> _saveTouchLayouts(
     List<TouchLayoutPreset> presets,
-    String activeId,
-  ) async {
+    String activeId, {
+    bool? enabled,
+  }) async {
     setState(() {
       _touchPresets = presets;
       _touchActiveId = activeId;
+      if (enabled != null) _touchEnabled = enabled;
     });
-    await _layoutStore.save(presets, activeId);
+    await _layoutStore.save(presets, activeId, enabled: _touchEnabled);
   }
 
   void _updateTouchButtons(List<TouchButtonSpec> buttons) {
@@ -184,7 +188,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           (p) => p.id == _touchActiveId ? p.copyWith(buttons: buttons) : p,
         )
         .toList();
-    unawaited(_saveTouchLayouts(presets, _touchActiveId));
+    unawaited(_saveTouchLayouts(presets, _touchActiveId, enabled: _touchEnabled));
   }
 
   Future<void> _openTouchEditor() async {
@@ -197,12 +201,21 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
         presets: _touchPresets,
         activeId: _touchActiveId,
         editing: _touchEditing,
+        enabled: _touchEnabled,
         onChanged: (presets, activeId) {
-          unawaited(_saveTouchLayouts(presets, activeId));
+          unawaited(
+            _saveTouchLayouts(presets, activeId, enabled: _touchEnabled),
+          );
         },
         onEditingChanged: (editing) {
           if (!mounted) return;
           setState(() => _touchEditing = editing);
+        },
+        onEnabledChanged: (enabled) {
+          if (!mounted) return;
+          unawaited(
+            _saveTouchLayouts(_touchPresets, _touchActiveId, enabled: enabled),
+          );
         },
       ),
     );
@@ -315,6 +328,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           onKeyboardModeChanged: _setKeyboardMode,
           onSettingsChanged: _updateSettings,
           touchButtons: _activeTouchButtons,
+          touchEnabled: _touchEnabled,
           touchEditing: _touchEditing,
           onTouchButtonsChanged: _updateTouchButtons,
           onTouchEditingChanged: (v) => setState(() => _touchEditing = v),

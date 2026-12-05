@@ -85,15 +85,21 @@ class TouchLayoutEditorSheet extends StatefulWidget {
     required this.presets,
     required this.activeId,
     required this.editing,
+    required this.enabled,
     required this.onChanged,
     required this.onEditingChanged,
+    required this.onEnabledChanged,
   });
 
   final List<TouchLayoutPreset> presets;
   final String activeId;
   final bool editing;
+
+  /// Whether the buttons are drawn on the remote picture.
+  final bool enabled;
   final void Function(List<TouchLayoutPreset> presets, String activeId) onChanged;
   final ValueChanged<bool> onEditingChanged;
+  final ValueChanged<bool> onEnabledChanged;
 
   @override
   State<TouchLayoutEditorSheet> createState() => _TouchLayoutEditorSheetState();
@@ -101,6 +107,19 @@ class TouchLayoutEditorSheet extends StatefulWidget {
 
 class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
   int _counter = 0;
+
+  // Modal routes are inserted above the session page, so they keep the values
+  // they were opened with even when the page rebuilds. Keep the switches bound
+  // to local state instead of widget.* or they snap back after every toggle.
+  late bool _editing = widget.editing;
+  late bool _enabled = widget.enabled;
+
+  @override
+  void didUpdateWidget(covariant TouchLayoutEditorSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.editing != widget.editing) _editing = widget.editing;
+    if (oldWidget.enabled != widget.enabled) _enabled = widget.enabled;
+  }
 
   TouchLayoutPreset get _active {
     for (final preset in widget.presets) {
@@ -228,12 +247,20 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
                   ),
                 ),
                 const Spacer(),
+                Text('显示按键', style: TextStyle(color: colors.onSurfaceVariantSummary)),
+                Switch(
+                  value: _enabled,
+                  onChanged: (v) {
+                    setState(() => _enabled = v);
+                    widget.onEnabledChanged(v);
+                  },
+                ),
                 Text('拖动布局', style: TextStyle(color: colors.onSurfaceVariantSummary)),
                 Switch(
-                  value: widget.editing,
+                  value: _editing,
                   onChanged: (v) {
+                    setState(() => _editing = v);
                     widget.onEditingChanged(v);
-                    setState(() {});
                   },
                 ),
               ],

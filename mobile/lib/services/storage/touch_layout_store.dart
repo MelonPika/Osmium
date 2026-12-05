@@ -17,17 +17,26 @@ class TouchLayoutStore {
     return _prefs ??= await SharedPreferences.getInstance();
   }
 
-  /// The stored presets and the id of the active one.
-  Future<({List<TouchLayoutPreset> presets, String activeId})> load() async {
+  /// The stored presets, the active one, and whether the buttons are drawn.
+  /// The buttons are opt-in: a fresh install must not cover the remote picture.
+  Future<({List<TouchLayoutPreset> presets, String activeId, bool enabled})> load() async {
     final prefs = await _ensurePrefs();
     final raw = prefs.getString(_kLayouts);
     if (raw == null || raw.isEmpty) {
-      return (presets: defaultTouchLayoutPresets(), activeId: defaultTouchLayoutId);
+      return (
+        presets: defaultTouchLayoutPresets(),
+        activeId: defaultTouchLayoutId,
+        enabled: false,
+      );
     }
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! Map) {
-        return (presets: defaultTouchLayoutPresets(), activeId: defaultTouchLayoutId);
+        return (
+          presets: defaultTouchLayoutPresets(),
+          activeId: defaultTouchLayoutId,
+          enabled: false,
+        );
       }
       final map = Map<String, dynamic>.from(decoded);
       final presets = <TouchLayoutPreset>[];
@@ -45,16 +54,26 @@ class TouchLayoutStore {
       return (
         presets: presets.isEmpty ? defaultTouchLayoutPresets() : presets,
         activeId: activeId.isEmpty ? defaultTouchLayoutId : activeId,
+        enabled: map['enabled'] == true,
       );
     } catch (_) {
-      return (presets: defaultTouchLayoutPresets(), activeId: defaultTouchLayoutId);
+      return (
+        presets: defaultTouchLayoutPresets(),
+        activeId: defaultTouchLayoutId,
+        enabled: false,
+      );
     }
   }
 
-  Future<void> save(List<TouchLayoutPreset> presets, String activeId) async {
+  Future<void> save(
+    List<TouchLayoutPreset> presets,
+    String activeId, {
+    required bool enabled,
+  }) async {
     final prefs = await _ensurePrefs();
     final payload = jsonEncode({
       'active': activeId,
+      'enabled': enabled,
       'presets': presets.map((p) => p.toJson()).toList(),
     });
     await prefs.setString(_kLayouts, payload);
