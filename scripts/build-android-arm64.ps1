@@ -205,11 +205,16 @@ function Get-ApkAbis {
 function Invoke-Flutter {
     param([string[]]$Arguments)
     Push-Location $mobileDir
+    # Flutter/Gradle write harmless warnings to stderr. With Stop (used for the
+    # rest of the script) PowerShell turns those into terminating errors.
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     try {
         & $script:Flutter @Arguments | Out-Host
         return [int]$LASTEXITCODE
     }
     finally {
+        $ErrorActionPreference = $previous
         Pop-Location
     }
 }
@@ -276,73 +281,113 @@ Write-Step "Fetching Dart dependencies"
 $code = Invoke-Flutter @("pub", "get")
 if ($code -ne 0) { Fail "flutter pub get failed ($code)" }
 
-Write-Step "Building arm64-v8a APK ($variant)"
-$apkArgs = @("build", "apk", "--target-platform=android-arm64")
-# A locally installed Flutter newer than the CI pin rejects the repo's AGP
-# version before Gradle even starts. The check is advisory; Gradle itself is
-# the authority on whether the toolchain actually works.
-$apkArgs += "--android-skip-build-dependency-validation"
-if ($DebugBuild) {
-    $apkArgs += "--debug"
-}
-else {
-    $apkArgs += "--release"
-}
-if ($SplitPerAbi) { $apkArgs += "--split-per-abi" }
-$code = Invoke-Flutter $apkArgs
-if ($code -ne 0) { Fail "flutter build apk failed ($code)" }
+# The app declares abiFilters for arm64-v8a and x86_64. With both present the
+# universal APK is not arm64-only, and --split-per-abi conflicts with it. Patch
+# the filter for the duration of this build and restore the file afterwards.
+$gradleFile = Join-Path $androidDir "app\build.gradle.kts"
+$gradleBytes = [IO.File]::ReadAllBytes($gradleFile)
+$gradlePatched = $false
+$failure = $null
 
-Write-Step "Verifying the APK"
-$apkDir = Join-Path $mobileDir "build\app\outputs\flutter-apk"
-$apk = Join-Path $apkDir "app-$variant.apk"
-if (-not (Test-Path $apk)) {
-    $apk = Get-ChildItem $apkDir -Filter "app-*$variant.apk" -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTime -Descending |
-        Select-Object -First 1 -ExpandProperty FullName
-}
-if (-not $apk) { Fail "no APK found in $apkDir" }
+try {
+    $gradleText = [Text.Encoding]::UTF8.GetString($gradleBytes)
+    # AGP forbids ndk.abiFilters together with splits.abi, even when both say
+    # arm64-v8a, so the filter has to be removed while the split APK is built.
+    $arm64Text = $gradleText -replace 'abiFilters\s*\+= listOf\([^)]*\)', '// abiFilters supplied by build-android-arm64.ps1'
+    if ($arm64Text -ne $gradleText) {
+        [IO.File]::WriteAllText(
+            $gradleFile,
+            $arm64Text,
+            (New-Object System.Text.UTF8Encoding $false)
+        )
+        $gradlePatched = $true
+        Write-Ok "abiFilters narrowed to arm64-v8a for this build"
+    }
 
-$abis = Get-ApkAbis -ApkPath $apk
-Write-Ok "apk  : $apk"
-Write-Ok "abis : $($abis -join ', ')"
-if ($abis -notcontains "arm64-v8a") {
-    Fail "the APK does not contain lib/arm64-v8a (found: $($abis -join ', '))"
-}
+    Write-Step "Building arm64-v8a APK ($variant)"
+    $apkArgs = @("build", "apk", "--target-platform=android-arm64")
+    # A locally installed Flutter newer than the CI pin rejects the repo's AGP
+    # version before Gradle even starts. The check is advisory; Gradle itself
+    # is the authority on whether the toolchain actually works.
+    $apkArgs += "--android-skip-build-dependency-validation"
+    if ($DebugBuild) { $apkArgs += "--debug" } else { $apkArgs += "--release" }
+    $apkArgs += "--split-per-abi"
+    $code = Invoke-Flutter $apkArgs
+    if ($code -ne 0) { throw "flutter build apk failed ($code)" }
 
-# --- copy --------------------------------------------------------------------
-Write-Step "Collecting the artifacts"
-if (-not $OutputDir) { $OutputDir = Join-Path $mobileDir "build\output" }
-New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
+    Write-Step "Verifying the APK"
+    $apkDir = Join-Path $mobileDir "build\app\outputs\flutter-apk"
+    $apk = Join-Path $apkDir "app-arm64-v8a-$variant.apk"
+    if (-not (Test-Path $apk)) {
+        $apk = Get-ChildItem $apkDir -Filter "app-arm64-v8a-*$variant.apk" -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending |
+            Select-Object -First 1 -ExpandProperty FullName
+    }
+    if (-not $apk) { throw "no APK found in $apkDir" }
 
-$version = Get-MobileVersion
-$sha = Get-ShortCommit
-$stamp = if ($sha) { "$version-$sha" } else { $version }
+    $abis = Get-ApkAbis -ApkPath $apk
+    Write-Ok "apk  : $apk"
+    Write-Ok "abis : $($abis -join ', ')"
+    if ($abis -notcontains "arm64-v8a") {
+        throw "the APK does not contain lib/arm64-v8a (found: $($abis -join ', '))"
+    }
+    if ($abis -contains "x86_64" -or $abis -contains "armeabi-v7a") {
+        throw "the APK is not arm64-only (found: $($abis -join ', '))"
+    }
 
-$copied = @()
-foreach ($file in (Get-ChildItem $apkDir -Filter "*.apk" -ErrorAction SilentlyContinue)) {
-    $target = Join-Path $OutputDir ("Osmium-" + $file.BaseName + "-$stamp.apk")
-    Copy-Item $file.FullName $target -Force
-    $copied += $target
-}
+    # --- copy ----------------------------------------------------------------
+    Write-Step "Collecting the artifacts"
+    if (-not $OutputDir) { $OutputDir = Join-Path $mobileDir "build\output" }
+    New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 
-if ($AppBundle) {
-    Write-Step "Building the App Bundle ($variant)"
-    $bundleArgs = @("build", "appbundle", "--target-platform=android-arm64", "--android-skip-build-dependency-validation")
-    if ($DebugBuild) { $bundleArgs += "--debug" } else { $bundleArgs += "--release" }
-    $code = Invoke-Flutter $bundleArgs
-    if ($code -ne 0) { Fail "flutter build appbundle failed ($code)" }
-    $bundleDir = Join-Path $mobileDir "build\app\outputs\bundle\release"
-    foreach ($file in (Get-ChildItem $bundleDir -Filter "*.aab" -ErrorAction SilentlyContinue)) {
-        $target = Join-Path $OutputDir ("Osmium-" + $file.BaseName + "-$stamp.aab")
+    $version = Get-MobileVersion
+    $sha = Get-ShortCommit
+    $stamp = if ($sha) { "$version-$sha" } else { $version }
+
+    $copied = @()
+    foreach ($file in (Get-ChildItem $apkDir -Filter "app-arm64-v8a-*.apk" -ErrorAction SilentlyContinue)) {
+        $target = Join-Path $OutputDir ("Osmium-arm64-" + $file.BaseName + "-$stamp.apk")
         Copy-Item $file.FullName $target -Force
         $copied += $target
     }
+
+    if ($AppBundle) {
+        Write-Step "Building the App Bundle ($variant)"
+        $bundleArgs = @(
+            "build", "appbundle", "--target-platform=android-arm64",
+            "--android-skip-build-dependency-validation"
+        )
+        if ($DebugBuild) { $bundleArgs += "--debug" } else { $bundleArgs += "--release" }
+        $code = Invoke-Flutter $bundleArgs
+        if ($code -ne 0) { throw "flutter build appbundle failed ($code)" }
+        $bundleDir = Join-Path $mobileDir "build\app\outputs\bundle\release"
+        foreach ($file in (Get-ChildItem $bundleDir -Filter "*.aab" -ErrorAction SilentlyContinue)) {
+            $target = Join-Path $OutputDir ("Osmium-arm64-" + $file.BaseName + "-$stamp.aab")
+            Copy-Item $file.FullName $target -Force
+            $copied += $target
+        }
+    }
+
+    Write-Host ""
+    foreach ($file in $copied) {
+        $item = Get-Item $file
+        Write-Ok ("{0}  ({1:N1} MB)" -f $item.Name, ($item.Length / 1MB))
+    }
+    Write-Host ""
+    Write-Host "Output: $OutputDir" -ForegroundColor Cyan
+}
+catch {
+    $failure = $_.Exception.Message
+}
+finally {
+    if ($gradlePatched) {
+        [IO.File]::WriteAllBytes($gradleFile, $gradleBytes)
+        Write-Ok "build.gradle.kts restored"
+    }
 }
 
-Write-Host ""
-foreach ($file in $copied) {
-    $item = Get-Item $file
-    Write-Ok ("{0}  ({1:N1} MB)" -f $item.Name, ($item.Length / 1MB))
+if ($failure) {
+    Write-Host ""
+    Write-Host "ERROR: $failure" -ForegroundColor Red
+    exit 1
 }
-Write-Host ""
-Write-Host "Output: $OutputDir" -ForegroundColor Cyan
