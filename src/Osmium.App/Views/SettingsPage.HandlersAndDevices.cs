@@ -268,6 +268,9 @@ public sealed partial class SettingsPage : Page
 
         if (WindowModeCombo.SelectedItem is ComboBoxItem wmItem && int.TryParse(wmItem.Tag?.ToString(), out int wm))
             s.WindowMode = (StreamWindowMode)wm;
+        if (DisplayModeCombo.SelectedItem is ComboBoxItem dmItem && int.TryParse(dmItem.Tag?.ToString(), out int dm) &&
+            Enum.IsDefined((RemoteDisplayMode)dm))
+            s.DisplayMode = (RemoteDisplayMode)dm;
         if (ClientCodecCombo.SelectedItem is ComboBoxItem codecItem &&
             int.TryParse(codecItem.Tag?.ToString(), out int c))
             s.VideoCodec = (VideoCodecPreference)c;

@@ -696,6 +696,11 @@
                                       SelectionChanged="ClientCombo_Changed" />
                         </controls:SettingsRowCard>
 
+                        <controls:SettingsRowCard x:Name="RowDisplayMode" Glyph="&#xE740;">
+                            <ComboBox x:Name="DisplayModeCombo" Style="{StaticResource OsmiumRowComboBoxStyle}"
+                                      SelectionChanged="ClientCombo_Changed" />
+                        </controls:SettingsRowCard>
+
                         <Border Style="{StaticResource OsmiumGroupedCardContainerStyle}">
                             <StackPanel>
                                 <controls:SettingsRowCard x:Name="RowVsync" IsGrouped="True" Glyph="&#xF191;">

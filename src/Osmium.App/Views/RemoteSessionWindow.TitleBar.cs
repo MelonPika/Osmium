@@ -922,8 +922,14 @@ public sealed partial class RemoteSessionWindow : Window
         }
     }
 
-    private bool IsVirtualMouseEngagedNow
-        => _mouseMode == 1 || (_mouseMode == 2 && _hostStatus.SmartFullscreenEngaged);
+    private bool IsVirtualMouseEngagedNow => _mouseMode == 1;
+
+    /// <summary>
+    /// Smart mode keeps the controller mouse even when a fullscreen app grabs
+    /// the cursor (#40). The host hides its own cursor in that case, so the
+    /// client draws the cursor itself.
+    /// </summary>
+    private bool UseSoftwareCursor => _mouseMode == 2 && _hostStatus.SmartFullscreenEngaged;
 
     private bool ShouldHideLocalVideoCursor
         => _isWindowFocused &&
@@ -933,10 +939,11 @@ public sealed partial class RemoteSessionWindow : Window
            !_hostStatus.RequiresSecureDesktopInput &&
            !_linkInterrupted &&
            _openFlyoutCount == 0 &&
-           IsVirtualMouseEngagedNow;
+           (IsVirtualMouseEngagedNow || UseSoftwareCursor);
 
     private bool ShouldCaptureCursorNow
         => ShouldHideLocalVideoCursor &&
+           IsVirtualMouseEngagedNow &&
            IsSessionWindowForeground(out IntPtr fg) &&
            fg == _hwnd;
 

@@ -190,6 +190,11 @@
   <data name="Set_UnlockBitrate" xml:space="preserve"><value>Unlock Ultra Bitrate</value></data>
   <data name="Set_UnlockBitrateDesc" xml:space="preserve"><value>Recommended for Gigabit or 10GbE LAN environments</value></data>
   <data name="Set_WindowMode" xml:space="preserve"><value>Stream Window Mode</value></data>
+  <data name="Set_DisplayMode" xml:space="preserve"><value>Display aspect ratio</value></data>
+  <data name="Set_DisplayModeDesc" xml:space="preserve"><value>Keep the host aspect, fill the window, or show 1:1 pixels</value></data>
+  <data name="Set_DisplayFit" xml:space="preserve"><value>Fit (keep host aspect)</value></data>
+  <data name="Set_DisplayStretch" xml:space="preserve"><value>Stretch to fill</value></data>
+  <data name="Set_DisplayOriginal" xml:space="preserve"><value>Original resolution (1:1)</value></data>
   <data name="Set_WinFullscreen" xml:space="preserve"><value>Exclusive Fullscreen</value></data>
   <data name="Set_WinBorderless" xml:space="preserve"><value>Borderless Windowed</value></data>
   <data name="Set_WinWindowed" xml:space="preserve"><value>Windowed</value></data>
@@ -412,6 +417,8 @@
   <data name="Session_AudioTitle" xml:space="preserve"><value>Virtual Audio Peripherals</value></data>
   <data name="Session_VirtualSpeaker" xml:space="preserve"><value>Virtual Speaker</value></data>
   <data name="Session_VirtualMic" xml:space="preserve"><value>Virtual Microphone</value></data>
+  <data name="Session_OutputVolume" xml:space="preserve"><value>Output volume</value></data>
+  <data name="Session_MuteOutput" xml:space="preserve"><value>Mute remote audio (local only)</value></data>
   <data name="Session_LocalMicHeader" xml:space="preserve"><value>Local Capture Microphone</value></data>
   <data name="Session_MicDefaultFmt" xml:space="preserve"><value>{0} - System Default</value></data>
   <data name="Session_NoLocalMic" xml:space="preserve"><value>No local microphone detected</value></data>
@@ -487,6 +494,7 @@
   <data name="Session_OsdCodecFmt" xml:space="preserve"><value>Codec: {0} / {1} - {2} {3}</value></data>
   <data name="Session_OsdMouseVirtual" xml:space="preserve"><value>Host Virtual Mouse</value></data>
   <data name="Session_OsdMouseSmartVirtual" xml:space="preserve"><value>Smart Virtual</value></data>
+  <data name="Session_OsdMouseSmartSoftware" xml:space="preserve"><value>Smart (drawn cursor)</value></data>
   <data name="Session_OsdMouseSmartController" xml:space="preserve"><value>Smart Controller</value></data>
   <data name="Session_OsdMouseController" xml:space="preserve"><value>Controller Mouse</value></data>
   <data name="Session_OsdMouseFmt" xml:space="preserve"><value>Mouse Mode: {0}</value></data>
@@ -722,6 +730,11 @@
   <data name="Conn_VerifyingRelay" xml:space="preserve"><value>Cloud relay active, verifying access code...</value></data>
   <data name="Session_ControlCenter" xml:space="preserve"><value>Control Center</value></data>
   <data name="Session_MenuDisplay" xml:space="preserve"><value>Display</value></data>
+  <data name="Session_MenuAspect" xml:space="preserve"><value>Aspect ratio</value></data>
+  <data name="Session_AspectFit" xml:space="preserve"><value>Fit — keep the host aspect</value></data>
+  <data name="Session_AspectStretch" xml:space="preserve"><value>Stretch to fill the window</value></data>
+  <data name="Session_AspectOriginal" xml:space="preserve"><value>Original resolution (1:1, Ctrl+drag to pan)</value></data>
+  <data name="Session_AspectChanged" xml:space="preserve"><value>Aspect ratio updated</value></data>
   <data name="Session_MenuQuality" xml:space="preserve"><value>Quality</value></data>
   <data name="Session_MenuResolution" xml:space="preserve"><value>Resolution &amp; Scale</value></data>
   <data name="Session_MenuFps" xml:space="preserve"><value>Frame Rate</value></data>

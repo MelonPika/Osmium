@@ -190,6 +190,11 @@
   <data name="Set_UnlockBitrate" xml:space="preserve"><value>解锁超高码率上限</value></data>
   <data name="Set_UnlockBitrateDesc" xml:space="preserve"><value>高码率建议在千兆或万兆局域网环境下使用</value></data>
   <data name="Set_WindowMode" xml:space="preserve"><value>串流窗口模式</value></data>
+  <data name="Set_DisplayMode" xml:space="preserve"><value>屏幕比例</value></data>
+  <data name="Set_DisplayModeDesc" xml:space="preserve"><value>保持被控端比例、拉伸填充窗口，或按 1:1 像素显示</value></data>
+  <data name="Set_DisplayFit" xml:space="preserve"><value>自适应（保持被控端比例）</value></data>
+  <data name="Set_DisplayStretch" xml:space="preserve"><value>拉伸填充</value></data>
+  <data name="Set_DisplayOriginal" xml:space="preserve"><value>原始分辨率（1:1）</value></data>
   <data name="Set_WinFullscreen" xml:space="preserve"><value>独占全屏</value></data>
   <data name="Set_WinBorderless" xml:space="preserve"><value>无边框全屏窗口</value></data>
   <data name="Set_WinWindowed" xml:space="preserve"><value>标准窗口</value></data>
@@ -412,6 +417,8 @@
   <data name="Session_AudioTitle" xml:space="preserve"><value>虚拟音频外设共享</value></data>
   <data name="Session_VirtualSpeaker" xml:space="preserve"><value>虚拟扬声器</value></data>
   <data name="Session_VirtualMic" xml:space="preserve"><value>虚拟麦克风</value></data>
+  <data name="Session_OutputVolume" xml:space="preserve"><value>输出音量</value></data>
+  <data name="Session_MuteOutput" xml:space="preserve"><value>静音远端声音（仅本机）</value></data>
   <data name="Session_LocalMicHeader" xml:space="preserve"><value>本地采集麦克风</value></data>
   <data name="Session_MicDefaultFmt" xml:space="preserve"><value>{0} - 系统默认</value></data>
   <data name="Session_NoLocalMic" xml:space="preserve"><value>未检测到可用本地麦克风</value></data>
@@ -487,6 +494,7 @@
   <data name="Session_OsdCodecFmt" xml:space="preserve"><value>编解码: {0} / {1} - {2} {3}</value></data>
   <data name="Session_OsdMouseVirtual" xml:space="preserve"><value>被控端虚拟鼠标</value></data>
   <data name="Session_OsdMouseSmartVirtual" xml:space="preserve"><value>智能虚拟</value></data>
+  <data name="Session_OsdMouseSmartSoftware" xml:space="preserve"><value>智能（自绘光标）</value></data>
   <data name="Session_OsdMouseSmartController" xml:space="preserve"><value>智能主控</value></data>
   <data name="Session_OsdMouseController" xml:space="preserve"><value>主控端鼠标</value></data>
   <data name="Session_OsdMouseFmt" xml:space="preserve"><value>鼠标模式: {0}</value></data>
@@ -722,6 +730,11 @@
   <data name="Conn_VerifyingRelay" xml:space="preserve"><value>云端中继通道已建立，正在校验访问凭证...</value></data>
   <data name="Session_ControlCenter" xml:space="preserve"><value>控制中心</value></data>
   <data name="Session_MenuDisplay" xml:space="preserve"><value>显示器</value></data>
+  <data name="Session_MenuAspect" xml:space="preserve"><value>屏幕比例</value></data>
+  <data name="Session_AspectFit" xml:space="preserve"><value>自适应（保持被控端比例）</value></data>
+  <data name="Session_AspectStretch" xml:space="preserve"><value>拉伸填充窗口</value></data>
+  <data name="Session_AspectOriginal" xml:space="preserve"><value>原始分辨率（1:1，Ctrl+拖动可平移）</value></data>
+  <data name="Session_AspectChanged" xml:space="preserve"><value>屏幕比例已更新</value></data>
   <data name="Session_MenuQuality" xml:space="preserve"><value>画质</value></data>
   <data name="Session_MenuResolution" xml:space="preserve"><value>分辨率与缩放</value></data>
   <data name="Session_MenuFps" xml:space="preserve"><value>帧率</value></data>

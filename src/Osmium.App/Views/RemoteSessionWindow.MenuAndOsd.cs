@@ -516,7 +516,7 @@ public sealed partial class RemoteSessionWindow : Window
             {
                 1 => LocalizationService.GetString("Session_OsdMouseVirtual"),
                 2 => LocalizationService.GetString(_hostStatus.SmartFullscreenEngaged
-                    ? "Session_OsdMouseSmartVirtual"
+                    ? "Session_OsdMouseSmartSoftware"
                     : "Session_OsdMouseSmartController"),
                 _ => LocalizationService.GetString("Session_OsdMouseController")
             };
@@ -857,6 +857,7 @@ public sealed partial class RemoteSessionWindow : Window
         _mouseMode = Math.Clamp(mode, 0, 2);
         _userPausedVirtualCapture = false;
         UpdateMouseModeStatusLabel();
+        UpdateSoftwareCursorVisual();
 
         App.Engine.SettingsService.Settings.PreferredMouseMode = (RemoteMouseMode)_mouseMode;
         SaveSessionProfile();
