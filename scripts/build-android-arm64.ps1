@@ -141,6 +141,7 @@ function Find-AndroidSdk {
         $env:ANDROID_HOME,
         (Join-Path $env:LOCALAPPDATA "Android\Sdk"),
         (Join-Path $env:USERPROFILE "AppData\Local\Android\Sdk"),
+        "D:\.gradle\android_sdk",
         "C:\Android\Sdk"
     )
     foreach ($candidate in $candidates) {
@@ -277,6 +278,10 @@ if ($code -ne 0) { Fail "flutter pub get failed ($code)" }
 
 Write-Step "Building arm64-v8a APK ($variant)"
 $apkArgs = @("build", "apk", "--target-platform=android-arm64")
+# A locally installed Flutter newer than the CI pin rejects the repo's AGP
+# version before Gradle even starts. The check is advisory; Gradle itself is
+# the authority on whether the toolchain actually works.
+$apkArgs += "--android-skip-build-dependency-validation"
 if ($DebugBuild) {
     $apkArgs += "--debug"
 }
@@ -322,7 +327,7 @@ foreach ($file in (Get-ChildItem $apkDir -Filter "*.apk" -ErrorAction SilentlyCo
 
 if ($AppBundle) {
     Write-Step "Building the App Bundle ($variant)"
-    $bundleArgs = @("build", "appbundle", "--target-platform=android-arm64")
+    $bundleArgs = @("build", "appbundle", "--target-platform=android-arm64", "--android-skip-build-dependency-validation")
     if ($DebugBuild) { $bundleArgs += "--debug" } else { $bundleArgs += "--release" }
     $code = Invoke-Flutter $bundleArgs
     if ($code -ne 0) { Fail "flutter build appbundle failed ($code)" }

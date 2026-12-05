@@ -113,26 +113,47 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
   // to local state instead of widget.* or they snap back after every toggle.
   late bool _editing = widget.editing;
   late bool _enabled = widget.enabled;
+  late List<TouchLayoutPreset> _presets = List.of(widget.presets);
+  late String _activeId = widget.activeId;
 
   @override
   void didUpdateWidget(covariant TouchLayoutEditorSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.editing != widget.editing) _editing = widget.editing;
     if (oldWidget.enabled != widget.enabled) _enabled = widget.enabled;
+    if (!_samePresets(oldWidget.presets, widget.presets)) {
+      _presets = List.of(widget.presets);
+    }
+    if (oldWidget.activeId != widget.activeId) _activeId = widget.activeId;
+  }
+
+  static bool _samePresets(List<TouchLayoutPreset> a, List<TouchLayoutPreset> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id ||
+          a[i].name != b[i].name ||
+          a[i].buttons.length != b[i].buttons.length) {
+        return false;
+      }
+    }
+    return true;
   }
 
   TouchLayoutPreset get _active {
-    for (final preset in widget.presets) {
-      if (preset.id == widget.activeId) return preset;
+    for (final preset in _presets) {
+      if (preset.id == _activeId) return preset;
     }
-    return widget.presets.isEmpty
+    return _presets.isEmpty
         ? const TouchLayoutPreset(id: 'default', name: '默认')
-        : widget.presets.first;
+        : _presets.first;
   }
 
   void _emit(List<TouchLayoutPreset> presets, String activeId) {
+    setState(() {
+      _presets = List.of(presets);
+      _activeId = activeId;
+    });
     widget.onChanged(presets, activeId);
-    setState(() {});
   }
 
   Future<void> _addButton() async {
@@ -157,27 +178,27 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
       y: 0.6 + (_counter % 3) * 0.08,
       size: binding.action == TouchButtonAction.joystick ? 0.24 : 0.13,
     );
-    final presets = widget.presets
+    final presets = _presets
         .map((p) => p.id == _active.id
             ? p.copyWith(buttons: [...p.buttons, button])
             : p)
         .toList();
-    _emit(presets, widget.activeId);
+    _emit(presets, _activeId);
   }
 
   void _removeButton(String buttonId) {
-    final presets = widget.presets
+    final presets = _presets
         .map((p) => p.id == _active.id
             ? p.copyWith(
                 buttons: p.buttons.where((b) => b.id != buttonId).toList(),
               )
             : p)
         .toList();
-    _emit(presets, widget.activeId);
+    _emit(presets, _activeId);
   }
 
   void _updateButton(TouchButtonSpec updated) {
-    final presets = widget.presets
+    final presets = _presets
         .map((p) => p.id == _active.id
             ? p.copyWith(
                 buttons: p.buttons
@@ -186,25 +207,25 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
               )
             : p)
         .toList();
-    _emit(presets, widget.activeId);
+    _emit(presets, _activeId);
   }
 
   Future<void> _createPreset() async {
     final name = await showDialog<String>(
       context: context,
-      builder: (ctx) => _NameDialog(initial: '方案 ${widget.presets.length + 1}'),
+      builder: (ctx) => _NameDialog(initial: '方案 ${_presets.length + 1}'),
     );
     if (name == null || name.trim().isEmpty || !mounted) return;
     final preset = TouchLayoutPreset(
       id: 'preset-${DateTime.now().microsecondsSinceEpoch}',
       name: name.trim(),
     );
-    _emit([...widget.presets, preset], preset.id);
+    _emit([..._presets, preset], preset.id);
   }
 
   Future<void> _deletePreset() async {
-    if (widget.presets.length <= 1) return;
-    final presets = widget.presets.where((p) => p.id != widget.activeId).toList();
+    if (_presets.length <= 1) return;
+    final presets = _presets.where((p) => p.id != _activeId).toList();
     _emit(presets, presets.first.id);
   }
 
@@ -271,13 +292,13 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 children: [
-                  for (final p in widget.presets)
+                  for (final p in _presets)
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(
                         label: Text(p.name),
-                        selected: p.id == widget.activeId,
-                        onSelected: (_) => _emit(widget.presets, p.id),
+                        selected: p.id == _activeId,
+                        onSelected: (_) => _emit(_presets, p.id),
                       ),
                     ),
                   ActionChip(
@@ -289,7 +310,7 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
               ),
             ),
             const SizedBox(height: 8),
-            if (widget.presets.length > 1)
+            if (_presets.length > 1)
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton.icon(
@@ -495,43 +516,66 @@ class _KeyPickerSheetState extends State<_KeyPickerSheet> {
   Widget build(BuildContext context) {
     final colors = OsmiumTheme.darkColors();
     return _SessionDarkTheme(
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '选择按键',
-              style: TextStyle(
-                color: colors.onSurface,
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 10),
-            TabBar(
-              tabs: const [
-                Tab(text: '单键'),
-                Tab(text: '组合键'),
-                Tab(text: '鼠标'),
-                Tab(text: '摇杆'),
-              ],
-            ),
-            Flexible(
-              child: TabBarView(
-                children: [
-                  _keyGrid(),
-                  _comboGrid(),
-                  _mouseGrid(),
-                  _stickGrid(),
-                ],
-              ),
-            ),
-          ],
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.72,
         ),
-      ),
+        child: Container(
+          decoration: const BoxDecoration(
+            color: Color(0xEE151A24),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+            border: Border(
+              top: BorderSide(
+                color: OsmiumColors.sessionGlassBorder,
+                width: 0.8,
+              ),
+            ),
+          ),
+          // A TabBar without a controller renders an empty strip in release
+          // builds (the assertion is compiled out), which is why "add button"
+          // looked like an empty sheet.
+          child: DefaultTabController(
+            length: 4,
+            child: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '选择按键',
+                      style: TextStyle(
+                        color: colors.onSurface,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    const TabBar(
+                      tabs: [
+                        Tab(text: '单键'),
+                        Tab(text: '组合键'),
+                        Tab(text: '鼠标'),
+                        Tab(text: '摇杆'),
+                      ],
+                    ),
+                    Flexible(
+                      child: TabBarView(
+                        children: [
+                          _keyGrid(),
+                          _comboGrid(),
+                          _mouseGrid(),
+                          _stickGrid(),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
