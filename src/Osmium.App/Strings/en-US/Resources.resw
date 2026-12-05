@@ -694,7 +694,6 @@
   <data name="Set_FileDirBidirectional" xml:space="preserve"><value>Bidirectional (Copy &amp; Paste)</value></data>
   <data name="Set_FileDirCtrlToHost" xml:space="preserve"><value>Controller → Host only</value></data>
   <data name="Set_FileDirHostToCtrl" xml:space="preserve"><value>Host → Controller only</value></data>
-  <data name="Set_FileTransferMaxSize" xml:space="preserve"><value>Max single transfer size</value></data>
   <data name="Set_FileTransferClearCache" xml:space="preserve"><value>Clear file transfer temp cache</value></data>
   <data name="Set_FileTransferClearCacheDesc" xml:space="preserve"><value>Remove staged temporary files created during copy/paste file transfers</value></data>
   <data name="Set_ClearCacheBtn" xml:space="preserve"><value>Clear Now</value></data>

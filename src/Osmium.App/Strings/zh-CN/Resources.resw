@@ -694,7 +694,6 @@
   <data name="Set_FileDirBidirectional" xml:space="preserve"><value>双向复制粘贴</value></data>
   <data name="Set_FileDirCtrlToHost" xml:space="preserve"><value>仅主控端 → 被控端</value></data>
   <data name="Set_FileDirHostToCtrl" xml:space="preserve"><value>仅被控端 → 主控端</value></data>
-  <data name="Set_FileTransferMaxSize" xml:space="preserve"><value>单次文件传输大小上限</value></data>
   <data name="Set_FileTransferClearCache" xml:space="preserve"><value>清理文件传输临时缓存</value></data>
   <data name="Set_FileTransferClearCacheDesc" xml:space="preserve"><value>清理复制粘贴文件时在临时目录中缓存的历史中转文件</value></data>
   <data name="Set_ClearCacheBtn" xml:space="preserve"><value>立即清理</value></data>

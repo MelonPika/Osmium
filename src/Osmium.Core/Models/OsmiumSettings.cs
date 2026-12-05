@@ -799,6 +799,7 @@ public sealed class OsmiumSettings
         set;
     } = FileTransferDirection.Bidirectional;
 
+    // Saved for compatibility with clipboard file transfers.
     public int FileTransferMaxSizeMb
     {
         get;
