@@ -191,6 +191,8 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: const Color(0xB3000000),
       builder: (ctx) => TouchLayoutEditorSheet(
         presets: _touchPresets,
         activeId: _touchActiveId,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
 
 import '../../../core/models/touch_key_layout.dart';
 import '../../../core/theme/osmium_theme.dart';
@@ -34,6 +35,43 @@ class TouchBinding {
       case TouchButtonAction.joystick:
         return '摇杆';
     }
+  }
+}
+
+/// Modal routes are inserted above the session page, so they do not inherit
+/// the dark Miuix theme the session uses. Without this wrapper all the plain
+/// Material widgets (chips, cards, sliders) render in the app's light theme,
+/// which looks like a white block on top of the dark session.
+class _SessionDarkTheme extends StatelessWidget {
+  const _SessionDarkTheme({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return MiuixTheme(
+      data: MiuixTheme.of(context).copyWith(
+        colors: OsmiumTheme.darkColors(),
+        brightness: Brightness.dark,
+      ),
+      child: Theme(
+        data: ThemeData(
+          useMaterial3: true,
+          brightness: Brightness.dark,
+          colorScheme: ColorScheme.dark(
+            primary: OsmiumColors.accentOnGlass,
+            surface: const Color(0xFF171C26),
+            onSurface: Colors.white,
+          ),
+          canvasColor: const Color(0xFF171C26),
+          cardColor: const Color(0xFF1D2534),
+          dialogTheme: const DialogThemeData(
+            backgroundColor: Color(0xFF171C26),
+          ),
+        ),
+        child: child,
+      ),
+    );
   }
 }
 
@@ -81,6 +119,8 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
   Future<void> _addButton() async {
     final binding = await showModalBottomSheet<TouchBinding>(
       context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
       builder: (_) => const _KeyPickerSheet(),
     );
     if (binding == null || !mounted) return;
@@ -154,12 +194,28 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
     final colors = OsmiumTheme.darkColors();
     final preset = _active;
 
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+    return _SessionDarkTheme(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.68,
+        ),
+        child: Container(
+          decoration: const BoxDecoration(
+            color: Color(0xEE151A24),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+            border: Border(
+              top: BorderSide(
+                color: OsmiumColors.sessionGlassBorder,
+                width: 0.8,
+              ),
+            ),
+          ),
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
@@ -236,16 +292,19 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
                 ],
               ),
             ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                icon: const Icon(Icons.add),
-                label: const Text('添加按键'),
-                onPressed: _addButton,
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    icon: const Icon(Icons.add),
+                    label: const Text('添加按键'),
+                    onPressed: _addButton,
+                  ),
+                ),
+              ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -371,8 +430,9 @@ class _NameDialogState extends State<_NameDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('方案名称'),
+    return _SessionDarkTheme(
+      child: AlertDialog(
+        title: const Text('方案名称'),
       content: TextField(
         controller: _controller,
         autofocus: true,
@@ -388,6 +448,7 @@ class _NameDialogState extends State<_NameDialog> {
           child: const Text('确定'),
         ),
       ],
+      ),
     );
   }
 }
@@ -406,9 +467,10 @@ class _KeyPickerSheetState extends State<_KeyPickerSheet> {
   @override
   Widget build(BuildContext context) {
     final colors = OsmiumTheme.darkColors();
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+    return _SessionDarkTheme(
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -442,6 +504,7 @@ class _KeyPickerSheetState extends State<_KeyPickerSheet> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

@@ -86,22 +86,59 @@ class _TouchKeyOverlayState extends State<TouchKeyOverlay> {
     final down = labels.length > 2 ? labels[2] : '';
     final right = labels.length > 3 ? labels[3] : '';
 
-    String? wanted;
-    if (delta.distance < radius * 0.28) {
-      wanted = null;
-    } else if (delta.dx.abs() > delta.dy.abs()) {
-      wanted = delta.dx > 0 ? right : left;
-    } else {
-      wanted = delta.dy > 0 ? down : up;
+    // Eight directions: a stick that only does up/down/left/right feels broken
+    // in games, and a diagonal is two keys held at the same time.
+    final wanted = <String>{};
+    if (delta.distance >= radius * 0.22) {
+      final angle = math.atan2(delta.dy, delta.dx);
+      // 0 = right, 1 = down-right, 2 = down, ... 7 = up-right.
+      final sector = (angle / (math.pi / 4)).round() % 8;
+      switch (sector) {
+        case 0:
+          wanted.add(right);
+          break;
+        case 1:
+          wanted.addAll([right, down]);
+          break;
+        case 2:
+          wanted.add(down);
+          break;
+        case 3:
+          wanted.addAll([left, down]);
+          break;
+        case 4:
+          wanted.add(left);
+          break;
+        case 5:
+          wanted.addAll([left, up]);
+          break;
+        case 6:
+          wanted.add(up);
+          break;
+        case 7:
+          wanted.addAll([right, up]);
+          break;
+      }
     }
 
-    final wantedKey = wanted == null ? null : resolveTouchKey(wanted);
-    if (wantedKey != null && _stickDown.contains(wantedKey)) return;
+    final wantedKeys = <WinKeySpec>{};
+    for (final label in wanted) {
+      final spec = resolveTouchKey(label);
+      if (spec != null) wantedKeys.add(spec);
+    }
 
-    _releaseStickKeys();
-    if (wantedKey != null) {
-      widget.controller.sendKey(wantedKey, true);
-      _stickDown.add(wantedKey);
+    // Release only the directions that changed, so no key flickers.
+    for (final key in _stickDown.toList()) {
+      if (!wantedKeys.contains(key)) {
+        widget.controller.sendKey(key, false);
+        _stickDown.remove(key);
+      }
+    }
+    for (final key in wantedKeys) {
+      if (!_stickDown.contains(key)) {
+        widget.controller.sendKey(key, true);
+        _stickDown.add(key);
+      }
     }
   }
 
@@ -204,13 +241,10 @@ class _ButtonFace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = OsmiumTheme.darkColors();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final fill = isDark
-        ? Colors.white.withValues(alpha: 0.16 * opacity)
-        : Colors.black.withValues(alpha: 0.10 * opacity);
+    // The session surface is always dark, regardless of the app theme.
+    final fill = OsmiumColors.sessionGlassFill;
     final border = editing
-        ? theme.primary.withValues(alpha: 0.9)
+        ? OsmiumColors.accentOnGlass.withValues(alpha: 0.9)
         : Colors.white.withValues(alpha: 0.35 * opacity);
 
     return Opacity(
@@ -231,7 +265,7 @@ class _ButtonFace extends StatelessWidget {
               maxLines: 2,
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: isDark ? Colors.white : Colors.black87,
+                color: Colors.white,
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
@@ -267,6 +301,11 @@ class _StickPad extends StatefulWidget {
 class _StickPadState extends State<_StickPad> {
   Offset _knob = Offset.zero;
 
+  void _reset() {
+    if (_knob != Offset.zero) setState(() => _knob = Offset.zero);
+    widget.onRelease();
+  }
+
   void _update(Offset local) {
     final radius = widget.diameter / 2;
     var delta = local - Offset(radius, radius);
@@ -280,8 +319,10 @@ class _StickPadState extends State<_StickPad> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = OsmiumTheme.darkColors();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = OsmiumColors.accentOnGlass;
+    final active = _knob.distance > 0.5;
+    final radius = widget.diameter / 2;
+    final knobSize = widget.diameter * 0.38;
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -291,29 +332,59 @@ class _StickPadState extends State<_StickPad> {
       onPanUpdate: widget.editing
           ? (details) => widget.onMove(details.delta)
           : (details) => _update(details.localPosition),
-      onPanEnd: widget.editing ? null : (_) => widget.onRelease(),
-      onTapCancel: widget.editing ? null : widget.onRelease,
-      child: Container(
+      onPanEnd: widget.editing ? null : (_) => _reset(),
+      onPanCancel: widget.editing ? null : _reset,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 90),
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.08),
+          color: OsmiumColors.sessionGlassFill,
           border: Border.all(
-            color: widget.editing
-                ? theme.primary.withValues(alpha: 0.9)
-                : Colors.white.withValues(alpha: 0.3),
-            width: widget.editing ? 2 : 1,
+            color: widget.editing || active
+                ? accent.withValues(alpha: 0.9)
+                : Colors.white.withValues(alpha: 0.28),
+            width: widget.editing || active ? 2 : 1.2,
           ),
         ),
-        child: Align(
-          alignment: Alignment(_knob.dx / (widget.diameter / 2), _knob.dy / (widget.diameter / 2)),
-          child: Container(
-            width: widget.diameter * 0.38,
-            height: widget.diameter * 0.38,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.35),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            // Rest position of the stick.
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withValues(alpha: 0.3),
+              ),
             ),
-          ),
+            Positioned(
+              left: radius + _knob.dx - knobSize / 2,
+              top: radius + _knob.dy - knobSize / 2,
+              child: Container(
+                width: knobSize,
+                height: knobSize,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: active
+                      ? accent.withValues(alpha: 0.85)
+                      : Colors.white.withValues(alpha: 0.22),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.55),
+                    width: 1,
+                  ),
+                  boxShadow: active
+                      ? [
+                          BoxShadow(
+                            color: accent.withValues(alpha: 0.45),
+                            blurRadius: 10,
+                          ),
+                        ]
+                      : null,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
