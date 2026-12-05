@@ -28,6 +28,11 @@ class NativePointerDeltaEvent extends NativeInputEvent {
   final double dy;
 }
 
+class NativePointerCaptureEvent extends NativeInputEvent {
+  const NativePointerCaptureEvent(this.active);
+  final bool active;
+}
+
 class NativePointerButtonEvent extends NativeInputEvent {
   const NativePointerButtonEvent(this.button, this.isDown);
   final int button;
@@ -68,12 +73,13 @@ class PlatformBridge {
   static const _methodChannel = MethodChannel('com.osmium.mobile/native');
   static const _eventChannel = EventChannel('com.osmium.mobile/input_events');
   static const _deepLinkChannel = EventChannel('com.osmium.mobile/deep_links');
+  static bool get _hasMobileBridge => Platform.isAndroid || Platform.isIOS;
 
   Stream<NativeInputEvent>? _events;
   Stream<String>? _deepLinks;
 
   Stream<String> get deepLinks {
-    if (!Platform.isAndroid) {
+    if (!_hasMobileBridge) {
       return const Stream.empty();
     }
     _deepLinks ??= _deepLinkChannel
@@ -84,7 +90,7 @@ class PlatformBridge {
   }
 
   Future<String?> getInitialDeepLink() async {
-    if (!Platform.isAndroid) return null;
+    if (!_hasMobileBridge) return null;
     try {
       final res = await _methodChannel.invokeMethod<String>(
         'getInitialDeepLink',
@@ -97,7 +103,7 @@ class PlatformBridge {
   }
 
   Future<bool> openExternalUrl(String url) async {
-    if (!Platform.isAndroid || url.trim().isEmpty) return false;
+    if (!_hasMobileBridge || url.trim().isEmpty) return false;
     try {
       return await _methodChannel.invokeMethod<bool>('openExternalUrl', {
             'url': url.trim(),
@@ -113,8 +119,12 @@ class PlatformBridge {
     return _methodChannel.invokeMethod<int>('getAppVersionCode');
   }
 
+  Future<Map<String, String>?> getAppStoreInfo() {
+    return _methodChannel.invokeMapMethod<String, String>('getAppStoreInfo');
+  }
+
   Future<String?> getDeviceBrandModel() async {
-    if (!Platform.isAndroid) return null;
+    if (!_hasMobileBridge) return null;
     try {
       final res = await _methodChannel.invokeMethod<String>(
         'getDeviceBrandModel',
@@ -127,7 +137,7 @@ class PlatformBridge {
   }
 
   Future<void> setGamepadRumble(int left, int right) async {
-    if (!Platform.isAndroid) return;
+    if (!_hasMobileBridge) return;
     await _methodChannel.invokeMethod<void>('setGamepadRumble', {
       'left': left,
       'right': right,
@@ -135,7 +145,7 @@ class PlatformBridge {
   }
 
   Stream<NativeInputEvent> get events {
-    if (!Platform.isAndroid) {
+    if (!_hasMobileBridge) {
       return const Stream.empty();
     }
     _events ??= _eventChannel
@@ -159,6 +169,8 @@ class PlatformBridge {
           (raw['dx'] as num?)?.toDouble() ?? 0.0,
           (raw['dy'] as num?)?.toDouble() ?? 0.0,
         );
+      case 'pointer_capture':
+        return NativePointerCaptureEvent(raw['active'] == true);
       case 'pointer_button':
         return NativePointerButtonEvent(
           (raw['button'] as num?)?.toInt() ?? 1,
@@ -190,7 +202,7 @@ class PlatformBridge {
     int width = 1920,
     int height = 1080,
   }) async {
-    if (!Platform.isAndroid) return null;
+    if (!_hasMobileBridge) return null;
     try {
       final res = await _methodChannel.invokeMapMethod<String, dynamic>(
         'createSurface',
@@ -217,7 +229,7 @@ class PlatformBridge {
   }
 
   Future<int> rebindSurface() async {
-    if (!Platform.isAndroid) return 0;
+    if (!_hasMobileBridge) return 0;
     try {
       return await _methodChannel.invokeMethod<int>('rebindSurface') ?? 0;
     } catch (_) {
@@ -226,14 +238,14 @@ class PlatformBridge {
   }
 
   Future<void> destroySurface() async {
-    if (!Platform.isAndroid) return;
+    if (!_hasMobileBridge) return;
     try {
       await _methodChannel.invokeMethod('destroySurface');
     } catch (_) {}
   }
 
   Future<bool> setPointerCapture(bool enabled) async {
-    if (!Platform.isAndroid) return false;
+    if (!_hasMobileBridge) return false;
     try {
       return await _methodChannel.invokeMethod<bool>('setPointerCapture', {
             'enabled': enabled,
@@ -245,6 +257,12 @@ class PlatformBridge {
   }
 
   Future<void> setImmersiveMode(bool enabled) async {
+    if (Platform.isIOS) {
+      await SystemChrome.setEnabledSystemUIMode(
+        enabled ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+      );
+      return;
+    }
     if (!Platform.isAndroid) return;
     try {
       await _methodChannel.invokeMethod('setImmersiveMode', {
@@ -255,16 +273,40 @@ class PlatformBridge {
 
   /// 0 = follow the system rotation setting, 1 = portrait, 2 = landscape.
   Future<void> setOrientationLock(int mode) async {
+    if (Platform.isIOS) {
+      await SystemChrome.setPreferredOrientations(switch (mode) {
+        1 => const [DeviceOrientation.portraitUp],
+        2 => const [
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ],
+        _ => const [],
+      });
+      return;
+    }
     if (!Platform.isAndroid) return;
     try {
       await _methodChannel.invokeMethod('setOrientationLock', {'mode': mode});
     } catch (_) {}
   }
 
+  Future<bool> setMicrophoneAudioSession(bool enabled) async {
+    if (!Platform.isIOS) return true;
+    try {
+      return await _methodChannel.invokeMethod<bool>(
+            'setMicrophoneAudioSession',
+            {'enabled': enabled},
+          ) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Center-crops and compresses raw image bytes into a 128x128 JPEG data URI
   /// within the server's avatar size limit (<= 48 KiB target, <= 64 KiB max).
   Future<String?> compressAvatar(Uint8List bytes) async {
-    if (!Platform.isAndroid || bytes.isEmpty) return null;
+    if (!_hasMobileBridge || bytes.isEmpty) return null;
     try {
       final res = await _methodChannel.invokeMethod<String>('compressAvatar', {
         'bytes': bytes,
@@ -277,7 +319,7 @@ class PlatformBridge {
   }
 
   Future<bool> chatStartVoiceRecord() async {
-    if (!Platform.isAndroid) return false;
+    if (!_hasMobileBridge) return false;
     try {
       return await _methodChannel.invokeMethod<bool>('chatStartVoiceRecord') ??
           false;
@@ -288,7 +330,7 @@ class PlatformBridge {
 
   Future<({double level, int durationMs, bool recording})>
   chatGetVoiceRecordLevel() async {
-    if (!Platform.isAndroid) {
+    if (!_hasMobileBridge) {
       return (level: 0.0, durationMs: 0, recording: false);
     }
     try {
@@ -309,7 +351,7 @@ class PlatformBridge {
   }
 
   Future<({Uint8List bytes, int durationMs})?> chatStopVoiceRecord() async {
-    if (!Platform.isAndroid) return null;
+    if (!_hasMobileBridge) return null;
     try {
       final res = await _methodChannel.invokeMapMethod<String, dynamic>(
         'chatStopVoiceRecord',
@@ -328,14 +370,14 @@ class PlatformBridge {
   }
 
   Future<void> chatCancelVoiceRecord() async {
-    if (!Platform.isAndroid) return;
+    if (!_hasMobileBridge) return;
     try {
       await _methodChannel.invokeMethod<void>('chatCancelVoiceRecord');
     } catch (_) {}
   }
 
   Future<bool> chatPlayWavBytes(Uint8List bytes) async {
-    if (!Platform.isAndroid || bytes.length < 44) return false;
+    if (!_hasMobileBridge || bytes.length < 44) return false;
     try {
       return await _methodChannel.invokeMethod<bool>('chatPlayWavBytes', {
             'bytes': bytes,
@@ -347,19 +389,26 @@ class PlatformBridge {
   }
 
   Future<void> chatStopWavPlayback() async {
-    if (!Platform.isAndroid) return;
+    if (!_hasMobileBridge) return;
     try {
       await _methodChannel.invokeMethod<void>('chatStopWavPlayback');
     } catch (_) {}
   }
 
   Future<bool> chatIsWavPlaying() async {
-    if (!Platform.isAndroid) return false;
+    if (!_hasMobileBridge) return false;
     try {
       return await _methodChannel.invokeMethod<bool>('chatIsWavPlaying') ??
           false;
     } catch (_) {
       return false;
     }
+  }
+
+  Future<bool> exportChatFile(String path) async {
+    return await _methodChannel.invokeMethod<bool>('exportChatFile', {
+          'path': path,
+        }) ??
+        false;
   }
 }

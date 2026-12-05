@@ -10,7 +10,7 @@ import '../../core/theme/osmium_theme.dart';
 import '../../services/announcement/announcement_service.dart';
 import '../../services/session/remote_session_controller.dart';
 import '../../services/signaling/signaling_client.dart';
-import '../../services/update/android_update_service.dart';
+import '../../services/update/mobile_update_service.dart';
 import '../../state/app_controller.dart';
 import '../auth/login_page.dart';
 import '../auth/qr_login_confirm_page.dart';
@@ -52,7 +52,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
   bool _handlingDeepLink = false;
   bool _remoteSessionOpen = false;
   bool _checkingForUpdate = false;
-  AndroidUpdate? _pendingUpdate;
+  MobileUpdate? _pendingUpdate;
 
   @override
   void dispose() {
@@ -278,15 +278,13 @@ class _HomeShellState extends ConsumerState<HomeShell>
     try {
       final bridge = ref.read(platformBridgeProvider);
       final settings = ref.read(settingsRepositoryProvider);
-      final installed = await bridge.getAppVersionCode();
-      if (!mounted || installed == null) return;
-      final update = await AndroidUpdateService.check(
-        installed,
+      final update = await MobileUpdateService.check(
+        bridge,
         baseUrl: ref.read(accountServiceProvider).apiBaseUrl,
       );
       final lastAnnounced = await settings.loadLastAnnouncedUpdate();
       if (mounted) {
-        _pendingUpdate = update?.versionCode == lastAnnounced ? null : update;
+        _pendingUpdate = update?.announcementId == lastAnnounced ? null : update;
       }
     } catch (_) {
       // Background update checks are best effort.
@@ -308,11 +306,11 @@ class _HomeShellState extends ConsumerState<HomeShell>
 
     final bridge = ref.read(platformBridgeProvider);
     final settings = ref.read(settingsRepositoryProvider);
-    final download = update.apkUri;
-    final dialog = showAndroidUpdateDialog(context, update);
+    final download = update.downloadUri;
+    final dialog = showMobileUpdateDialog(context, update);
     _pendingUpdate = null;
     try {
-      await settings.saveLastAnnouncedUpdate(update.versionCode);
+      await settings.saveLastAnnouncedUpdate(update.announcementId);
     } catch (_) {
       // A preference write failure does not prevent downloading the update.
     }

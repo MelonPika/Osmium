@@ -4,6 +4,7 @@
 #include "OsmiumMobileApi.h"
 
 #include <android/log.h>
+#include <TargetConditionals.h>
 #import <CoreImage/CoreImage.h>
 
 #include <algorithm>
@@ -564,6 +565,7 @@ namespace osmium::mobile
         if (m_Session) return true;
         if (!m_Format) return false;
 
+#if TARGET_OS_OSX
         const CMVideoCodecType codecType = CodecTypeFromId(frame.codecId);
         if (codecType == 'av01')
         {
@@ -572,11 +574,16 @@ namespace osmium::mobile
                 VTRegisterSupplementalVideoDecoderIfAvailable(codecType);
             }
         }
+#endif
 
-        const void* specKeys[] = {kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder};
-        const void* specValues[] = {kCFBooleanTrue};
-        CFDictionaryRef spec = CFDictionaryCreate(kCFAllocatorDefault, specKeys, specValues, 1,
-                                                  &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        CFDictionaryRef spec = nullptr;
+        if (__builtin_available(iOS 17.0, *))
+        {
+            const void* specKeys[] = {kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder};
+            const void* specValues[] = {kCFBooleanTrue};
+            spec = CFDictionaryCreate(kCFAllocatorDefault, specKeys, specValues, 1,
+                                      &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        }
 
         int32_t pixelFormat = isHdr ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_32BGRA;
         CFNumberRef pf = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &pixelFormat);
@@ -596,7 +603,7 @@ namespace osmium::mobile
         CFRelease(attrs);
         CFRelease(ioSurface);
         CFRelease(pf);
-        CFRelease(spec);
+        if (spec) CFRelease(spec);
         if (st != noErr || !m_Session)
         {
             LOGE("VTDecompressionSessionCreate failed (%d, codec=%u)", static_cast<int>(st), frame.codecId);
@@ -855,6 +862,7 @@ extern "C"
     OSMIUM_MOBILE_API int32_t OsmiumMac_IsHardwareDecodeSupported(int32_t codecId)
     {
         const CMVideoCodecType t = osmium::mobile::CodecTypeFromId(static_cast<uint8_t>(codecId));
+#if TARGET_OS_OSX
         if (t == 'av01')
         {
             if (__builtin_available(macOS 11.0, *))
@@ -862,6 +870,7 @@ extern "C"
                 VTRegisterSupplementalVideoDecoderIfAvailable(t);
             }
         }
+#endif
         return VTIsHardwareDecodeSupported(t) ? 1 : 0;
     }
 }

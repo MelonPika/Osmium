@@ -14,7 +14,7 @@ import '../../core/models/osmium_settings.dart';
 import '../../core/theme/osmium_motion.dart';
 import '../../core/theme/osmium_theme.dart';
 import '../../services/signaling/signaling_client.dart';
-import '../../services/update/android_update_service.dart';
+import '../../services/update/mobile_update_service.dart';
 import '../../state/app_controller.dart';
 import '../auth/captcha_webview_page.dart';
 import '../auth/login_page.dart';
@@ -272,19 +272,19 @@ class _MeTabState extends ConsumerState<MeTab> {
     if (_checkingUpdate) return;
     setState(() => _checkingUpdate = true);
     final bridge = ref.read(platformBridgeProvider);
-    AndroidUpdate? update;
+    MobileUpdate? update;
     try {
-      final installed = await bridge.getAppVersionCode();
-      if (installed == null) throw StateError('Missing installed version');
-      update = await AndroidUpdateService.check(
-        installed,
+      update = await MobileUpdateService.check(
+        bridge,
         baseUrl: ref.read(accountServiceProvider).apiBaseUrl,
       );
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         setState(() {
           _checkingUpdate = false;
-          _updateCheckResult = '检查失败，请重试';
+          _updateCheckResult = error is AppStoreListingUnavailable
+              ? '当前地区的 App Store 暂无可用版本'
+              : '检查失败，请重试';
         });
       }
       return;
@@ -297,8 +297,8 @@ class _MeTabState extends ConsumerState<MeTab> {
           : '发现新版本 ${update.version}';
     });
     if (update == null) return;
-    final download = update.apkUri;
-    if (await showAndroidUpdateDialog(context, update) && download != null) {
+    final download = update.downloadUri;
+    if (await showMobileUpdateDialog(context, update) && download != null) {
       final opened = await bridge.openExternalUrl(download.toString());
       if (!opened && mounted) {
         setState(() => _updateCheckResult = '无法打开下载链接');
@@ -1443,6 +1443,12 @@ class _MeTabState extends ConsumerState<MeTab> {
   Widget build(BuildContext context) {
     final app = ref.watch(appControllerProvider);
     final s = app.settings;
+    final codecLabels = [
+      '自动',
+      'H.264',
+      'HEVC',
+      if (!Platform.isIOS || ref.read(osmiumEngineProvider).supportsAv1) 'AV1',
+    ];
     final theme = MiuixTheme.of(context);
     final colors = theme.colors;
     final isDark = theme.brightness == Brightness.dark;
@@ -1755,8 +1761,11 @@ class _MeTabState extends ConsumerState<MeTab> {
                                   startAction: const OsmiumPrefIcon(
                                     Icons.memory_rounded,
                                   ),
-                                  items: const ['自动', 'H.264', 'HEVC', 'AV1'],
-                                  selectedIndex: s.codecPref.index,
+                                  items: codecLabels,
+                                  selectedIndex: s.codecPref.index.clamp(
+                                    0,
+                                    codecLabels.length - 1,
+                                  ),
                                   onSelectedIndexChange: (i) {
                                     _update(
                                       s.copyWith(

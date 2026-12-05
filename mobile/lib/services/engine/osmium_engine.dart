@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:ffi';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -78,6 +79,7 @@ class OsmiumEngine {
   final NativeBindings? _bindings;
 
   bool get isAvailable => _bindings != null;
+  bool get supportsAv1 => _bindings?.supportsAv1 ?? !Platform.isIOS;
 
   NativeKeyPair? generateKeyPair() {
     final b = _bindings;
@@ -850,12 +852,19 @@ class OsmiumEngine {
 
   Pointer<OsmiumMobileClientConfigStruct> _allocConfig(OsmiumSettings s) {
     final ptr = calloc<OsmiumMobileClientConfigStruct>();
+    final needsCompatibleCodec =
+        Platform.isIOS &&
+        (s.codecPref == VideoCodecPref.auto ||
+            s.codecPref == VideoCodecPref.av1) &&
+        !supportsAv1;
     ptr.ref
       ..desiredWidth = s.desiredWidth
       ..desiredHeight = s.desiredHeight
       ..desiredFps = s.desiredFps
       ..desiredBitrateKbps = s.streamBitrateKbps
-      ..codecPreference = s.codecPref.index
+      ..codecPreference = needsCompatibleCodec
+          ? VideoCodecPref.hevc.index
+          : s.codecPref.index
       ..enableHdr = s.enableHdr ? 1 : 0
       ..enableYuv444 = s.enableYuv444 ? 1 : 0
       ..enableAudio = s.enableAudio ? 1 : 0
