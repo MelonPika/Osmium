@@ -29,11 +29,8 @@ public sealed partial class RemoteConnectPage : Page
         LocalizationService.LanguageChanged += () => DispatcherQueue.TryEnqueue(ApplyLocalization);
 
         var coord = App.Engine.Coordinator;
-        coord.ClientStageUpdated += stage =>
-            DispatcherQueue.TryEnqueue(() => _activeStageSink?.Invoke(stage));
-
-        coord.ClientStreamStarted += () =>
-            DispatcherQueue.TryEnqueue(() => _activeStreamStartedSink?.Invoke());
+        // Progress is delivered through ClientConnectUiSink on the connect call itself so another
+        // simultaneous session cannot drive this dialog (issue #28).
 
         coord.ClientStatsUpdated += stats =>
             DispatcherQueue.TryEnqueue(() =>

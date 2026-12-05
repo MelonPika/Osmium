@@ -455,12 +455,19 @@ public sealed partial class SettingsPage : Page
         settings.SaveSettings();
     }
 
-    private void RelayOnlySwitch_Toggled(object sender, RoutedEventArgs e)
+    private void ConnectionModeCombo_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_loading) return;
+        if (ConnectionModeCombo.SelectedItem is not ComboBoxItem item) return;
+        if (!int.TryParse(item.Tag?.ToString(), out int modeValue)) return;
+        if (!Enum.IsDefined(typeof(RemoteConnectionMode), modeValue)) return;
+
         var settings = App.Engine.SettingsService;
-        settings.Settings.RelayOnly = RelayOnlySwitch.IsOn;
+        var mode = (RemoteConnectionMode)modeValue;
+        if (settings.Settings.ConnectionMode == mode) return;
+        settings.Settings.ConnectionMode = mode;
         settings.SaveSettings();
+        App.Engine.Logging.Info($"Connection method set to {mode}");
     }
 
     private void ConservativeNatPunchSwitch_Toggled(object sender, RoutedEventArgs e)

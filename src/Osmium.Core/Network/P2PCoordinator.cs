@@ -420,6 +420,27 @@ public sealed class RemoteChatSessionContext
     }
 }
 
+/// <summary>
+/// Per-connect UI callbacks. The global <see cref="P2PCoordinator.ClientStageUpdated"/> style
+/// events cannot be attributed to a session, so a page that starts a connect passes its own sink
+/// here; that keeps two simultaneous connects in the same process from writing into each other's
+/// progress dialog (issue #28).
+/// </summary>
+public sealed class ClientConnectUiSink
+{
+    public Action<string>? Stage
+    {
+        get;
+        init;
+    }
+
+    public Action? StreamStarted
+    {
+        get;
+        init;
+    }
+}
+
 public sealed partial class P2PCoordinator : IDisposable
 {
     private sealed class ClientSessionState
@@ -529,51 +550,124 @@ public sealed partial class P2PCoordinator : IDisposable
     public event Action<RemoteChatSessionContext?>? RemoteChatContextChanged;
 
     private readonly object _chatCtxLock = new();
-    private RemoteChatSessionContext? _activeChatContext;
+    private readonly Dictionary<string, RemoteChatSessionContext> _chatContexts = new(StringComparer.Ordinal);
+    private string? _activeChatSessionId;
 
     public RemoteChatSessionContext? ActiveChatContext
     {
         get
         {
-            lock (_chatCtxLock) return _activeChatContext;
+            lock (_chatCtxLock)
+            {
+                if (string.IsNullOrEmpty(_activeChatSessionId)) return null;
+                return _chatContexts.TryGetValue(_activeChatSessionId, out var ctx) ? ctx : null;
+            }
         }
     }
 
+    // Chat contexts are kept per session so a second session cannot silently take over an open
+    // chat. The service (and the chat window) binds to one session at a time; that binding only
+    // moves when the user opens chat from another session window.
     private void SetActiveChatContext(RemoteChatSessionContext? context)
     {
-        RemoteChatSessionContext? previous;
+        if (context == null)
+        {
+            ClearActiveChatContext(null);
+            return;
+        }
+
+        RemoteChatSessionContext? adopt = null;
         lock (_chatCtxLock)
         {
-            previous = _activeChatContext;
-            _activeChatContext = context;
+            if (_chatContexts.TryGetValue(context.SessionId, out var existing) &&
+                !ReferenceEquals(existing, context))
+            {
+                existing.ZeroKeys();
+            }
+
+            _chatContexts[context.SessionId] = context;
+            if (string.IsNullOrEmpty(_activeChatSessionId))
+            {
+                _activeChatSessionId = context.SessionId;
+                adopt = context;
+            }
         }
 
-        if (previous != null && !ReferenceEquals(previous, context))
+        // Only the first session adopts the service; later sessions stay available without
+        // hijacking the conversation that is already open.
+        if (adopt != null)
         {
-            previous.ZeroKeys();
+            RemoteChatContextChanged?.Invoke(adopt);
         }
-
-        RemoteChatContextChanged?.Invoke(context);
     }
 
     private void ClearActiveChatContext(string? sessionId)
     {
-        RemoteChatSessionContext? previous = null;
+        RemoteChatSessionContext? cleared = null;
+        bool wasActive = false;
         lock (_chatCtxLock)
         {
-            if (_activeChatContext != null &&
-                (string.IsNullOrEmpty(sessionId) ||
-                 string.Equals(_activeChatContext.SessionId, sessionId, StringComparison.Ordinal)))
+            if (string.IsNullOrEmpty(sessionId))
             {
-                previous = _activeChatContext;
-                _activeChatContext = null;
+                foreach (var ctx in _chatContexts.Values) ctx.ZeroKeys();
+                _chatContexts.Clear();
+                _activeChatSessionId = null;
+                wasActive = true;
+            }
+            else if (_chatContexts.Remove(sessionId, out var removed))
+            {
+                cleared = removed;
+                if (string.Equals(_activeChatSessionId, sessionId, StringComparison.Ordinal))
+                {
+                    _activeChatSessionId = null;
+                    wasActive = true;
+                }
             }
         }
 
-        if (previous != null)
+        if (cleared != null && !wasActive)
         {
-            previous.ZeroKeys();
+            cleared.ZeroKeys();
+        }
+
+        if (wasActive)
+        {
+            cleared?.ZeroKeys();
             RemoteChatContextChanged?.Invoke(null);
+        }
+    }
+
+    /// <summary>
+    /// Points the chat service at the session the user opened chat from. Returns false when that
+    /// session has no chat context (unsupported or already gone).
+    /// </summary>
+    public bool BindChatContext(string sessionId)
+    {
+        RemoteChatSessionContext? target = null;
+        bool changed = false;
+        lock (_chatCtxLock)
+        {
+            if (string.IsNullOrEmpty(sessionId) || !_chatContexts.TryGetValue(sessionId, out target)) return false;
+            if (!string.Equals(_activeChatSessionId, sessionId, StringComparison.Ordinal))
+            {
+                _activeChatSessionId = sessionId;
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            RemoteChatContextChanged?.Invoke(target);
+        }
+
+        return true;
+    }
+
+    public RemoteChatSessionContext? GetChatContext(string sessionId)
+    {
+        lock (_chatCtxLock)
+        {
+            return !string.IsNullOrEmpty(sessionId) && _chatContexts.TryGetValue(sessionId, out var ctx) ? ctx : null;
         }
     }
 
@@ -953,11 +1047,54 @@ public sealed partial class P2PCoordinator : IDisposable
         return bound;
     }
 
+    /// <summary>
+    /// Removes punch-dependent candidates (types such as "nat-s+1" / "nat-sh") from a candidate
+    /// JSON array. Used by <see cref="RemoteConnectionMode.DirectOnly"/>, which must only try addresses
+    /// that are reachable without NAT hole punching.
+    /// </summary>
+    private static string StripPunchCandidates(string candidatesJson)
+    {
+        if (string.IsNullOrWhiteSpace(candidatesJson) ||
+            string.Equals(candidatesJson, "[]", StringComparison.Ordinal))
+        {
+            return candidatesJson;
+        }
+
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(candidatesJson);
+            if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Array) return candidatesJson;
+
+            var sb = new StringBuilder(candidatesJson.Length);
+            sb.Append('[');
+            int kept = 0;
+            foreach (var candidate in doc.RootElement.EnumerateArray())
+            {
+                string type = candidate.TryGetProperty("type", out var typeEl) &&
+                              typeEl.ValueKind == System.Text.Json.JsonValueKind.String
+                    ? typeEl.GetString() ?? string.Empty
+                    : string.Empty;
+                if (type.StartsWith("nat-", StringComparison.OrdinalIgnoreCase)) continue;
+                if (kept++ > 0) sb.Append(',');
+                sb.Append(candidate.GetRawText());
+            }
+
+            sb.Append(']');
+            return kept == doc.RootElement.GetArrayLength() ? candidatesJson : sb.ToString();
+        }
+        catch
+        {
+            return candidatesJson;
+        }
+    }
+
     public Task<(bool success, string message)> ConnectToSameAccountDeviceAsync(
         string targetDeviceId,
         bool viewOnly,
-        CancellationToken ct = default)
-        => ConnectToRemoteAsync(targetDeviceId, string.Empty, ct, sameAccountConnect: true, viewOnly: viewOnly);
+        CancellationToken ct = default,
+        ClientConnectUiSink? uiSink = null)
+        => ConnectToRemoteAsync(targetDeviceId, string.Empty, ct, sameAccountConnect: true, viewOnly: viewOnly,
+            uiSink: uiSink);
 
     private async Task<bool> RefreshSignalingAuthAsync(CancellationToken ct)
     {
@@ -990,11 +1127,28 @@ public sealed partial class P2PCoordinator : IDisposable
         bool sameAccountConnect = false,
         bool viewOnly = false,
         bool captchaRetried = false,
-        bool authRetried = false)
+        bool authRetried = false,
+        ClientConnectUiSink? uiSink = null)
     {
         // NOTE: this used to refuse while the local device was being controlled by someone else.
         // Being a host and a controller at the same time is supported (issue #28): the native
         // engine keeps one handle per session, so both directions can run concurrently.
+
+        // Progress goes to the global event (kept for compatibility) and to the caller's own sink,
+        // so simultaneous connects cannot overwrite each other's progress dialog.
+        void ReportStage(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            ClientStageUpdated?.Invoke(text);
+            uiSink?.Stage?.Invoke(text);
+        }
+
+        void ReportStreamStarted()
+        {
+            ClientStreamStarted?.Invoke();
+            uiSink?.StreamStarted?.Invoke();
+        }
+
         string normalizedTarget = DeviceIdentity.NormalizeDeviceId(targetDeviceId);
         if (normalizedTarget.Length < 6)
         {
@@ -1055,7 +1209,13 @@ public sealed partial class P2PCoordinator : IDisposable
         byte[] sessionToken = RandomNumberGenerator.GetBytes(16);
         byte[] audioSessionToken = DeriveAudioSessionToken(sessionToken);
         string sessionId = Convert.ToHexString(sessionToken);
-        bool relayOnly = _settings.Settings.RelayOnly;
+        var connectionMode = _settings.Settings.ConnectionMode;
+        bool relayOnly = connectionMode == RemoteConnectionMode.RelayOnly;
+        // "Direct only" must not punch through NAT, and neither punch-only nor direct-only may
+        // silently fall back to the cloud relay.
+        bool punchEnabled = connectionMode != RemoteConnectionMode.DirectOnly;
+        bool relayFallbackAllowed = connectionMode is RemoteConnectionMode.Auto or RemoteConnectionMode.RelayOnly;
+        _log.Info($"Connecting with method {connectionMode} (punch={punchEnabled}, relayFallback={relayFallbackAllowed})");
         IntPtr transport = IntPtr.Zero;
         IntPtr audioTransport = IntPtr.Zero;
         Task<(IntPtr Handle, string CandidatesJson)>? preTransportTask = null;
@@ -1144,7 +1304,7 @@ public sealed partial class P2PCoordinator : IDisposable
             try
             {
                 bool clientEncrypt = _signaling.EncryptionRequired || _settings.Settings.EnableEncryption;
-                ClientStageUpdated?.Invoke(Tr("Conn_Requesting", "Connecting to {0}...",
+                ReportStage(Tr("Conn_Requesting", "Connecting to {0}...",
                     DeviceIdentity.FormatDeviceId(normalizedTarget)));
 
 
@@ -1219,6 +1379,12 @@ public sealed partial class P2PCoordinator : IDisposable
                         return (true, Tr("Conn_InvalidCode", "Incorrect access code"));
                     }
 
+                    if (string.Equals(rej.Code, "RELAY_NOT_ALLOWED", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return (true, Tr("Conn_HostRelayBlocked",
+                            "The target device's connection method does not allow the Cloud Relay"));
+                    }
+
                     return string.IsNullOrWhiteSpace(rej.Reason)
                         ? (true, Tr("Conn_RejectedCode", "Connection rejected - {0}", rej.Code))
                         : (true, Tr("Conn_Rejected", "Connection rejected {0}: {1}", rej.Code, rej.Reason));
@@ -1252,7 +1418,8 @@ public sealed partial class P2PCoordinator : IDisposable
                                     sameAccountConnect,
                                     viewOnly,
                                     captchaRetried,
-                                    authRetried: true);
+                                    authRetried: true,
+                                    uiSink: uiSink);
                             }
                         }
 
@@ -1263,7 +1430,7 @@ public sealed partial class P2PCoordinator : IDisposable
                             rej.Challenge != null &&
                             SolveRemoteCaptchaAsync != null)
                         {
-                            ClientStageUpdated?.Invoke(Tr("Conn_CaptchaRequired",
+                            ReportStage(Tr("Conn_CaptchaRequired",
                                 "Daily remote control limit reached; please complete security verification"));
                             bool solved = await SolveRemoteCaptchaAsync(rej.Challenge);
                             if (solved)
@@ -1275,7 +1442,8 @@ public sealed partial class P2PCoordinator : IDisposable
                                     sameAccountConnect,
                                     viewOnly,
                                     captchaRetried: true,
-                                    authRetried: authRetried);
+                                    authRetried: authRetried,
+                                    uiSink: uiSink);
                             }
 
                             return (false, Tr("Conn_CaptchaCancelled", "Security verification was canceled"));
@@ -1310,6 +1478,12 @@ public sealed partial class P2PCoordinator : IDisposable
                 authTag = ComputeAccessAuthTag(effectiveCode, sessionToken, challengeNonce, clientPubBytes,
                     hostPubBytes);
 
+                if (challenge.RelayOnly && !relayFallbackAllowed)
+                {
+                    return (false, Tr("Conn_ModeRelayRequired",
+                        "The host requires a Cloud Relay connection, which the selected connection method does not allow"));
+                }
+
                 relayOnly |= challenge.RelayOnly;
                 if (!relayOnly && _settings.Settings.StunPortOverride <= 0 &&
                     !string.IsNullOrWhiteSpace(challenge.StunHost) && challenge.StunPort > 0)
@@ -1317,7 +1491,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     (stunHost, stunPort) = (challenge.StunHost, challenge.StunPort);
                 }
 
-                ClientStageUpdated?.Invoke(relayOnly
+                ReportStage(relayOnly
                     ? Tr("Conn_VerifyingAuth", "Verifying access code...")
                     : Tr("Conn_Probing", "Detecting network endpoints..."));
                 string localCandidatesJson;
@@ -1340,15 +1514,25 @@ public sealed partial class P2PCoordinator : IDisposable
                     return (false, Tr("Conn_BindFailed", "Unable to bind local UDP transport port"));
                 }
 
-                ClientStageUpdated?.Invoke(Tr("Conn_VerifyingAuth", "Verifying access code..."));
+                // "Direct only" advertises only addresses the peer can reach without punching.
+                string advertisedCandidatesJson = localCandidatesJson;
+                string advertisedAudioCandidatesJson = localAudioCandidatesJson;
+                if (!punchEnabled)
+                {
+                    advertisedCandidatesJson = StripPunchCandidates(localCandidatesJson);
+                    advertisedAudioCandidatesJson = StripPunchCandidates(localAudioCandidatesJson);
+                    _log.Info("Direct-only mode: advertised candidates exclude NAT punching endpoints");
+                }
+
+                ReportStage(Tr("Conn_VerifyingAuth", "Verifying access code..."));
 
 
                 if (!await _signaling.SendConnectAuthAsync(
                         sessionId,
                         normalizedTarget,
                         Convert.ToBase64String(challenge.BoundAuth ? BindSignalingAuthTag(aesKey, authTag) : authTag),
-                        relayOnly ? "[]" : localCandidatesJson,
-                        relayOnly ? "[]" : localAudioCandidatesJson,
+                        relayOnly ? "[]" : advertisedCandidatesJson,
+                        relayOnly ? "[]" : advertisedAudioCandidatesJson,
                         ct))
                 {
                     return (false,
@@ -1377,8 +1561,8 @@ public sealed partial class P2PCoordinator : IDisposable
                         {
                             if (!await _signaling.SendBridgeCandidatesAsync(
                                     sessionId,
-                                    relayOnly ? "[]" : localCandidatesJson,
-                                    relayOnly ? "[]" : localAudioCandidatesJson,
+                                    relayOnly ? "[]" : advertisedCandidatesJson,
+                                    relayOnly ? "[]" : advertisedAudioCandidatesJson,
                                     ct))
                             {
                                 return (false,
@@ -1414,16 +1598,26 @@ public sealed partial class P2PCoordinator : IDisposable
                     NativeMethods.Osmium_SetTransportPunchHint(audioTransport, 0, bridge.SamePublicNetwork ? 1 : 0);
                 }
 
+                // "Direct only" also refuses the peer's punch-dependent endpoints, otherwise
+                // ConnectPeerP2P would still punch through the NAT.
+                string peerCandidatesJson = bridge.CandidatesJson;
+                string peerAudioCandidatesJson = bridge.AudioCandidatesJson;
+                if (!punchEnabled)
+                {
+                    peerCandidatesJson = StripPunchCandidates(bridge.CandidatesJson);
+                    peerAudioCandidatesJson = StripPunchCandidates(bridge.AudioCandidatesJson);
+                }
+
                 var videoPunchDoneTcs =
                     new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 bool hasSymmetricNat =
                     localCandidatesJson.Contains("\"nat-s", StringComparison.Ordinal) ||
-                    (!string.IsNullOrWhiteSpace(bridge.CandidatesJson) &&
-                     bridge.CandidatesJson.Contains("\"nat-s", StringComparison.Ordinal));
+                    (!string.IsNullOrWhiteSpace(peerCandidatesJson) &&
+                     peerCandidatesJson.Contains("\"nat-s", StringComparison.Ordinal));
                 bool bothHardSym =
                     localCandidatesJson.Contains("\"nat-sh\"", StringComparison.Ordinal) &&
-                    !string.IsNullOrWhiteSpace(bridge.CandidatesJson) &&
-                    bridge.CandidatesJson.Contains("\"nat-sh\"", StringComparison.Ordinal);
+                    !string.IsNullOrWhiteSpace(peerCandidatesJson) &&
+                    peerCandidatesJson.Contains("\"nat-sh\"", StringComparison.Ordinal);
 
 
                 if (audioTransport != IntPtr.Zero)
@@ -1481,8 +1675,8 @@ public sealed partial class P2PCoordinator : IDisposable
                             var audioEpSb = new StringBuilder(128);
                             int audioPunchOk = 0;
                             bool skipDirectAudio = relayOnly || localAudioCandidatesJson == "[]" ||
-                                                   string.IsNullOrWhiteSpace(bridge.AudioCandidatesJson) ||
-                                                   bridge.AudioCandidatesJson == "[]" ||
+                                                   string.IsNullOrWhiteSpace(peerAudioCandidatesJson) ||
+                                                   peerAudioCandidatesJson == "[]" ||
                                                    (bothHardSym && !videoDirectSucceeded);
                             if (bothHardSym && !videoDirectSucceeded && !relayOnly)
                             {
@@ -1503,7 +1697,7 @@ public sealed partial class P2PCoordinator : IDisposable
                                         audioTransport,
                                         audioSessionToken,
                                         1,
-                                        bridge.AudioCandidatesJson,
+                                        peerAudioCandidatesJson,
                                         audioPunchTimeoutMs,
                                         out audioRoute,
                                         audioEpSb,
@@ -1513,7 +1707,12 @@ public sealed partial class P2PCoordinator : IDisposable
                             }
 
                             bool audioReady = audioPunchOk != 0;
-                            if (!audioReady && !audioCt.IsCancellationRequested)
+                            if (!audioReady && !relayFallbackAllowed)
+                            {
+                                _log.Info("Independent audio skipped: connection method forbids the cloud relay");
+                            }
+
+                            if (!audioReady && relayFallbackAllowed && !audioCt.IsCancellationRequested)
                             {
                                 try
                                 {
@@ -1602,9 +1801,9 @@ public sealed partial class P2PCoordinator : IDisposable
                     }, CancellationToken.None);
                 }
 
-                bool skipDirectVideo = relayOnly || localCandidatesJson == "[]" ||
-                                       string.IsNullOrWhiteSpace(bridge.CandidatesJson) ||
-                                       bridge.CandidatesJson == "[]";
+                bool skipDirectVideo = relayOnly || advertisedCandidatesJson == "[]" ||
+                                       string.IsNullOrWhiteSpace(peerCandidatesJson) ||
+                                       peerCandidatesJson == "[]";
                 int maxDirectAttempts = GetEffectiveP2pMaxAttempts();
                 int p2pPunchTimeoutMs = GetEffectiveP2pPunchTimeoutMs();
                 var epSb = new StringBuilder(128);
@@ -1615,7 +1814,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     for (int attempt = 1; !skipDirectVideo && attempt <= maxDirectAttempts; attempt++)
                     {
                         ct.ThrowIfCancellationRequested();
-                        ClientStageUpdated?.Invoke(attempt == 1
+                        ReportStage(attempt == 1
                             ? Tr("Conn_Punching", "Establishing direct connection...")
                             : Tr("Conn_PunchRetryingFmt", "Retrying direct connection ({0}/{1})...", attempt,
                                 maxDirectAttempts));
@@ -1638,7 +1837,7 @@ public sealed partial class P2PCoordinator : IDisposable
                             transport,
                             sessionToken,
                             1,
-                            bridge.CandidatesJson,
+                            peerCandidatesJson,
                             p2pPunchTimeoutMs,
                             out transportRoute,
                             epSb,
@@ -1667,7 +1866,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
                 async Task<bool> SwitchToCloudRelayAsync()
                 {
-                    ClientStageUpdated?.Invoke(Tr("Conn_ConnectingRelay", "Connecting to Cloud Relay…"));
+                    ReportStage(Tr("Conn_ConnectingRelay", "Connecting to Cloud Relay…"));
                     try
                     {
                         if (string.IsNullOrWhiteSpace(bridge.RelayToken) && !relayFallbackTcs.Task.IsCompleted)
@@ -1688,7 +1887,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         {
                             var rf = allocation = await _signaling.WaitForRelayAllocationAsync(
                                 relayFallbackTcs.Task, sessionId, "video", ct, queue =>
-                                    ClientStageUpdated?.Invoke(Tr("Conn_RelayQueue",
+                                    ReportStage(Tr("Conn_RelayQueue",
                                         "Relay full - Position {0} of {1}", queue.Position, queue.Total)));
                             rToken = rf.RelayToken;
                             if (!string.IsNullOrWhiteSpace(rf.RelayPath)) rPath = rf.RelayPath;
@@ -1703,7 +1902,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         return false;
                     }
 
-                    ClientStageUpdated?.Invoke(Tr("Conn_ConnectingRelay", "Connecting to Cloud Relay…"));
+                    ReportStage(Tr("Conn_ConnectingRelay", "Connecting to Cloud Relay…"));
 
                     clientRelay?.Dispose();
                     string sigNorm = SignalingClient.NormalizeServerUrl(_settings.Settings.SignalingServerUrl);
@@ -1746,9 +1945,23 @@ public sealed partial class P2PCoordinator : IDisposable
                 bool connected = punched;
                 if (!connected)
                 {
+                    if (!relayFallbackAllowed)
+                    {
+                        ReportStage(Tr("Conn_DirectOnlyNoRelay",
+                            "No direct connection possible with the current connection method..."));
+                        string directState =
+                            skipDirectVideo ? "no usable direct candidates" : "direct connection failed";
+                        _log.Warn($"Connection method {connectionMode} forbids the cloud relay ({directState})");
+                        return (false, connectionMode == RemoteConnectionMode.DirectOnly
+                            ? Tr("Conn_DirectOnlyFailed",
+                                "Could not establish a direct connection, and this connection method does not allow the Cloud Relay")
+                            : Tr("Conn_PunchOnlyFailed",
+                                "Could not establish a peer-to-peer connection, and this connection method does not allow the Cloud Relay"));
+                    }
+
                     if (!skipDirectVideo)
                     {
-                        ClientStageUpdated?.Invoke(Tr("Conn_SwitchingRelay",
+                        ReportStage(Tr("Conn_SwitchingRelay",
                             "Direct channel unreachable, switching to Cloud Relay..."));
                     }
                     connected = await SwitchToCloudRelayAsync();
@@ -1818,7 +2031,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         : s.PreferredDecoderGpuId.Trim()
                 };
 
-                ClientStageUpdated?.Invoke(transportRoute == 4
+                ReportStage(transportRoute == 4
                     ? Tr("Conn_VerifyingRelay", "Cloud relay active, verifying access code...")
                     : Tr("Conn_VerifyingDirect", "Direct channel active, verifying access code..."));
                 int authRes;
@@ -1831,7 +2044,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         () => NativeMethods.Osmium_AuthenticateClient(transport, authTag, in clientCfg, authTimeoutMs),
                         ct);
 
-                    if (authRes == 0 && transportRoute != 4)
+                    if (authRes == 0 && transportRoute != 4 && relayFallbackAllowed)
                     {
                         if (await SwitchToCloudRelayAsync())
                         {
@@ -1839,12 +2052,16 @@ public sealed partial class P2PCoordinator : IDisposable
                             NativeMethods.Osmium_SetTransportKcpEnabled(transport, 0);
                             clientCfg.BitrateKbps = Math.Min(clientCfg.BitrateKbps,
                                 _signaling.RelayBitrateLimitKbps(sessionId));
-                            ClientStageUpdated?.Invoke(
+                            ReportStage(
                                 Tr("Conn_VerifyingRelay", "Cloud relay active, verifying access code..."));
                             authRes = await Task.Run(
                                 () => NativeMethods.Osmium_AuthenticateClient(transport, authTag, in clientCfg, 10000),
                                 ct);
                         }
+                    }
+                    else if (authRes == 0 && !relayFallbackAllowed)
+                    {
+                        _log.Warn($"Connection method {connectionMode} forbids the relay fallback after a failed direct handshake");
                     }
 
                     if (authRes == 1 && bridge.ChatSupported)
@@ -1896,7 +2113,7 @@ public sealed partial class P2PCoordinator : IDisposable
                 {
                     _settings.RecordRecentSession(normalizedTarget, hostWhom);
                 }
-                ClientStageUpdated?.Invoke(Tr("Conn_Starting", "Starting remote desktop..."));
+                ReportStage(Tr("Conn_Starting", "Starting remote desktop..."));
 
                 if (LaunchRemoteSessionAsync != null)
                 {
@@ -1993,7 +2210,7 @@ public sealed partial class P2PCoordinator : IDisposable
                             SetActiveChatContext(chatContext);
                         }
 
-                        ClientStreamStarted?.Invoke();
+                        ReportStreamStarted();
                         await LaunchRemoteSessionAsync(launchArgs);
                     }
                     finally
@@ -2034,7 +2251,7 @@ public sealed partial class P2PCoordinator : IDisposable
                 {
                     _log.Info($"Client stream started: {w}x{h} {codec} via {dec}");
                     _ = ConfirmClientSessionAsync(sessionId);
-                    ClientStreamStarted?.Invoke();
+                    ReportStreamStarted();
                 };
                 OsmiumClientStatsDelegate statsDelegate = (in OsmiumClientStats stats) =>
                 {

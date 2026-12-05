@@ -38,6 +38,24 @@ public enum AudioChannelConfig
     Surround71 = 2
 }
 
+/// <summary>
+/// How an outgoing remote session is allowed to reach the host.
+/// </summary>
+public enum RemoteConnectionMode
+{
+    /// <summary>Punch a direct path, fall back to the cloud relay when that fails.</summary>
+    Auto = 0,
+
+    /// <summary>Only peer-to-peer (LAN, public address or NAT hole punching); never use the relay.</summary>
+    PunchOnly = 1,
+
+    /// <summary>Only addresses that are directly reachable; no NAT hole punching and no relay.</summary>
+    DirectOnly = 2,
+
+    /// <summary>Always go through the cloud relay, never connect peer-to-peer.</summary>
+    RelayOnly = 3
+}
+
 public enum UiWindowDisplayMode
 {
     Windowed = 0,
@@ -260,10 +278,30 @@ public sealed class OsmiumSettings
 
     [JsonIgnore] public bool AutoConnectSignaling => true;
 
-    public bool RelayOnly
+    public RemoteConnectionMode ConnectionMode
     {
         get;
         set;
+    } = RemoteConnectionMode.Auto;
+
+    /// <summary>
+    /// Legacy "relay only" flag, kept so settings written by older builds still load correctly.
+    /// It is now a view onto <see cref="RemoteConnectionMode"/>.
+    /// </summary>
+    public bool RelayOnly
+    {
+        get => ConnectionMode == RemoteConnectionMode.RelayOnly;
+        set
+        {
+            if (value)
+            {
+                ConnectionMode = RemoteConnectionMode.RelayOnly;
+            }
+            else if (ConnectionMode == RemoteConnectionMode.RelayOnly)
+            {
+                ConnectionMode = RemoteConnectionMode.Auto;
+            }
+        }
     }
 
     public bool ConservativeNatPunch

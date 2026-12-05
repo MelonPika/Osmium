@@ -477,7 +477,7 @@ public sealed partial class SettingsPage : Page
         StunPortBox.Value = s.StunPortOverride;
         PacketSizeBox.Value = Math.Clamp(s.PacketSize, 512, 1460);
         BypassProxySwitch.IsOn = s.BypassLocalProxy;
-        RelayOnlySwitch.IsOn = s.RelayOnly;
+        SelectByTag(ConnectionModeCombo, ((int)s.ConnectionMode).ToString());
         ConservativeNatPunchSwitch.IsOn = s.ConservativeNatPunch;
         EnableEncryptionSwitch.IsOn = s.EnableEncryption;
 
@@ -768,7 +768,11 @@ public sealed partial class SettingsPage : Page
         RowSignalingServer.Description = LocalizationService.GetString("Set_SignalingServerDesc");
         SignalingServerBox.PlaceholderText = OsmiumSettings.FixedSignalingServerUrl;
         RowBypassProxy.Title = LocalizationService.GetString("Set_BypassProxy");
-        RowRelayOnly.Title = LocalizationService.GetString("Set_RelayOnly");
+        RowConnectionMode.Title = LocalizationService.GetString("Set_ConnectionMode");
+        RowConnectionMode.Description = LocalizationService.GetString("Set_ConnectionModeDesc");
+        LocalizationService.SetComboItems(ConnectionModeCombo,
+            ("Set_ConnModeAuto", "0"), ("Set_ConnModePunch", "1"), ("Set_ConnModeDirect", "2"),
+            ("Set_ConnModeRelay", "3"));
         RowConservativeNatPunch.Title = LocalizationService.GetString("Set_ConservativeNatPunch");
         RowConservativeNatPunch.Description = LocalizationService.GetString("Set_ConservativeNatPunchDesc");
         RowUdpPort.Title = LocalizationService.GetString("Set_UdpPort");

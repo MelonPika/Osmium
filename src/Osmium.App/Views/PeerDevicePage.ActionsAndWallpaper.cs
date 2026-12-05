@@ -159,7 +159,12 @@ public sealed partial class PeerDevicePage : Page
         try
         {
             var connectTask =
-                App.Engine.Coordinator.ConnectToSameAccountDeviceAsync(_targetDeviceId, viewOnly, cts.Token);
+                App.Engine.Coordinator.ConnectToSameAccountDeviceAsync(_targetDeviceId, viewOnly, cts.Token,
+                    new ClientConnectUiSink
+                    {
+                        Stage = stage => DispatcherQueue.TryEnqueue(() => _activeStageSink?.Invoke(stage)),
+                        StreamStarted = () => DispatcherQueue.TryEnqueue(() => _activeStreamStartedSink?.Invoke())
+                    });
             if (connectTask.IsCompleted)
             {
                 var (okImm, msgImm) = await connectTask;

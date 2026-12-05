@@ -1150,7 +1150,9 @@ public sealed partial class RemoteSessionWindow : Window
     private void SyncRemoteChatMenuItem()
     {
         if (RemoteChatMenuItem == null) return;
-        bool supported = _launchArgs.ChatSupported && App.Engine.RemoteChat.IsChatSupportedByPeer;
+        // Per session: the chat service may currently be bound to another session's peer, so only
+        // rely on what this session negotiated (issue #28).
+        bool supported = _launchArgs.ChatSupported;
         bool enabledLocally = App.Engine.SettingsService.Settings.EnableRemoteChat;
 
         if (!supported)
@@ -1177,7 +1179,8 @@ public sealed partial class RemoteSessionWindow : Window
         ReleaseHeldRemoteInput(includeKeys: false);
         if (App.CurrentApp != null)
         {
-            await App.CurrentApp.OpenRemoteChatFromControlMenuAsync(ShowTopToast, RootSessionGrid.XamlRoot);
+            await App.CurrentApp.OpenRemoteChatFromControlMenuAsync(ShowTopToast, RootSessionGrid.XamlRoot,
+                _launchArgs.SessionId);
         }
     }
 
