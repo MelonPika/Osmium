@@ -57,6 +57,10 @@ class _TouchKeyOverlayState extends State<TouchKeyOverlay> {
   /// Keys the virtual stick currently holds down.
   final Set<WinKeySpec> _stickDown = {};
 
+  /// Shift held by a sprint stick, tracked separately so releasing it never
+  /// interferes with a Shift pressed by another virtual button.
+  bool _sprintShiftHeld = false;
+
   /// Button being dragged. Kept locally so a pan only rebuilds this overlay;
   /// persisting on every frame was writing SharedPreferences at 60 fps and
   /// made dragging feel heavily damped.
@@ -73,6 +77,10 @@ class _TouchKeyOverlayState extends State<TouchKeyOverlay> {
       widget.controller.sendKey(key, false);
     }
     _stickDown.clear();
+    if (_sprintShiftHeld) {
+      widget.controller.sendKey(WinKeys.shift, false);
+      _sprintShiftHeld = false;
+    }
   }
 
   void _trigger(TouchButtonSpec button) {
@@ -164,6 +172,16 @@ class _TouchKeyOverlayState extends State<TouchKeyOverlay> {
         widget.controller.sendKey(key, true);
         _stickDown.add(key);
       }
+    }
+
+    // Sprint: hold Shift for as long as the stick points somewhere.
+    final needShift = button.sprintShift && wantedKeys.isNotEmpty;
+    if (needShift && !_sprintShiftHeld) {
+      widget.controller.sendKey(WinKeys.shift, true);
+      _sprintShiftHeld = true;
+    } else if (!needShift && _sprintShiftHeld) {
+      widget.controller.sendKey(WinKeys.shift, false);
+      _sprintShiftHeld = false;
     }
   }
 

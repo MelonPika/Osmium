@@ -866,12 +866,14 @@ class TouchButtonSidePanel extends StatelessWidget {
     required this.onChanged,
     required this.onDelete,
     required this.onClose,
+    required this.onToggleSprint,
   });
 
   final TouchButtonSpec button;
   final ValueChanged<TouchButtonSpec> onChanged;
   final VoidCallback onDelete;
   final VoidCallback onClose;
+  final ValueChanged<bool> onToggleSprint;
 
   Future<void> _changeBinding(BuildContext context) async {
     final binding = await showModalBottomSheet<TouchBinding>(
@@ -965,6 +967,23 @@ class TouchButtonSidePanel extends StatelessWidget {
                 label: Text(OsmiumStrings.changeBinding),
                 onPressed: () => _changeBinding(context),
               ),
+              if (button.action == TouchButtonAction.joystick) ...[
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        OsmiumStrings.sprintShift,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    Switch(
+                      value: button.sprintShift,
+                      onChanged: onToggleSprint,
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 2),
               TextButton.icon(
                 icon: const Icon(Icons.delete_outline, size: 18),

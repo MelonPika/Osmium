@@ -457,6 +457,9 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                 onChanged: _updateEditingButton,
                 onDelete: _deleteEditingButton,
                 onClose: () => setState(() => _editingButtonId = null),
+                onToggleSprint: (value) => _updateEditingButton(
+                  _editingButton!.copyWith(sprintShift: value),
+                ),
               ),
           ],
         ),

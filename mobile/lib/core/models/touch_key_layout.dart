@@ -26,6 +26,7 @@ class TouchButtonSpec {
     this.comboLabels = const <String>[],
     this.mouseButton = 0,
     this.stickLabels = const <String>[],
+    this.sprintShift = false,
     this.x = 0.5,
     this.y = 0.85,
     this.size = 0.12,
@@ -51,6 +52,9 @@ class TouchButtonSpec {
   /// Direction labels for [TouchButtonAction.joystick]: up, left, down, right.
   final List<String> stickLabels;
 
+  /// Joystick only: hold Shift while any direction is pushed (sprint).
+  final bool sprintShift;
+
   /// Normalized position inside the picture area.
   final double x;
   final double y;
@@ -69,6 +73,7 @@ class TouchButtonSpec {
     List<String>? comboLabels,
     int? mouseButton,
     List<String>? stickLabels,
+    bool? sprintShift,
     double? x,
     double? y,
     double? size,
@@ -82,6 +87,7 @@ class TouchButtonSpec {
       comboLabels: comboLabels ?? this.comboLabels,
       mouseButton: mouseButton ?? this.mouseButton,
       stickLabels: stickLabels ?? this.stickLabels,
+      sprintShift: sprintShift ?? this.sprintShift,
       x: x ?? this.x,
       y: y ?? this.y,
       size: size ?? this.size,
@@ -97,6 +103,7 @@ class TouchButtonSpec {
     'comboLabels': comboLabels,
     'mouseButton': mouseButton,
     'stickLabels': stickLabels,
+    'sprintShift': sprintShift,
     'x': x,
     'y': y,
     'size': size,
@@ -115,6 +122,7 @@ class TouchButtonSpec {
       comboLabels: _stringList(json['comboLabels']),
       mouseButton: (json['mouseButton'] as num?)?.toInt() ?? 0,
       stickLabels: _stringList(json['stickLabels']),
+      sprintShift: json['sprintShift'] == true,
       x: ((json['x'] as num?)?.toDouble() ?? 0.5).clamp(0.0, 1.0).toDouble(),
       y: ((json['y'] as num?)?.toDouble() ?? 0.85).clamp(0.0, 1.0).toDouble(),
       size: ((json['size'] as num?)?.toDouble() ?? 0.12).clamp(0.04, 0.4).toDouble(),
@@ -267,8 +275,9 @@ String describeTouchButton(TouchButtonSpec button) {
           return OsmiumStrings.unbound;
       }
     case TouchButtonAction.joystick:
-      return button.stickLabels.isEmpty
+      final dirs = button.stickLabels.isEmpty
           ? OsmiumStrings.joystick
           : button.stickLabels.join(' / ');
+      return button.sprintShift ? '$dirs + Shift' : dirs;
   }
 }

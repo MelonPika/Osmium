@@ -51,6 +51,7 @@ class OsmiumStrings {
   // Right-finger look tuning.
   static const String lookSpeed = '滑动速度';
   static const String lookSensitivity = '滑动灵敏度';
+  static const String sprintShift = '摇杆叠加 Shift';
 
   // Key picker.
   static const String pickKey = '选择按键';
