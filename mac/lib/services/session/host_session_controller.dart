@@ -2024,7 +2024,7 @@ class _HostRelay {
     Uint8List token,
     _ActiveSignal attempt, {
     bool Function()? cancelled,
-    void Function()? connectionLost,
+    void Function(String reason)? connectionLost,
     RelayFallbackEvent? allocation,
     String ticket = '',
   }) async {
@@ -2063,11 +2063,11 @@ class _HostRelay {
       var flow = false, sent = 0, acked = 0, received = 0;
       final rxClock = Stopwatch()..start();
       var lastRxMs = rxClock.elapsedMilliseconds;
-      void ended() {
+      void ended(String reason) {
         if (!ready.isCompleted) {
           ready.complete(false);
         } else {
-          connectionLost?.call();
+          connectionLost?.call(reason);
         }
       }
 
@@ -2105,8 +2105,10 @@ class _HostRelay {
             }
           }
         },
-        onDone: ended,
-        onError: (Object _) => ended(),
+        onDone: () => ended(
+          ws.closeCode == 1000 ? 'transport_closed' : 'relay_unreachable',
+        ),
+        onError: (Object _) => ended('relay_unreachable'),
         cancelOnError: true,
       );
       _pump = Timer.periodic(const Duration(milliseconds: 2), (_) {
@@ -2150,7 +2152,7 @@ class _HostRelay {
               '[OsmiumRelay] host silent for >= 4s; requesting replacement route',
             );
             unawaited(ws.close());
-            ended();
+            ended('media_timeout');
           }
         });
       }

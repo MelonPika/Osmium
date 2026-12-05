@@ -1344,7 +1344,7 @@ class RemoteSessionController extends ChangeNotifier {
     required String relayToken,
     required Uint8List sessionToken,
     required bool Function() aborted,
-    void Function()? connectionLost,
+    void Function(String reason)? connectionLost,
     RelayFallbackEvent? allocation,
   }) async {
     Uri? relayUri;
@@ -1395,11 +1395,11 @@ class RemoteSessionController extends ChangeNotifier {
 
       final peerReady = Completer<bool>();
       var mediaAllowed = allocation == null;
-      void ended() {
+      void ended(String reason) {
         if (!peerReady.isCompleted) {
           peerReady.complete(false);
         } else {
-          connectionLost?.call();
+          connectionLost?.call(reason);
         }
       }
 
@@ -1445,8 +1445,10 @@ class RemoteSessionController extends ChangeNotifier {
             }
           }
         },
-        onError: (_) => ended(),
-        onDone: ended,
+        onError: (_) => ended('relay_unreachable'),
+        onDone: () => ended(
+          ws.closeCode == 1000 ? 'transport_closed' : 'relay_unreachable',
+        ),
         cancelOnError: true,
       );
 
@@ -1492,7 +1494,7 @@ class RemoteSessionController extends ChangeNotifier {
                 '[OsmiumRelay] silent for >= 4s; requesting replacement route',
               );
               unawaited(ws.close());
-              ended();
+              ended('media_timeout');
             }
           },
         );
@@ -1640,7 +1642,7 @@ class RemoteSessionController extends ChangeNotifier {
                 audioTransport: audioTransport,
                 aborted: () => aborted() || cancelled(),
                 connectionLost: lost,
-              allocation: offer,
+                allocation: offer,
               ),
               () {
                 _audioRelayPumpTimer?.cancel();
@@ -1688,7 +1690,7 @@ class RemoteSessionController extends ChangeNotifier {
     required Uint8List audioSessionToken,
     required Pointer<Void> audioTransport,
     required bool Function() aborted,
-    void Function()? connectionLost,
+    void Function(String reason)? connectionLost,
     RelayFallbackEvent? allocation,
   }) async {
     try {
@@ -1729,11 +1731,11 @@ class RemoteSessionController extends ChangeNotifier {
       _relayBound.add(audioAddr);
       final peerReady = Completer<bool>();
       var mediaAllowed = allocation == null;
-      void ended() {
+      void ended(String reason) {
         if (!peerReady.isCompleted) {
           peerReady.complete(false);
         } else {
-          connectionLost?.call();
+          connectionLost?.call(reason);
         }
       }
 
@@ -1759,8 +1761,10 @@ class RemoteSessionController extends ChangeNotifier {
             }
           }
         },
-        onError: (_) => ended(),
-        onDone: ended,
+        onError: (_) => ended('relay_unreachable'),
+        onDone: () => ended(
+          ws.closeCode == 1000 ? 'transport_closed' : 'relay_unreachable',
+        ),
         cancelOnError: true,
       );
 

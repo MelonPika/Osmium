@@ -335,7 +335,7 @@ namespace
                 {
                     ping.hdr.flags = osmium::proto::kPingFlagHasTelemetry | static_cast<uint8_t>(lossSteps << 1);
                     ping.hdr.reserved = hasFreshRtt
-                        ? static_cast<uint16_t>(std::min<uint32_t>(65535U, ctx->transport->GetRttMs()))
+                        ? static_cast<uint16_t>(std::clamp<uint32_t>(ctx->transport->GetRttMs(), 1U, 65535U))
                         : 0;
                 }
                 ping.timestampUs = MobileTransport::NowMicros();

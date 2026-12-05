@@ -2279,6 +2279,8 @@ public sealed partial class P2PCoordinator : IDisposable
                 };
                 OsmiumClientStatsDelegate statsDelegate = (in OsmiumClientStats stats) =>
                 {
+                    if (stats.TransportRoute == 4 && stats.ReceivedPackets > 0)
+                        _signaling.ReportRelayLoss(sessionId, stats.PacketLossPercent);
                     ClientStatsUpdated?.Invoke(stats);
                 };
                 OsmiumClientEndedDelegate endedDelegate = (code, msg) =>
