@@ -1988,7 +1988,10 @@ namespace
                 }
 
                 const bool curLocked = HostSystemAgent::IsSessionLocked();
-                const bool curSecure = HostSystemAgent::IsInputDesktopSecure();
+                // Capture keeps its own (hysteretic) desktop state; treat it as authoritative once
+                // entered so the status pill and the input path do not flip back and forth while
+                // Windows moves input between the logon UI and the desktop.
+                const bool curSecure = HostSystemAgent::IsInputDesktopSecure() || ctx->capture.OnSecureDesktop();
                 bool desktopChanged = false;
                 {
                     std::lock_guard<std::mutex> lock(ctx->cfgMutex);

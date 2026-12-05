@@ -422,6 +422,15 @@ public sealed class RemoteChatSessionContext
 
 public sealed partial class P2PCoordinator : IDisposable
 {
+    private sealed class ClientSessionState
+    {
+        public required string SessionId { get; init; }
+        public required string TargetDeviceId { get; init; }
+        public bool Established { get; set; }
+        public bool DirectRoute { get; set; }
+        public bool PeerEnded { get; set; }
+    }
+
     private readonly SettingsService _settings;
     private readonly SignalingClient _signaling;
     private readonly AccountService _account;
@@ -444,12 +453,9 @@ public sealed partial class P2PCoordinator : IDisposable
     private CancellationTokenSource? _hostConfirmTimeoutCts;
 
     private readonly object _clientLock = new();
-    private string? _activeClientSessionId;
-    private string? _activeClientTargetId;
-    private bool _peerEndedClientSession;
-    private bool _activeClientSessionEstablished;
-    private bool _activeClientDirectRoute;
-    private int _activeClientSessionCount;
+    // One entry per outbound (controller) session. A device may control several hosts at the same
+    // time, and may also be a host while it does so (issue #28), so no single "active" slot exists.
+    private readonly Dictionary<string, ClientSessionState> _clientSessions = new(StringComparer.Ordinal);
     private long _connectCooldownUntilTickMs;
     private readonly ReaderWriterLockSlim _hostNativeHandleLock = new(LockRecursionPolicy.NoRecursion);
 
@@ -467,9 +473,6 @@ public sealed partial class P2PCoordinator : IDisposable
     private volatile int _hostRemoteMaxClipboardMb = 16;
     private long _lastHostWrittenClipboardSeq = -1;
     private byte[]? _lastHostSyncedClipboardHash;
-    private OsmiumClientStartedDelegate? _clientStartedDelegate;
-    private OsmiumClientStatsDelegate? _clientStatsDelegate;
-    private OsmiumClientEndedDelegate? _clientEndedDelegate;
 
     public Func<IncomingConnectEventArgs, Task<bool>>? ConfirmIncomingConnectionAsync
     {
@@ -520,7 +523,7 @@ public sealed partial class P2PCoordinator : IDisposable
     public event Action? ClientStreamStarted;
     public event Action<string, long>? ClientSessionEstablished;
     public event Action<OsmiumClientStats>? ClientStatsUpdated;
-    public event Action<string>? ClientSessionEnded;
+    public event Action<string, string>? ClientSessionEnded;
     public event Action<int>? ConnectCooldownChanged;
     public event Action? RemoteSessionStateChanged;
     public event Action<RemoteChatSessionContext?>? RemoteChatContextChanged;
@@ -577,17 +580,58 @@ public sealed partial class P2PCoordinator : IDisposable
     public bool HasActiveHostPipeline => _activeHostHandle != IntPtr.Zero;
     public bool IsHostStreaming => _activeHostHandle != IntPtr.Zero && _hostSessionEstablished;
     public bool IsHostViewOnly => _hostViewOnlySession;
-    public bool IsClientSessionActive => Volatile.Read(ref _activeClientSessionCount) > 0;
+
+    public bool IsClientSessionActive
+    {
+        get
+        {
+            lock (_clientLock) return _clientSessions.Count > 0;
+        }
+    }
+
     public bool IsAnyRemoteSessionActive => IsHostStreaming || IsClientSessionActive;
-    public bool EffectiveAllowRemoteControl => _settings.Settings.AllowRemoteControl && !IsClientSessionActive;
+
+    /// <summary>
+    /// Whether this device accepts incoming remote control. Being a controller yourself is not a
+    /// reason to refuse (that would make two-way control impossible), so only the user's own
+    /// preference decides.
+    /// </summary>
+    public bool EffectiveAllowRemoteControl => _settings.Settings.AllowRemoteControl;
+
+    public int ActiveClientSessionCount
+    {
+        get
+        {
+            lock (_clientLock) return _clientSessions.Count;
+        }
+    }
 
     public bool IsClientSessionEstablished(string sessionId)
     {
+        if (string.IsNullOrEmpty(sessionId)) return false;
         lock (_clientLock)
         {
-            return _activeClientSessionEstablished &&
-                   string.Equals(_activeClientSessionId, sessionId, StringComparison.Ordinal);
+            return _clientSessions.TryGetValue(sessionId, out var state) && state.Established;
         }
+    }
+
+    /// <summary>
+    /// True when this device is already controlling <paramref name="targetDeviceId"/>. Used to avoid
+    /// opening a second window onto the same host.
+    /// </summary>
+    public bool IsControllingDevice(string targetDeviceId)
+    {
+        if (string.IsNullOrWhiteSpace(targetDeviceId)) return false;
+        string normalized = DeviceIdentity.NormalizeDeviceId(targetDeviceId);
+        lock (_clientLock)
+        {
+            foreach (var state in _clientSessions.Values)
+            {
+                if (string.Equals(state.TargetDeviceId, normalized, StringComparison.Ordinal)) return true;
+            }
+        }
+
+        return false;
     }
 
     public Task ConfirmClientSessionAsync(string sessionId)
@@ -948,13 +992,9 @@ public sealed partial class P2PCoordinator : IDisposable
         bool captchaRetried = false,
         bool authRetried = false)
     {
-        if (IsHostStreaming)
-        {
-            return (false,
-                Tr("Conn_BlockedWhileHost",
-                    "Cannot control other devices while this computer is being remotely controlled"));
-        }
-
+        // NOTE: this used to refuse while the local device was being controlled by someone else.
+        // Being a host and a controller at the same time is supported (issue #28): the native
+        // engine keeps one handle per session, so both directions can run concurrently.
         string normalizedTarget = DeviceIdentity.NormalizeDeviceId(targetDeviceId);
         if (normalizedTarget.Length < 6)
         {
@@ -1031,10 +1071,25 @@ public sealed partial class P2PCoordinator : IDisposable
         bool bridgeReadyReached = false;
         bool launchedSessionHandledEnd = false;
 
-        int activeClientsAfterInc = Interlocked.Increment(ref _activeClientSessionCount);
-        if (activeClientsAfterInc == 1)
+        bool firstClientSession;
+        lock (_clientLock)
         {
-            _ = _signaling.UpdateStatusAsync(false, _settings.Identity.DeviceName);
+            _clientSessions[sessionId] = new ClientSessionState
+            {
+                SessionId = sessionId,
+                TargetDeviceId = normalizedTarget,
+                Established = false,
+                DirectRoute = false,
+                PeerEnded = false
+            };
+            firstClientSession = _clientSessions.Count == 1;
+        }
+
+        if (firstClientSession)
+        {
+            // Announce that we are a controller, but keep the "accepting remote control" flag as
+            // the user configured it: being a controller must not disable being a host (#28).
+            _ = _signaling.UpdateStatusAsync(_settings.Settings.AllowRemoteControl, _settings.Identity.DeviceName);
         }
 
         RemoteSessionStateChanged?.Invoke();
@@ -1902,11 +1957,12 @@ public sealed partial class P2PCoordinator : IDisposable
 
                     lock (_clientLock)
                     {
-                        _activeClientSessionId = sessionId;
-                        _activeClientTargetId = normalizedTarget;
-                        _peerEndedClientSession = false;
-                        _activeClientSessionEstablished = false;
-                        _activeClientDirectRoute = transportRoute != 4;
+                        if (_clientSessions.TryGetValue(sessionId, out var state))
+                        {
+                            state.Established = false;
+                            state.DirectRoute = transportRoute != 4;
+                            state.PeerEnded = false;
+                        }
                     }
 
                     try
@@ -1948,12 +2004,9 @@ public sealed partial class P2PCoordinator : IDisposable
                         bool wasEstablished;
                         lock (_clientLock)
                         {
-                            peerEnded = _peerEndedClientSession;
-                            wasEstablished = _activeClientSessionEstablished;
-                            _activeClientSessionId = null;
-                            _activeClientTargetId = null;
-                            _peerEndedClientSession = false;
-                            _activeClientSessionEstablished = false;
+                            bool known = _clientSessions.TryGetValue(sessionId, out var state);
+                            peerEnded = known && state!.PeerEnded;
+                            wasEstablished = known && state!.Established;
                         }
 
                         if (!peerEnded)
@@ -1974,30 +2027,33 @@ public sealed partial class P2PCoordinator : IDisposable
                     return (true, Tr("Conn_SessionEnded", "Session ended"));
                 }
 
-                _clientStartedDelegate = (w, h, codec, dec) =>
+                // Kept as locals (not fields) so concurrent sessions each own their native
+                // callbacks; a shared field would drop the delegate of the session started first
+                // while its native function pointers were still in use.
+                OsmiumClientStartedDelegate startedDelegate = (w, h, codec, dec) =>
                 {
                     _log.Info($"Client stream started: {w}x{h} {codec} via {dec}");
                     _ = ConfirmClientSessionAsync(sessionId);
                     ClientStreamStarted?.Invoke();
                 };
-                _clientStatsDelegate = (in OsmiumClientStats stats) =>
+                OsmiumClientStatsDelegate statsDelegate = (in OsmiumClientStats stats) =>
                 {
                     ClientStatsUpdated?.Invoke(stats);
                 };
-                _clientEndedDelegate = (code, msg) =>
+                OsmiumClientEndedDelegate endedDelegate = (code, msg) =>
                 {
                     _log.Info($"Client stream ended ({code}): {msg}");
-                    ClientSessionEnded?.Invoke(msg);
+                    ClientSessionEnded?.Invoke(sessionId, msg);
                 };
 
                 var callbacks = new OsmiumClientCallbacks
                 {
                     OnStarted =
-                        System.Runtime.InteropServices.Marshal.GetFunctionPointerForDelegate(_clientStartedDelegate),
+                        System.Runtime.InteropServices.Marshal.GetFunctionPointerForDelegate(startedDelegate),
                     OnStatsUpdated =
-                        System.Runtime.InteropServices.Marshal.GetFunctionPointerForDelegate(_clientStatsDelegate),
+                        System.Runtime.InteropServices.Marshal.GetFunctionPointerForDelegate(statsDelegate),
                     OnEnded =
-                        System.Runtime.InteropServices.Marshal.GetFunctionPointerForDelegate(_clientEndedDelegate),
+                        System.Runtime.InteropServices.Marshal.GetFunctionPointerForDelegate(endedDelegate),
                     OnLog = IntPtr.Zero,
                     OnStatusJson = IntPtr.Zero
                 };
@@ -2005,11 +2061,12 @@ public sealed partial class P2PCoordinator : IDisposable
                 clientCfg.ShowPerformanceOverlay = s.ShowPerformanceOverlay ? 1 : 0;
                 lock (_clientLock)
                 {
-                    _activeClientSessionId = sessionId;
-                    _activeClientTargetId = normalizedTarget;
-                    _peerEndedClientSession = false;
-                    _activeClientSessionEstablished = false;
-                    _activeClientDirectRoute = transportRoute != 4;
+                    if (_clientSessions.TryGetValue(sessionId, out var state))
+                    {
+                        state.Established = false;
+                        state.DirectRoute = transportRoute != 4;
+                        state.PeerEnded = false;
+                    }
                 }
 
                 try
@@ -2023,11 +2080,8 @@ public sealed partial class P2PCoordinator : IDisposable
                     bool wasEstablished;
                     lock (_clientLock)
                     {
-                        wasEstablished = _activeClientSessionEstablished;
-                        _activeClientSessionId = null;
-                        _activeClientTargetId = null;
-                        _peerEndedClientSession = false;
-                        _activeClientSessionEstablished = false;
+                        bool known = _clientSessions.TryGetValue(sessionId, out var state);
+                        wasEstablished = known && state!.Established;
                     }
 
                     if (wasEstablished)
@@ -2123,8 +2177,14 @@ public sealed partial class P2PCoordinator : IDisposable
                 NativeMethods.Osmium_DestroyTransport(transport);
             }
 
-            int activeClientsAfterDec = Interlocked.Decrement(ref _activeClientSessionCount);
-            if (activeClientsAfterDec == 0)
+            bool noMoreClientSessions;
+            lock (_clientLock)
+            {
+                _clientSessions.Remove(sessionId);
+                noMoreClientSessions = _clientSessions.Count == 0;
+            }
+
+            if (noMoreClientSessions)
             {
                 _ = _signaling.UpdateStatusAsync(_settings.Settings.AllowRemoteControl, _settings.Identity.DeviceName);
             }

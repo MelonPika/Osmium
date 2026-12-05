@@ -1365,9 +1365,10 @@ public sealed partial class P2PCoordinator : IDisposable
         bool matchesClient = false;
         lock (_clientLock)
         {
-            if (string.Equals(_activeClientSessionId, args.SessionId, StringComparison.Ordinal))
+            if (!string.IsNullOrEmpty(args.SessionId) &&
+                _clientSessions.TryGetValue(args.SessionId, out var clientState))
             {
-                _activeClientSessionEstablished = true;
+                clientState.Established = true;
                 matchesClient = true;
             }
         }
@@ -1410,13 +1411,14 @@ public sealed partial class P2PCoordinator : IDisposable
             _ = Task.Run(() => StopHostSession(notifyPeer: false, notifyEndedReason: reason));
         }
 
-        bool matchesClient;
+        bool matchesClient = false;
+        ClientSessionState? endedClientState = null;
+        string clientEndReason;
         lock (_clientLock)
         {
-            matchesClient = !string.IsNullOrEmpty(_activeClientSessionId) &&
-                            !string.IsNullOrEmpty(sessionId) &&
-                            string.Equals(_activeClientSessionId, sessionId, StringComparison.Ordinal);
-            if (matchesClient && peerSignalingOffline && _activeClientDirectRoute)
+            matchesClient = !string.IsNullOrEmpty(sessionId) &&
+                            _clientSessions.TryGetValue(sessionId, out endedClientState);
+            if (matchesClient && peerSignalingOffline && endedClientState!.DirectRoute)
             {
                 _log.Info($"Host signaling dropped ({sessionId}); keeping direct media session alive");
                 matchesClient = false;
@@ -1424,15 +1426,15 @@ public sealed partial class P2PCoordinator : IDisposable
 
             if (matchesClient)
             {
-                _peerEndedClientSession = true;
+                endedClientState!.PeerEnded = true;
             }
         }
 
         if (matchesClient)
         {
-            string endReason = string.IsNullOrWhiteSpace(reason) ? "Host ended the session" : reason;
-            _log.Info($"Host signaled session_end ({sessionId}): {endReason}");
-            ClientSessionEnded?.Invoke(endReason);
+            clientEndReason = string.IsNullOrWhiteSpace(reason) ? "Host ended the session" : reason;
+            _log.Info($"Host signaled session_end ({sessionId}): {clientEndReason}");
+            ClientSessionEnded?.Invoke(sessionId, clientEndReason);
         }
     }
 

@@ -1010,9 +1010,11 @@ public sealed partial class RemoteSessionWindow : Window
         }
     }
 
-    private void OnCoordinatorClientSessionEnded(string reason)
+    private void OnCoordinatorClientSessionEnded(string sessionId, string reason)
     {
         if (_isClosed) return;
+        // Other windows may be controlling other devices; only react to our own session.
+        if (!string.Equals(sessionId, _launchArgs.SessionId, StringComparison.Ordinal)) return;
         DispatcherQueue.TryEnqueue(() => HandleRemoteSessionEnded(reason));
     }
 

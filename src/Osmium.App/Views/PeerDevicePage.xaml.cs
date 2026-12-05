@@ -222,9 +222,11 @@ public sealed partial class PeerDevicePage : Page
     private void UpdateDockCooldownState()
     {
         var dev = App.Engine.AccountService.FindPeerDevice(_targetDeviceId);
-        bool hostStreaming = App.Engine.Coordinator.IsHostStreaming;
-        bool canConnect = !hostStreaming && dev is { IsOnline: true, AllowRemote: true } && !_isConnecting;
-        if (hostStreaming)
+        // Being controlled by someone else no longer blocks outgoing control (issue #28), but a
+        // device that already has its own session window should not be opened twice.
+        bool alreadyControlling = App.Engine.Coordinator.IsControllingDevice(_targetDeviceId);
+        bool canConnect = !alreadyControlling && dev is { IsOnline: true, AllowRemote: true } && !_isConnecting;
+        if (alreadyControlling)
         {
             if (_cooldownTimer.IsEnabled) _cooldownTimer.Stop();
             DockConnectLabel.Text = LocalizationService.GetString("Peer_ConnectAction");

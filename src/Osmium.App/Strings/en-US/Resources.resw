@@ -699,6 +699,7 @@
   <data name="Host_RowFlashTaskbarOnConnect" xml:space="preserve"><value>Highlight taskbar button red on remote connect</value></data>
   <data name="Host_RowFlashTaskbarOnConnectDesc" xml:space="preserve"><value>Keep Osmium's taskbar button highlighted in solid red until you manually focus the window once or disconnect</value></data>
   <data name="Conn_BlockedWhileHost" xml:space="preserve"><value>Cannot control other devices while this computer is being remotely controlled</value></data>
+  <data name="Conn_AlreadyControlling" xml:space="preserve"><value>This device is already open in another session window</value></data>
   <data name="Session_RouteRelay" xml:space="preserve"><value>Cloud Relay</value></data>
   <data name="Conn_ConnectingRelay" xml:space="preserve"><value>Connecting to Cloud Relay…</value></data>
   <data name="Conn_RelayQueue" xml:space="preserve"><value>Relay full - Position {0} of {1}</value></data>

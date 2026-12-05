@@ -12,7 +12,7 @@ public sealed partial class RemoteConnectPage : Page
 {
     private void RecentSessionsGrid_ItemClick(object sender, ItemClickEventArgs e)
     {
-        if (!CanInitiateRemote || App.Engine.Coordinator.IsHostStreaming) return;
+        if (!CanInitiateRemote) return;
         if (e.ClickedItem is RecentSessionRecord rec)
         {
             TargetDeviceIdBox.Text = rec.FormattedId;

@@ -732,11 +732,11 @@ public sealed partial class QuickLaunchPage : Page
             return;
         }
 
-        if (App.Engine.Coordinator.IsHostStreaming)
+        if (App.Engine.Coordinator.IsControllingDevice(targetId))
         {
             await ShowMessageDialogAsync(
                 LocalizationService.GetString("Assist_ErrorTitle"),
-                LocalizationService.GetString("QL_ErrLocalHosting"));
+                LocalizationService.GetString("Conn_AlreadyControlling"));
             return;
         }
 
