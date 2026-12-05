@@ -1,0 +1,102 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../core/models/touch_key_layout.dart';
+
+/// Persists the virtual touch button layouts (#11).
+///
+/// Layouts live next to the settings but in their own key: they are a list of
+/// presets, not a flat setting, and they are shared by every session.
+class TouchLayoutStore {
+  static const _kLayouts = 'osmium_touch_layouts_v1';
+
+  SharedPreferences? _prefs;
+
+  Future<SharedPreferences> _ensurePrefs() async {
+    return _prefs ??= await SharedPreferences.getInstance();
+  }
+
+  /// The stored presets and the id of the active one.
+  Future<({List<TouchLayoutPreset> presets, String activeId})> load() async {
+    final prefs = await _ensurePrefs();
+    final raw = prefs.getString(_kLayouts);
+    if (raw == null || raw.isEmpty) {
+      return (presets: defaultTouchLayoutPresets(), activeId: defaultTouchLayoutId);
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) {
+        return (presets: defaultTouchLayoutPresets(), activeId: defaultTouchLayoutId);
+      }
+      final map = Map<String, dynamic>.from(decoded);
+      final presets = <TouchLayoutPreset>[];
+      final rawPresets = map['presets'];
+      if (rawPresets is List) {
+        for (final item in rawPresets) {
+          if (item is Map) {
+            presets.add(
+              TouchLayoutPreset.fromJson(Map<String, dynamic>.from(item)),
+            );
+          }
+        }
+      }
+      final activeId = (map['active'] ?? '').toString();
+      return (
+        presets: presets.isEmpty ? defaultTouchLayoutPresets() : presets,
+        activeId: activeId.isEmpty ? defaultTouchLayoutId : activeId,
+      );
+    } catch (_) {
+      return (presets: defaultTouchLayoutPresets(), activeId: defaultTouchLayoutId);
+    }
+  }
+
+  Future<void> save(List<TouchLayoutPreset> presets, String activeId) async {
+    final prefs = await _ensurePrefs();
+    final payload = jsonEncode({
+      'active': activeId,
+      'presets': presets.map((p) => p.toJson()).toList(),
+    });
+    await prefs.setString(_kLayouts, payload);
+  }
+}
+
+/// Id of the preset that ships with the app.
+const String defaultTouchLayoutId = 'default';
+
+/// The starter layout: a stick plus a few common keys.
+List<TouchLayoutPreset> defaultTouchLayoutPresets() => [
+      TouchLayoutPreset(
+        id: defaultTouchLayoutId,
+        name: '默认',
+        buttons: [
+          TouchButtonSpec(
+            id: 'default-stick',
+            label: '摇杆',
+            action: TouchButtonAction.joystick,
+            stickLabels: touchStickPalette,
+            x: 0.22,
+            y: 0.72,
+            size: 0.26,
+          ),
+          TouchButtonSpec(
+            id: 'default-esc',
+            label: 'Esc',
+            action: TouchButtonAction.key,
+            keyLabel: 'Esc',
+            x: 0.86,
+            y: 0.80,
+            size: 0.13,
+          ),
+          TouchButtonSpec(
+            id: 'default-ctrl-c',
+            label: 'Ctrl+C',
+            action: TouchButtonAction.combo,
+            comboLabels: const ['Ctrl', 'C'],
+            x: 0.72,
+            y: 0.86,
+            size: 0.15,
+          ),
+        ],
+      ),
+    ];

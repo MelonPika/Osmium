@@ -6,9 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/account_models.dart';
 import '../../core/models/osmium_settings.dart';
 import '../../core/models/remote_session_profile.dart';
+import '../../core/models/touch_key_layout.dart';
 import '../../services/session/remote_chat_service.dart';
 import '../../services/session/remote_session_controller.dart';
+import '../../services/storage/touch_layout_store.dart';
 import '../../state/app_controller.dart';
+import '../../ui/session/widgets/touch_layout_editor.dart';
 import '../auth/captcha_webview_page.dart';
 import 'widgets/session_signals.dart';
 import 'widgets/session_view.dart';
@@ -30,6 +33,12 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   bool _panelOpen = false;
   bool _chatOpen = false;
   KeyboardOverlayMode _keyboardMode = KeyboardOverlayMode.none;
+
+  // Virtual touch buttons (#11)
+  final TouchLayoutStore _layoutStore = TouchLayoutStore();
+  List<TouchLayoutPreset> _touchPresets = defaultTouchLayoutPresets();
+  String _touchActiveId = defaultTouchLayoutId;
+  bool _touchEditing = false;
 
   @override
   void initState() {
@@ -65,6 +74,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       }
     });
 
+    unawaited(_loadTouchLayouts());
     scheduleMicrotask(_startConnect);
   }
 
@@ -139,6 +149,61 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     app.saveSessionProfile(widget.request.targetDeviceId, _session.profile);
     app.updateSettingsFromSession(changed);
     setState(() {});
+  }
+
+  Future<void> _loadTouchLayouts() async {
+    final loaded = await _layoutStore.load();
+    if (!mounted) return;
+    setState(() {
+      _touchPresets = loaded.presets;
+      _touchActiveId = loaded.activeId;
+    });
+  }
+
+  List<TouchButtonSpec> get _activeTouchButtons {
+    for (final preset in _touchPresets) {
+      if (preset.id == _touchActiveId) return preset.buttons;
+    }
+    return const <TouchButtonSpec>[];
+  }
+
+  Future<void> _saveTouchLayouts(
+    List<TouchLayoutPreset> presets,
+    String activeId,
+  ) async {
+    setState(() {
+      _touchPresets = presets;
+      _touchActiveId = activeId;
+    });
+    await _layoutStore.save(presets, activeId);
+  }
+
+  void _updateTouchButtons(List<TouchButtonSpec> buttons) {
+    final presets = _touchPresets
+        .map(
+          (p) => p.id == _touchActiveId ? p.copyWith(buttons: buttons) : p,
+        )
+        .toList();
+    unawaited(_saveTouchLayouts(presets, _touchActiveId));
+  }
+
+  Future<void> _openTouchEditor() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => TouchLayoutEditorSheet(
+        presets: _touchPresets,
+        activeId: _touchActiveId,
+        editing: _touchEditing,
+        onChanged: (presets, activeId) {
+          unawaited(_saveTouchLayouts(presets, activeId));
+        },
+        onEditingChanged: (editing) {
+          if (!mounted) return;
+          setState(() => _touchEditing = editing);
+        },
+      ),
+    );
   }
 
   void _toggleControlMode() {
@@ -247,6 +312,11 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           onToggleControlMode: _toggleControlMode,
           onKeyboardModeChanged: _setKeyboardMode,
           onSettingsChanged: _updateSettings,
+          touchButtons: _activeTouchButtons,
+          touchEditing: _touchEditing,
+          onTouchButtonsChanged: _updateTouchButtons,
+          onTouchEditingChanged: (v) => setState(() => _touchEditing = v),
+          onOpenTouchEditor: _openTouchEditor,
           onDisconnect: _exitSession,
           onRetry: _startConnect,
         ),

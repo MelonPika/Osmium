@@ -12,6 +12,18 @@ enum ControlMode {
 
 enum OsdLevel { off, compact, standard, detailed }
 
+/// Picture placement inside the session surface (#9).
+enum DisplayMode {
+  /// Keep the host aspect ratio and letterbox the extra space.
+  fit,
+
+  /// Fill the whole surface; the picture may be distorted.
+  stretch,
+
+  /// One host pixel per physical screen pixel, pannable.
+  original,
+}
+
 enum ThemePreference { system, light, dark, monetSystem }
 
 enum VideoCodecPref { auto, h264, hevc, av1 }
@@ -81,6 +93,7 @@ class OsmiumSettings {
     this.fileTransferEnabled = true,
     this.enableRemoteChat = true,
     this.keyboardOpacity = 0.78,
+    this.displayMode = DisplayMode.fit,
   });
 
   final ControlMode controlMode;
@@ -178,6 +191,9 @@ class OsmiumSettings {
   final bool enableRemoteChat;
   final double keyboardOpacity;
 
+  /// Picture placement used by the session surface (#9).
+  final DisplayMode displayMode;
+
   OsmiumSettings copyWith({
     ControlMode? controlMode,
     double? cursorSensitivity,
@@ -208,6 +224,7 @@ class OsmiumSettings {
     bool? fileTransferEnabled,
     bool? enableRemoteChat,
     double? keyboardOpacity,
+    DisplayMode? displayMode,
   }) {
     return OsmiumSettings(
       controlMode: controlMode ?? this.controlMode,
@@ -243,6 +260,7 @@ class OsmiumSettings {
       fileTransferEnabled: fileTransferEnabled ?? this.fileTransferEnabled,
       enableRemoteChat: enableRemoteChat ?? this.enableRemoteChat,
       keyboardOpacity: keyboardOpacity ?? this.keyboardOpacity,
+      displayMode: displayMode ?? this.displayMode,
     );
   }
 
@@ -276,6 +294,7 @@ class OsmiumSettings {
     'fileTransferEnabled': fileTransferEnabled,
     'enableRemoteChat': enableRemoteChat,
     'keyboardOpacity': keyboardOpacity,
+    'displayMode': displayMode.index,
   };
 
   factory OsmiumSettings.fromJson(Map<String, dynamic> json) {
@@ -336,6 +355,7 @@ class OsmiumSettings {
       fileTransferEnabled: json['fileTransferEnabled'] != false,
       enableRemoteChat: json['enableRemoteChat'] != false,
       keyboardOpacity: (json['keyboardOpacity'] as num?)?.toDouble() ?? 0.78,
+      displayMode: enumAt(DisplayMode.values, json['displayMode'], DisplayMode.fit),
     );
   }
 }

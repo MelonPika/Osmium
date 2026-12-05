@@ -1,0 +1,577 @@
+import 'package:flutter/material.dart';
+
+import '../../../core/models/touch_key_layout.dart';
+import '../../../core/theme/osmium_theme.dart';
+
+/// Result of the key picker: what a new or edited button does.
+class TouchBinding {
+  const TouchBinding({
+    required this.action,
+    this.keyLabel = '',
+    this.comboLabels = const <String>[],
+    this.mouseButton = 0,
+    this.stickLabels = const <String>[],
+  });
+
+  final TouchButtonAction action;
+  final String keyLabel;
+  final List<String> comboLabels;
+  final int mouseButton;
+  final List<String> stickLabels;
+
+  String get label {
+    switch (action) {
+      case TouchButtonAction.key:
+        return keyLabel;
+      case TouchButtonAction.combo:
+        return comboLabels.join('+');
+      case TouchButtonAction.mouse:
+        return mouseButton == 1
+            ? '左键'
+            : mouseButton == 2
+                ? '中键'
+                : '右键';
+      case TouchButtonAction.joystick:
+        return '摇杆';
+    }
+  }
+}
+
+/// Editor for the virtual touch buttons (#11).
+///
+/// It manages the presets, the bindings, the size and the opacity of every
+/// button. Position is edited by dragging the button on the picture.
+class TouchLayoutEditorSheet extends StatefulWidget {
+  const TouchLayoutEditorSheet({
+    super.key,
+    required this.presets,
+    required this.activeId,
+    required this.editing,
+    required this.onChanged,
+    required this.onEditingChanged,
+  });
+
+  final List<TouchLayoutPreset> presets;
+  final String activeId;
+  final bool editing;
+  final void Function(List<TouchLayoutPreset> presets, String activeId) onChanged;
+  final ValueChanged<bool> onEditingChanged;
+
+  @override
+  State<TouchLayoutEditorSheet> createState() => _TouchLayoutEditorSheetState();
+}
+
+class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
+  int _counter = 0;
+
+  TouchLayoutPreset get _active {
+    for (final preset in widget.presets) {
+      if (preset.id == widget.activeId) return preset;
+    }
+    return widget.presets.isEmpty
+        ? const TouchLayoutPreset(id: 'default', name: '默认')
+        : widget.presets.first;
+  }
+
+  void _emit(List<TouchLayoutPreset> presets, String activeId) {
+    widget.onChanged(presets, activeId);
+    setState(() {});
+  }
+
+  Future<void> _addButton() async {
+    final binding = await showModalBottomSheet<TouchBinding>(
+      context: context,
+      builder: (_) => const _KeyPickerSheet(),
+    );
+    if (binding == null || !mounted) return;
+
+    _counter++;
+    final button = TouchButtonSpec(
+      id: 'btn-${DateTime.now().microsecondsSinceEpoch}',
+      label: binding.label,
+      action: binding.action,
+      keyLabel: binding.keyLabel,
+      comboLabels: binding.comboLabels,
+      mouseButton: binding.mouseButton,
+      stickLabels: binding.stickLabels,
+      x: 0.5 + (_counter % 4) * 0.08,
+      y: 0.6 + (_counter % 3) * 0.08,
+      size: binding.action == TouchButtonAction.joystick ? 0.24 : 0.13,
+    );
+    final presets = widget.presets
+        .map((p) => p.id == _active.id
+            ? p.copyWith(buttons: [...p.buttons, button])
+            : p)
+        .toList();
+    _emit(presets, widget.activeId);
+  }
+
+  void _removeButton(String buttonId) {
+    final presets = widget.presets
+        .map((p) => p.id == _active.id
+            ? p.copyWith(
+                buttons: p.buttons.where((b) => b.id != buttonId).toList(),
+              )
+            : p)
+        .toList();
+    _emit(presets, widget.activeId);
+  }
+
+  void _updateButton(TouchButtonSpec updated) {
+    final presets = widget.presets
+        .map((p) => p.id == _active.id
+            ? p.copyWith(
+                buttons: p.buttons
+                    .map((b) => b.id == updated.id ? updated : b)
+                    .toList(),
+              )
+            : p)
+        .toList();
+    _emit(presets, widget.activeId);
+  }
+
+  Future<void> _createPreset() async {
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => _NameDialog(initial: '方案 ${widget.presets.length + 1}'),
+    );
+    if (name == null || name.trim().isEmpty || !mounted) return;
+    final preset = TouchLayoutPreset(
+      id: 'preset-${DateTime.now().microsecondsSinceEpoch}',
+      name: name.trim(),
+    );
+    _emit([...widget.presets, preset], preset.id);
+  }
+
+  Future<void> _deletePreset() async {
+    if (widget.presets.length <= 1) return;
+    final presets = widget.presets.where((p) => p.id != widget.activeId).toList();
+    _emit(presets, presets.first.id);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = OsmiumTheme.darkColors();
+    final preset = _active;
+
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text(
+                  '触屏键位',
+                  style: TextStyle(
+                    color: colors.onSurface,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const Spacer(),
+                Text('拖动布局', style: TextStyle(color: colors.onSurfaceVariantSummary)),
+                Switch(
+                  value: widget.editing,
+                  onChanged: (v) {
+                    widget.onEditingChanged(v);
+                    setState(() {});
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            SizedBox(
+              height: 40,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  for (final p in widget.presets)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(p.name),
+                        selected: p.id == widget.activeId,
+                        onSelected: (_) => _emit(widget.presets, p.id),
+                      ),
+                    ),
+                  ActionChip(
+                    avatar: const Icon(Icons.add, size: 18),
+                    label: const Text('新建方案'),
+                    onPressed: _createPreset,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (widget.presets.length > 1)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  label: const Text('删除当前方案'),
+                  onPressed: _deletePreset,
+                ),
+              ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final button in preset.buttons)
+                    _ButtonRow(
+                      button: button,
+                      onRemove: () => _removeButton(button.id),
+                      onChanged: _updateButton,
+                    ),
+                  if (preset.buttons.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 18),
+                      child: Text(
+                        '这个方案还没有按键，点下面的按钮添加。',
+                        style: TextStyle(color: colors.onSurfaceVariantSummary),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                icon: const Icon(Icons.add),
+                label: const Text('添加按键'),
+                onPressed: _addButton,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ButtonRow extends StatelessWidget {
+  const _ButtonRow({
+    required this.button,
+    required this.onRemove,
+    required this.onChanged,
+  });
+
+  final TouchButtonSpec button;
+  final VoidCallback onRemove;
+  final ValueChanged<TouchButtonSpec> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = OsmiumTheme.darkColors();
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: colors.primary.withValues(alpha: 0.18),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    button.label,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        button.label,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        describeTouchButton(button),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colors.onSurfaceVariantSummary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: onRemove,
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                const Text('大小', style: TextStyle(fontSize: 12)),
+                Expanded(
+                  child: Slider(
+                    min: 0.06,
+                    max: 0.34,
+                    value: button.size.clamp(0.06, 0.34).toDouble(),
+                    onChanged: (v) => onChanged(button.copyWith(size: v)),
+                  ),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                const Text('透明度', style: TextStyle(fontSize: 12)),
+                Expanded(
+                  child: Slider(
+                    min: 0.2,
+                    max: 1.0,
+                    value: button.opacity.clamp(0.2, 1.0).toDouble(),
+                    onChanged: (v) => onChanged(button.copyWith(opacity: v)),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NameDialog extends StatefulWidget {
+  const _NameDialog({required this.initial});
+
+  final String initial;
+
+  @override
+  State<_NameDialog> createState() => _NameDialogState();
+}
+
+class _NameDialogState extends State<_NameDialog> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('方案名称'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        decoration: const InputDecoration(labelText: '名称'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: const Text('确定'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Picks what a button does: one key, a combination, a mouse button or a stick.
+class _KeyPickerSheet extends StatefulWidget {
+  const _KeyPickerSheet();
+
+  @override
+  State<_KeyPickerSheet> createState() => _KeyPickerSheetState();
+}
+
+class _KeyPickerSheetState extends State<_KeyPickerSheet> {
+  final Set<String> _modifiers = <String>{};
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = OsmiumTheme.darkColors();
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '选择按键',
+              style: TextStyle(
+                color: colors.onSurface,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TabBar(
+              tabs: const [
+                Tab(text: '单键'),
+                Tab(text: '组合键'),
+                Tab(text: '鼠标'),
+                Tab(text: '摇杆'),
+              ],
+            ),
+            Flexible(
+              child: TabBarView(
+                children: [
+                  _keyGrid(),
+                  _comboGrid(),
+                  _mouseGrid(),
+                  _stickGrid(),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _keyGrid() {
+    return GridView.count(
+      crossAxisCount: 5,
+      shrinkWrap: true,
+      padding: const EdgeInsets.only(top: 12),
+      children: [
+        for (final label in touchKeyPalette)
+          _KeyChip(
+            label: label,
+            onTap: () => Navigator.of(context).pop(
+              TouchBinding(action: TouchButtonAction.key, keyLabel: label),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _comboGrid() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final modifier in touchModifierPalette)
+              FilterChip(
+                label: Text(modifier),
+                selected: _modifiers.contains(modifier),
+                onSelected: (selected) {
+                  setState(() {
+                    if (selected) {
+                      _modifiers.add(modifier);
+                    } else {
+                      _modifiers.remove(modifier);
+                    }
+                  });
+                },
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Flexible(
+          child: GridView.count(
+            crossAxisCount: 5,
+            shrinkWrap: true,
+            children: [
+              for (final label in touchKeyPalette)
+                _KeyChip(
+                  label: label,
+                  onTap: () {
+                    final combo = <String>[..._modifiers, label];
+                    Navigator.of(context).pop(
+                      TouchBinding(
+                        action: TouchButtonAction.combo,
+                        comboLabels: combo,
+                      ),
+                    );
+                  },
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _mouseGrid() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final entry in const [(1, '鼠标左键'), (2, '鼠标中键'), (3, '鼠标右键')])
+          ListTile(
+            leading: const Icon(Icons.mouse),
+            title: Text(entry.$2),
+            onTap: () => Navigator.of(context).pop(
+              TouchBinding(
+                action: TouchButtonAction.mouse,
+                mouseButton: entry.$1,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _stickGrid() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final set in const [
+          ['W', 'A', 'S', 'D'],
+          ['Up', 'Left', 'Down', 'Right'],
+        ])
+          ListTile(
+            leading: const Icon(Icons.gamepad),
+            title: Text(set.join(' / ')),
+            onTap: () => Navigator.of(context).pop(
+              TouchBinding(
+                action: TouchButtonAction.joystick,
+                stickLabels: set,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _KeyChip extends StatelessWidget {
+  const _KeyChip({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(3),
+      child: OutlinedButton(
+        onPressed: onTap,
+        style: OutlinedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          minimumSize: const Size(0, 40),
+        ),
+        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
+    );
+  }
+}

@@ -591,6 +591,16 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
             ),
           ),
         _LabeledRow(
+          label: '屏幕比例',
+          child: _Segmented(
+            labels: const ['自适应', '拉伸', '原始'],
+            selected: DisplayMode.values.indexOf(s.displayMode),
+            onSelect: (i) => widget.onSettingsChanged(
+              s.copyWith(displayMode: DisplayMode.values[i]),
+            ),
+          ),
+        ),
+        _LabeledRow(
           label: '串流分辨率',
           child: _Segmented(
             mono: true,
