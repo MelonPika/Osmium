@@ -353,6 +353,8 @@ class _SessionViewState extends State<SessionView>
               gameMode: widget.touchGameMode,
               lookSpeed: settings.gameLookSpeed,
               lookSensitivity: settings.gameLookSensitivity,
+              displayMode: settings.displayMode,
+              devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
               editing: widget.touchEditing,
               onButtonsChanged: widget.onTouchButtonsChanged,
               onEditButton: widget.onEditTouchButton,

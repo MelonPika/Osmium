@@ -460,6 +460,9 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                 onToggleSprint: (value) => _updateEditingButton(
                   _editingButton!.copyWith(sprintShift: value),
                 ),
+                onToggleMiddle: (value) => _updateEditingButton(
+                  _editingButton!.copyWith(sprintMiddle: value),
+                ),
               ),
           ],
         ),

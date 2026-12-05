@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../../../core/constants/osmium_constants.dart';
 import '../../../core/constants/osmium_strings.dart';
+import '../../../core/models/host_status.dart';
+import '../../../core/models/osmium_settings.dart';
 import '../../../core/models/touch_key_layout.dart';
 import '../../../core/theme/osmium_theme.dart';
 import '../../../services/session/remote_session_controller.dart';
@@ -25,6 +27,8 @@ class TouchKeyOverlay extends StatefulWidget {
     this.gameMode = true,
     this.lookSpeed = 1.0,
     this.lookSensitivity = 1.0,
+    this.displayMode = DisplayMode.fit,
+    this.devicePixelRatio = 1.0,
     this.onEditButton,
     this.onApply,
   });
@@ -49,6 +53,10 @@ class TouchKeyOverlay extends StatefulWidget {
   final double lookSpeed;
   final double lookSensitivity;
 
+  /// Needed to map a tap to normalized host coordinates when sending touch.
+  final DisplayMode displayMode;
+  final double devicePixelRatio;
+
   @override
   State<TouchKeyOverlay> createState() => _TouchKeyOverlayState();
 }
@@ -60,6 +68,12 @@ class _TouchKeyOverlayState extends State<TouchKeyOverlay> {
   /// Shift held by a sprint stick, tracked separately so releasing it never
   /// interferes with a Shift pressed by another virtual button.
   bool _sprintShiftHeld = false;
+
+  /// Mouse button held by a middle-button stick.
+  int? _sprintMouseHeld;
+
+  /// Whether a tap on the picture sends a touch instead of a mouse click.
+  bool _tapAsTouch = false;
 
   /// Button being dragged. Kept locally so a pan only rebuilds this overlay;
   /// persisting on every frame was writing SharedPreferences at 60 fps and
@@ -80,6 +94,10 @@ class _TouchKeyOverlayState extends State<TouchKeyOverlay> {
     if (_sprintShiftHeld) {
       widget.controller.sendKey(WinKeys.shift, false);
       _sprintShiftHeld = false;
+    }
+    if (_sprintMouseHeld != null) {
+      widget.controller.sendMouseButton(_sprintMouseHeld!, false);
+      _sprintMouseHeld = null;
     }
   }
 
@@ -174,14 +192,24 @@ class _TouchKeyOverlayState extends State<TouchKeyOverlay> {
       }
     }
 
-    // Sprint: hold Shift for as long as the stick points somewhere.
-    final needShift = button.sprintShift && wantedKeys.isNotEmpty;
+    // Sprint: hold Shift / middle mouse while the stick points somewhere.
+    final moving = wantedKeys.isNotEmpty;
+    final needShift = button.sprintShift && moving;
     if (needShift && !_sprintShiftHeld) {
       widget.controller.sendKey(WinKeys.shift, true);
       _sprintShiftHeld = true;
     } else if (!needShift && _sprintShiftHeld) {
       widget.controller.sendKey(WinKeys.shift, false);
       _sprintShiftHeld = false;
+    }
+
+    final needMiddle = button.sprintMiddle && moving;
+    if (needMiddle && _sprintMouseHeld == null) {
+      widget.controller.sendMouseButton(2, true);
+      _sprintMouseHeld = 2;
+    } else if (!needMiddle && _sprintMouseHeld != null) {
+      widget.controller.sendMouseButton(_sprintMouseHeld!, false);
+      _sprintMouseHeld = null;
     }
   }
 
@@ -240,6 +268,22 @@ class _TouchKeyOverlayState extends State<TouchKeyOverlay> {
                   controller: widget.controller,
                   lookSpeed: widget.lookSpeed,
                   lookSensitivity: widget.lookSensitivity,
+                  tapAsTouch: _tapAsTouch,
+                  displayMode: widget.displayMode,
+                  devicePixelRatio: widget.devicePixelRatio,
+                ),
+              ),
+            // Tap mode toggle: click vs native touch on the picture.
+            if (widget.gameMode && !widget.editing)
+              Positioned(
+                top: 12,
+                left: 12,
+                child: _ModeChip(
+                  label: _tapAsTouch
+                      ? OsmiumStrings.tapAsTouch
+                      : OsmiumStrings.tapAsMouse,
+                  icon: _tapAsTouch ? Icons.touch_app : Icons.mouse,
+                  onTap: () => setState(() => _tapAsTouch = !_tapAsTouch),
                 ),
               ),
             for (final button in widget.buttons)
@@ -506,9 +550,10 @@ class _StickPadState extends State<_StickPad> {
 
 
 /// In game mode this pad owns the whole picture area: a drag turns the host
-/// cursor with relative mouse deltas (mouse-look), a tap sends a plain mouse
-/// click at the CURRENT cursor position. It never sends an absolute mouse move
-/// — that was what made the view snap toward wherever the finger landed.
+/// cursor with relative mouse deltas (mouse-look); a tap sends either a plain
+/// mouse click at the current cursor or a native touch at the tapped spot,
+/// depending on [tapAsTouch]. It never sends an absolute mouse move — that
+/// was what made the view snap toward wherever the finger landed.
 ///
 /// Virtual buttons are stacked above this pad, so they keep their own taps.
 class _AimPad extends StatelessWidget {
@@ -516,16 +561,19 @@ class _AimPad extends StatelessWidget {
     required this.controller,
     required this.lookSpeed,
     required this.lookSensitivity,
+    required this.tapAsTouch,
+    required this.displayMode,
+    required this.devicePixelRatio,
   });
 
   final RemoteSessionController controller;
   final double lookSpeed;
   final double lookSensitivity;
+  final bool tapAsTouch;
+  final DisplayMode displayMode;
+  final double devicePixelRatio;
 
   void _turn(Offset delta) {
-    // Tiny steps use a gentler gain so fine aiming stays controllable; larger
-    // swipes ramp up for fast turns. speed is the overall multiplier,
-    // sensitivity scales the fine-adjustment part.
     final dist = delta.distance;
     final accel = dist < 3.5
         ? 0.45 * lookSensitivity
@@ -536,13 +584,121 @@ class _AimPad extends StatelessWidget {
     controller.sendRelativeMouse(delta.dx * gain, delta.dy * gain);
   }
 
+  Rect _videoRect(Size area) {
+    final stats = controller.stats;
+    final host = controller.hostStatus;
+    final vw = (stats.videoWidth > 0 ? stats.videoWidth : host.streamWidth)
+        .toDouble();
+    final vh = (stats.videoHeight > 0 ? stats.videoHeight : host.streamHeight)
+        .toDouble();
+    if (vw <= 0 || vh <= 0) return Offset.zero & area;
+    switch (displayMode) {
+      case DisplayMode.stretch:
+        return Offset.zero & area;
+      case DisplayMode.original:
+        final dpr = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
+        return Rect.fromCenter(
+          center: Offset(area.width / 2, area.height / 2),
+          width: vw / dpr,
+          height: vh / dpr,
+        );
+      case DisplayMode.fit:
+        final aspect = vw / vh;
+        final viewAspect = area.width / math.max(1.0, area.height);
+        if (viewAspect > aspect) {
+          final w = area.height * aspect;
+          return Rect.fromCenter(
+            center: Offset(area.width / 2, area.height / 2),
+            width: w,
+            height: area.height,
+          );
+        }
+        final h = area.width / aspect;
+        return Rect.fromCenter(
+          center: Offset(area.width / 2, area.height / 2),
+          width: area.width,
+          height: h,
+        );
+    }
+  }
+
+  void _tapAt(Offset local, Size area) {
+    if (!tapAsTouch) {
+      // Plain click at the current cursor; no absolute move, so no drift.
+      controller.sendMouseClick(1);
+      return;
+    }
+    final rect = _videoRect(area);
+    final nx = ((local.dx - rect.left) / math.max(1.0, rect.width))
+        .clamp(0.0, 1.0)
+        .toDouble();
+    final ny = ((local.dy - rect.top) / math.max(1.0, rect.height))
+        .clamp(0.0, 1.0)
+        .toDouble();
+    const id = 9; // separate from the touch layer's id 0
+    controller.sendTouch([
+      TouchContact(id: id, phase: TouchPhase.down, x: nx, y: ny),
+    ]);
+    Future<void>.delayed(const Duration(milliseconds: 40), () {
+      controller.sendTouch([
+        TouchContact(id: id, phase: TouchPhase.up, x: nx, y: ny),
+      ]);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final area = Size(constraints.maxWidth, constraints.maxHeight);
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onPanUpdate: (details) => _turn(details.delta),
+          onTapUp: (details) => _tapAt(details.localPosition, area),
+        );
+      },
+    );
+  }
+}
+
+/// Small floating chip that toggles tap-as-touch on the picture.
+class _ModeChip extends StatelessWidget {
+  const _ModeChip({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onPanUpdate: (details) => _turn(details.delta),
-      // Plain click only: no absolute positioning, so the view never drifts.
-      onTap: () => controller.sendMouseClick(1),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: const Color(0xCC151A24),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: OsmiumColors.sessionGlassBorder,
+            width: 0.8,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: Colors.white),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: const TextStyle(fontSize: 11, color: Colors.white),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

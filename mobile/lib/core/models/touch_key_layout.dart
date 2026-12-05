@@ -27,6 +27,7 @@ class TouchButtonSpec {
     this.mouseButton = 0,
     this.stickLabels = const <String>[],
     this.sprintShift = false,
+    this.sprintMiddle = false,
     this.x = 0.5,
     this.y = 0.85,
     this.size = 0.12,
@@ -55,6 +56,9 @@ class TouchButtonSpec {
   /// Joystick only: hold Shift while any direction is pushed (sprint).
   final bool sprintShift;
 
+  /// Joystick only: hold the middle mouse button while steering.
+  final bool sprintMiddle;
+
   /// Normalized position inside the picture area.
   final double x;
   final double y;
@@ -74,6 +78,7 @@ class TouchButtonSpec {
     int? mouseButton,
     List<String>? stickLabels,
     bool? sprintShift,
+    bool? sprintMiddle,
     double? x,
     double? y,
     double? size,
@@ -88,6 +93,7 @@ class TouchButtonSpec {
       mouseButton: mouseButton ?? this.mouseButton,
       stickLabels: stickLabels ?? this.stickLabels,
       sprintShift: sprintShift ?? this.sprintShift,
+      sprintMiddle: sprintMiddle ?? this.sprintMiddle,
       x: x ?? this.x,
       y: y ?? this.y,
       size: size ?? this.size,
@@ -104,6 +110,7 @@ class TouchButtonSpec {
     'mouseButton': mouseButton,
     'stickLabels': stickLabels,
     'sprintShift': sprintShift,
+    'sprintMiddle': sprintMiddle,
     'x': x,
     'y': y,
     'size': size,
@@ -123,6 +130,7 @@ class TouchButtonSpec {
       mouseButton: (json['mouseButton'] as num?)?.toInt() ?? 0,
       stickLabels: _stringList(json['stickLabels']),
       sprintShift: json['sprintShift'] == true,
+      sprintMiddle: json['sprintMiddle'] == true,
       x: ((json['x'] as num?)?.toDouble() ?? 0.5).clamp(0.0, 1.0).toDouble(),
       y: ((json['y'] as num?)?.toDouble() ?? 0.85).clamp(0.0, 1.0).toDouble(),
       size: ((json['size'] as num?)?.toDouble() ?? 0.12).clamp(0.04, 0.4).toDouble(),
@@ -278,6 +286,10 @@ String describeTouchButton(TouchButtonSpec button) {
       final dirs = button.stickLabels.isEmpty
           ? OsmiumStrings.joystick
           : button.stickLabels.join(' / ');
-      return button.sprintShift ? '$dirs + Shift' : dirs;
+      final mods = <String>[
+        if (button.sprintShift) 'Shift',
+        if (button.sprintMiddle) OsmiumStrings.middleKey,
+      ];
+      return mods.isEmpty ? dirs : '$dirs + ${mods.join(' + ')}';
   }
 }
