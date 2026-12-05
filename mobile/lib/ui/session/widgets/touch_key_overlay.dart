@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import '../../../core/constants/osmium_constants.dart';
 import '../../../core/constants/osmium_strings.dart';
-import '../../../core/models/osmium_settings.dart';
 import '../../../core/models/touch_key_layout.dart';
 import '../../../core/theme/osmium_theme.dart';
 import '../../../services/session/remote_session_controller.dart';
@@ -23,10 +22,9 @@ class TouchKeyOverlay extends StatefulWidget {
     required this.editing,
     required this.onButtonsChanged,
     this.enabled = true,
-    this.gameMode = false,
-    this.displayMode = DisplayMode.fit,
-    this.devicePixelRatio = 1.0,
-    this.sensitivity = 1.0,
+    this.gameMode = true,
+    this.lookSpeed = 1.0,
+    this.lookSensitivity = 1.0,
     this.onEditButton,
     this.onApply,
   });
@@ -44,13 +42,12 @@ class TouchKeyOverlay extends StatefulWidget {
   final VoidCallback? onApply;
 
   /// In game mode the free side of the screen steers with a drag (relative
-  /// mouse movement) and sends a left click when tapped.
+  /// mouse movement) and clicks on tap.
   final bool gameMode;
-  final DisplayMode displayMode;
-  final double devicePixelRatio;
 
-  /// Multiplier for the right-finger look movement.
-  final double sensitivity;
+  /// Right-finger look: overall slide speed and fine sensitivity.
+  final double lookSpeed;
+  final double lookSensitivity;
 
   @override
   State<TouchKeyOverlay> createState() => _TouchKeyOverlayState();
@@ -223,9 +220,8 @@ class _TouchKeyOverlayState extends State<TouchKeyOverlay> {
               Positioned.fill(
                 child: _AimPad(
                   controller: widget.controller,
-                  displayMode: widget.displayMode,
-                  devicePixelRatio: widget.devicePixelRatio,
-                  sensitivity: widget.sensitivity,
+                  lookSpeed: widget.lookSpeed,
+                  lookSensitivity: widget.lookSensitivity,
                 ),
               ),
             for (final button in widget.buttons)
@@ -491,89 +487,44 @@ class _StickPadState extends State<_StickPad> {
 }
 
 
-/// The free-hand side of the screen in game mode: dragging turns the host
-/// cursor (relative mouse deltas, like a mouse-look pad) and tapping clicks the
-/// point under the finger.
+/// In game mode this pad owns the whole picture area: a drag turns the host
+/// cursor with relative mouse deltas (mouse-look), a tap sends a plain mouse
+/// click at the CURRENT cursor position. It never sends an absolute mouse move
+/// — that was what made the view snap toward wherever the finger landed.
+///
+/// Virtual buttons are stacked above this pad, so they keep their own taps.
 class _AimPad extends StatelessWidget {
   const _AimPad({
     required this.controller,
-    required this.displayMode,
-    required this.devicePixelRatio,
-    required this.sensitivity,
+    required this.lookSpeed,
+    required this.lookSensitivity,
   });
 
   final RemoteSessionController controller;
-  final DisplayMode displayMode;
-  final double devicePixelRatio;
-  final double sensitivity;
-
-  Rect _videoRect(Size area) {
-    final stats = controller.stats;
-    final host = controller.hostStatus;
-    final vw = (stats.videoWidth > 0 ? stats.videoWidth : host.streamWidth)
-        .toDouble();
-    final vh = (stats.videoHeight > 0 ? stats.videoHeight : host.streamHeight)
-        .toDouble();
-    if (vw <= 0 || vh <= 0) return Offset.zero & area;
-
-    switch (displayMode) {
-      case DisplayMode.stretch:
-        return Offset.zero & area;
-      case DisplayMode.original:
-        final dpr = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
-        return Rect.fromCenter(
-          center: Offset(area.width / 2, area.height / 2),
-          width: vw / dpr,
-          height: vh / dpr,
-        );
-      case DisplayMode.fit:
-        final aspect = vw / vh;
-        final viewAspect = area.width / math.max(1.0, area.height);
-        if (viewAspect > aspect) {
-          final w = area.height * aspect;
-          return Rect.fromCenter(
-            center: Offset(area.width / 2, area.height / 2),
-            width: w,
-            height: area.height,
-          );
-        }
-        final h = area.width / aspect;
-        return Rect.fromCenter(
-          center: Offset(area.width / 2, area.height / 2),
-          width: area.width,
-          height: h,
-        );
-    }
-  }
+  final double lookSpeed;
+  final double lookSensitivity;
 
   void _turn(Offset delta) {
-    final gain = (sensitivity > 0 ? sensitivity : 1.0) * 1.6;
+    // Tiny steps use a gentler gain so fine aiming stays controllable; larger
+    // swipes ramp up for fast turns. speed is the overall multiplier,
+    // sensitivity scales the fine-adjustment part.
+    final dist = delta.distance;
+    final accel = dist < 3.5
+        ? 0.45 * lookSensitivity
+        : dist < 10.0
+            ? 0.9 * lookSensitivity
+            : 1.0 + ((dist - 10.0) * 0.04);
+    final gain = lookSpeed * accel;
     controller.sendRelativeMouse(delta.dx * gain, delta.dy * gain);
-  }
-
-  void _click(Offset local, Size area) {
-    final rect = _videoRect(area);
-    final nx = ((local.dx - rect.left) / math.max(1.0, rect.width))
-        .clamp(0.0, 1.0)
-        .toDouble();
-    final ny = ((local.dy - rect.top) / math.max(1.0, rect.height))
-        .clamp(0.0, 1.0)
-        .toDouble();
-    controller.sendAbsoluteMouse(nx, ny);
-    controller.sendMouseClick(1);
   }
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final area = Size(constraints.maxWidth, constraints.maxHeight);
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onPanUpdate: (details) => _turn(details.delta),
-          onTapUp: (details) => _click(details.localPosition, area),
-        );
-      },
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onPanUpdate: (details) => _turn(details.delta),
+      // Plain click only: no absolute positioning, so the view never drifts.
+      onTap: () => controller.sendMouseClick(1),
     );
   }
 }

@@ -39,11 +39,11 @@ class TouchLayoutStore {
 
   ({List<TouchLayoutPreset> presets, String activeId, bool enabled, bool gameMode})
       _defaults() => (
-            presets: defaultTouchLayoutPresets(),
-            activeId: defaultTouchLayoutId,
-            enabled: false,
-            gameMode: false,
-          );
+        presets: defaultTouchLayoutPresets(),
+        activeId: defaultTouchLayoutId,
+        enabled: false,
+        gameMode: true,
+      );
 
   Future<void> save(
     List<TouchLayoutPreset> presets,

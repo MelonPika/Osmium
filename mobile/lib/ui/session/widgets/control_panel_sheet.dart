@@ -468,6 +468,24 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
             ),
           ),
         ),
+        _SliderRow(
+          label: OsmiumStrings.lookSpeed,
+          valueText: '${s.gameLookSpeed.toStringAsFixed(2)}x',
+          value: s.gameLookSpeed,
+          min: 0.4,
+          max: 3.0,
+          onChanged: (v) =>
+              widget.onSettingsChanged(s.copyWith(gameLookSpeed: v)),
+        ),
+        _SliderRow(
+          label: OsmiumStrings.lookSensitivity,
+          valueText: '${s.gameLookSensitivity.toStringAsFixed(2)}x',
+          value: s.gameLookSensitivity,
+          min: 0.4,
+          max: 2.5,
+          onChanged: (v) =>
+              widget.onSettingsChanged(s.copyWith(gameLookSensitivity: v)),
+        ),
         if (!isDirect) ...[
           _SliderRow(
             label: '指针速度',

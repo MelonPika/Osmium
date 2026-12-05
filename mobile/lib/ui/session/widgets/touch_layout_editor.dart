@@ -358,17 +358,6 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
                     widget.onEnabledChanged(v);
                   },
                 ),
-                Text(
-                  OsmiumStrings.gameMode,
-                  style: TextStyle(color: colors.onSurfaceVariantSummary),
-                ),
-                Switch(
-                  value: _gameMode,
-                  onChanged: (v) {
-                    setState(() => _gameMode = v);
-                    widget.onGameModeChanged(v);
-                  },
-                ),
               ],
             ),
             const SizedBox(height: 6),

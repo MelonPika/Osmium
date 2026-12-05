@@ -40,7 +40,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   String _touchActiveId = defaultTouchLayoutId;
   bool _touchEditing = false;
   bool _touchEnabled = false;
-  bool _touchGameMode = false;
+  bool _touchGameMode = true;
   String? _editingButtonId;
 
   @override

@@ -48,6 +48,10 @@ class OsmiumStrings {
   static const String close = '关闭';
   static const String dragToReposition = '在画面上拖动按钮调整位置';
 
+  // Right-finger look tuning.
+  static const String lookSpeed = '滑动速度';
+  static const String lookSensitivity = '滑动灵敏度';
+
   // Key picker.
   static const String pickKey = '选择按键';
   static const String singleKey = '单键';

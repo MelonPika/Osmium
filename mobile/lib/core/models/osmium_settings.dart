@@ -66,6 +66,8 @@ class OsmiumSettings {
   const OsmiumSettings({
     this.controlMode = ControlMode.directTouch,
     this.cursorSensitivity = 1.15,
+    this.gameLookSpeed = 1.0,
+    this.gameLookSensitivity = 1.0,
     this.capturedMouseSensitivity = 1.0,
     this.cursorScale = 1.0,
     this.precisionMagnifierEnabled = true,
@@ -98,6 +100,11 @@ class OsmiumSettings {
 
   final ControlMode controlMode;
   final double cursorSensitivity;
+
+  /// Right-finger look pad: overall slide speed and fine sensitivity.
+  final double gameLookSpeed;
+  final double gameLookSensitivity;
+
   final double capturedMouseSensitivity;
   final double cursorScale;
   final bool precisionMagnifierEnabled;
@@ -197,6 +204,8 @@ class OsmiumSettings {
   OsmiumSettings copyWith({
     ControlMode? controlMode,
     double? cursorSensitivity,
+    double? gameLookSpeed,
+    double? gameLookSensitivity,
     double? capturedMouseSensitivity,
     double? cursorScale,
     bool? precisionMagnifierEnabled,
@@ -229,6 +238,8 @@ class OsmiumSettings {
     return OsmiumSettings(
       controlMode: controlMode ?? this.controlMode,
       cursorSensitivity: cursorSensitivity ?? this.cursorSensitivity,
+      gameLookSpeed: gameLookSpeed ?? this.gameLookSpeed,
+      gameLookSensitivity: gameLookSensitivity ?? this.gameLookSensitivity,
       capturedMouseSensitivity:
           capturedMouseSensitivity ?? this.capturedMouseSensitivity,
       cursorScale: cursorScale ?? this.cursorScale,
@@ -267,6 +278,8 @@ class OsmiumSettings {
   Map<String, dynamic> toJson() => {
     'controlMode': controlMode.index,
     'cursorSensitivity': cursorSensitivity,
+    'gameLookSpeed': gameLookSpeed,
+    'gameLookSensitivity': gameLookSensitivity,
     'capturedMouseSensitivity': capturedMouseSensitivity,
     'cursorScale': cursorScale,
     'precisionMagnifierEnabled': precisionMagnifierEnabled,
@@ -312,6 +325,11 @@ class OsmiumSettings {
       ),
       cursorSensitivity:
           (json['cursorSensitivity'] as num?)?.toDouble() ?? 1.15,
+      gameLookSpeed:
+          ((json['gameLookSpeed'] as num?)?.toDouble() ?? 1.0).clamp(0.4, 3.0),
+      gameLookSensitivity:
+          ((json['gameLookSensitivity'] as num?)?.toDouble() ?? 1.0)
+              .clamp(0.4, 2.5),
       capturedMouseSensitivity:
           ((json['capturedMouseSensitivity'] as num?)?.toDouble() ?? 1.0)
               .clamp(0.4, 2.5),
