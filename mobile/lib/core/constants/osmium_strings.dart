@@ -36,6 +36,14 @@ class OsmiumStrings {
   static const String exportFailed = '导出配置失败';
   static const String importFailed = '导入失败，文件格式不正确';
 
+  // Single button editor.
+  static const String editButton = '编辑按键';
+  static const String changeBinding = '更换按键';
+  static const String horizontalPosition = '水平位置';
+  static const String verticalPosition = '垂直位置';
+  static const String deleteButton = '删除按键';
+  static const String placementHint = '关闭面板后拖动新按键定位，点击空白处完成';
+
   // Key picker.
   static const String pickKey = '选择按键';
   static const String singleKey = '单键';

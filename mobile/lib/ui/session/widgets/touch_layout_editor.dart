@@ -123,7 +123,6 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
   // Modal routes are inserted above the session page, so they keep the values
   // they were opened with even when the page rebuilds. Keep the switches bound
   // to local state instead of widget.* or they snap back after every toggle.
-  late bool _editing = widget.editing;
   late bool _enabled = widget.enabled;
   late bool _gameMode = widget.gameMode;
   late List<TouchLayoutPreset> _presets = List.of(widget.presets);
@@ -135,7 +134,6 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
   @override
   void didUpdateWidget(covariant TouchLayoutEditorSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.editing != widget.editing) _editing = widget.editing;
     if (oldWidget.enabled != widget.enabled) _enabled = widget.enabled;
     if (oldWidget.gameMode != widget.gameMode) _gameMode = widget.gameMode;
     if (!_samePresets(oldWidget.presets, widget.presets)) {
@@ -191,8 +189,9 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
       comboLabels: binding.comboLabels,
       mouseButton: binding.mouseButton,
       stickLabels: binding.stickLabels,
-      x: 0.5 + (_counter % 4) * 0.08,
-      y: 0.6 + (_counter % 3) * 0.08,
+      // Spread new buttons over a grid so they never stack in one spot.
+      x: 0.28 + (_counter % 5) * 0.11,
+      y: 0.32 + ((_counter ~/ 5) % 5) * 0.11,
       size: binding.action == TouchButtonAction.joystick ? 0.24 : 0.13,
     );
     final presets = _presets
@@ -201,6 +200,9 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
             : p)
         .toList();
     _emit(presets, _activeId);
+    // Enter edit mode so the new button can be dragged into place at once.
+    widget.onEditingChanged(true);
+    _showNotice(OsmiumStrings.placementHint);
   }
 
   void _removeButton(String buttonId) {
@@ -365,17 +367,6 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
                   onChanged: (v) {
                     setState(() => _gameMode = v);
                     widget.onGameModeChanged(v);
-                  },
-                ),
-                Text(
-                  OsmiumStrings.dragLayout,
-                  style: TextStyle(color: colors.onSurfaceVariantSummary),
-                ),
-                Switch(
-                  value: _editing,
-                  onChanged: (v) {
-                    setState(() => _editing = v);
-                    widget.onEditingChanged(v);
                   },
                 ),
               ],
@@ -626,6 +617,18 @@ class _NameDialogState extends State<_NameDialog> {
   }
 }
 
+/// QWERTY-inspired rows for the picker, sized like a phone soft keyboard.
+const List<List<String>> _keyboardRows = <List<String>>[
+  ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
+  ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
+  ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'],
+  ['Z', 'X', 'C', 'V', 'B', 'N', 'M'],
+  ['F1', 'F2', 'F3', 'F4', 'F5', 'F6'],
+  ['F7', 'F8', 'F9', 'F10', 'F11', 'F12'],
+  ['Space', 'Esc', 'Enter', 'Tab', 'Backspace'],
+  ['Delete', 'Up', 'Down', 'Left', 'Right'],
+];
+
 /// Picks what a button does: one key, a combination, a mouse button or a stick.
 class _KeyPickerSheet extends StatefulWidget {
   const _KeyPickerSheet();
@@ -705,17 +708,41 @@ class _KeyPickerSheetState extends State<_KeyPickerSheet> {
     );
   }
 
-  Widget _keyGrid() {
-    return GridView.count(
-      crossAxisCount: 5,
+  /// Rows mirror a soft keyboard: ten compact keys per row, shorter rows
+  /// centred by indentation instead of being stretched to full width.
+  Widget _keyGrid({void Function(String label)? onKey}) {
+    return ListView(
       shrinkWrap: true,
-      padding: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.only(top: 10),
       children: [
-        for (final label in touchKeyPalette)
-          _KeyChip(
-            label: label,
-            onTap: () => Navigator.of(context).pop(
-              TouchBinding(action: TouchButtonAction.key, keyLabel: label),
+        for (final row in _keyboardRows)
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: row.length < 10 ? 14 : 0,
+              vertical: 1,
+            ),
+            child: Row(
+              children: [
+                for (final label in row)
+                  Expanded(
+                    child: _KeyChip(
+                      label: label,
+                      onTap: () {
+                        final picked = onKey;
+                        if (picked != null) {
+                          picked(label);
+                        } else {
+                          Navigator.of(context).pop(
+                            TouchBinding(
+                              action: TouchButtonAction.key,
+                              keyLabel: label,
+                            ),
+                          );
+                        }
+                      },
+                    ),
+                  ),
+              ],
             ),
           ),
       ],
@@ -727,7 +754,7 @@ class _KeyPickerSheetState extends State<_KeyPickerSheet> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Wrap(
-          spacing: 8,
+          spacing: 6,
           children: [
             for (final modifier in touchModifierPalette)
               FilterChip(
@@ -747,25 +774,14 @@ class _KeyPickerSheetState extends State<_KeyPickerSheet> {
         ),
         const SizedBox(height: 8),
         Flexible(
-          child: GridView.count(
-            crossAxisCount: 5,
-            shrinkWrap: true,
-            children: [
-              for (final label in touchKeyPalette)
-                _KeyChip(
-                  label: label,
-                  onTap: () {
-                    final combo = <String>[..._modifiers, label];
-                    Navigator.of(context).pop(
-                      TouchBinding(
-                        action: TouchButtonAction.combo,
-                        comboLabels: combo,
-                      ),
-                    );
-                  },
-                ),
-            ],
-          ),
+          child: _keyGrid(onKey: (label) {
+            Navigator.of(context).pop(
+              TouchBinding(
+                action: TouchButtonAction.combo,
+                comboLabels: <String>[..._modifiers, label],
+              ),
+            );
+          }),
         ),
       ],
     );
@@ -817,6 +833,180 @@ class _KeyPickerSheetState extends State<_KeyPickerSheet> {
   }
 }
 
+/// Single-button editor, opened by long-pressing a button in edit mode.
+/// Position, binding, size and opacity can all be changed without going back
+/// to the list, and the change is saved on every adjustment.
+class TouchButtonEditorSheet extends StatefulWidget {
+  const TouchButtonEditorSheet({
+    super.key,
+    required this.button,
+    required this.onChanged,
+    required this.onDelete,
+  });
+
+  final TouchButtonSpec button;
+  final ValueChanged<TouchButtonSpec> onChanged;
+  final VoidCallback onDelete;
+
+  @override
+  State<TouchButtonEditorSheet> createState() => _TouchButtonEditorSheetState();
+}
+
+class _TouchButtonEditorSheetState extends State<TouchButtonEditorSheet> {
+  late TouchButtonSpec _button = widget.button;
+
+  void _emit(TouchButtonSpec next) {
+    setState(() => _button = next);
+    widget.onChanged(next);
+  }
+
+  Future<void> _changeBinding() async {
+    final binding = await showModalBottomSheet<TouchBinding>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const _KeyPickerSheet(),
+    );
+    if (binding == null || !mounted) return;
+    _emit(_button.copyWith(
+      label: binding.label,
+      action: binding.action,
+      keyLabel: binding.keyLabel,
+      comboLabels: binding.comboLabels,
+      mouseButton: binding.mouseButton,
+      stickLabels: binding.stickLabels,
+      size: binding.action == TouchButtonAction.joystick && _button.size < 0.20
+          ? 0.20
+          : _button.size,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = OsmiumTheme.darkColors();
+    return _SessionDarkTheme(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+        ),
+        child: Container(
+          decoration: const BoxDecoration(
+            color: Color(0xEE151A24),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+            border: Border(
+              top: BorderSide(
+                color: OsmiumColors.sessionGlassBorder,
+                width: 0.8,
+              ),
+            ),
+          ),
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    OsmiumStrings.editButton,
+                    style: TextStyle(
+                      color: colors.onSurface,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    describeTouchButton(_button),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: colors.onSurfaceVariantSummary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.keyboard_outlined, size: 18),
+                      label: Text(OsmiumStrings.changeBinding),
+                      onPressed: _changeBinding,
+                    ),
+                  ),
+                  _sliderRow(
+                    label: OsmiumStrings.horizontalPosition,
+                    value: _button.x,
+                    onChanged: (v) => _button.copyWith(x: v),
+                  ),
+                  _sliderRow(
+                    label: OsmiumStrings.verticalPosition,
+                    value: _button.y,
+                    onChanged: (v) => _button.copyWith(y: v),
+                  ),
+                  _sliderRow(
+                    label: OsmiumStrings.size,
+                    value: _button.size,
+                    min: 0.06,
+                    max: 0.34,
+                    onChanged: (v) => _button.copyWith(size: v),
+                  ),
+                  _sliderRow(
+                    label: OsmiumStrings.opacity,
+                    value: _button.opacity,
+                    min: 0.2,
+                    max: 1.0,
+                    onChanged: (v) => _button.copyWith(opacity: v),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.delete_outline, size: 18),
+                      label: Text(OsmiumStrings.deleteButton),
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.redAccent,
+                      ),
+                      onPressed: () {
+                        Navigator.of(context).pop();
+                        widget.onDelete();
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _sliderRow({
+    required String label,
+    required double value,
+    required TouchButtonSpec Function(double value) onChanged,
+    double min = 0.0,
+    double max = 1.0,
+  }) {
+    return Row(
+      children: [
+        SizedBox(
+          width: 72,
+          child: Text(label, style: const TextStyle(fontSize: 12)),
+        ),
+        Expanded(
+          child: Slider(
+            min: min,
+            max: max,
+            value: value.clamp(min, max).toDouble(),
+            // Only update this sheet while dragging; persist once on release.
+            onChanged: (v) => setState(() => _button = onChanged(v)),
+            onChangeEnd: (_) => widget.onChanged(_button),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _KeyChip extends StatelessWidget {
   const _KeyChip({required this.label, required this.onTap});
 
@@ -826,12 +1016,14 @@ class _KeyChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.all(3),
+      padding: const EdgeInsets.symmetric(horizontal: 1.5, vertical: 2),
       child: OutlinedButton(
         onPressed: onTap,
         style: OutlinedButton.styleFrom(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          minimumSize: const Size(0, 40),
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+          minimumSize: const Size(0, 34),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          textStyle: const TextStyle(fontSize: 11),
         ),
         child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),

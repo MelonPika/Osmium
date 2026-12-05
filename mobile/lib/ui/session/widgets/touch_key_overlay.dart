@@ -26,6 +26,8 @@ class TouchKeyOverlay extends StatefulWidget {
     this.displayMode = DisplayMode.fit,
     this.devicePixelRatio = 1.0,
     this.sensitivity = 1.0,
+    this.onEditButton,
+    this.onPlacementFinished,
   });
 
   final RemoteSessionController controller;
@@ -33,6 +35,12 @@ class TouchKeyOverlay extends StatefulWidget {
   final bool editing;
   final ValueChanged<List<TouchButtonSpec>> onButtonsChanged;
   final bool enabled;
+
+  /// Long press in edit mode opens the single-button editor.
+  final ValueChanged<TouchButtonSpec>? onEditButton;
+
+  /// Called once the dragged button is dropped, so the page can leave edit mode.
+  final VoidCallback? onPlacementFinished;
 
   /// In game mode the free side of the screen steers with a drag (relative
   /// mouse movement) and sends a left click when tapped.
@@ -50,6 +58,11 @@ class TouchKeyOverlay extends StatefulWidget {
 class _TouchKeyOverlayState extends State<TouchKeyOverlay> {
   /// Keys the virtual stick currently holds down.
   final Set<WinKeySpec> _stickDown = {};
+
+  /// Button being dragged. Kept locally so a pan only rebuilds this overlay;
+  /// persisting on every frame was writing SharedPreferences at 60 fps and
+  /// made dragging feel heavily damped.
+  TouchButtonSpec? _draggingButton;
 
   @override
   void dispose() {
@@ -156,15 +169,36 @@ class _TouchKeyOverlayState extends State<TouchKeyOverlay> {
     }
   }
 
-  void _moveButton(TouchButtonSpec button, Offset delta, Size area) {
-    final next = button.copyWith(
-      x: (button.x + delta.dx / math.max(1.0, area.width)).clamp(0.0, 1.0).toDouble(),
-      y: (button.y + delta.dy / math.max(1.0, area.height)).clamp(0.0, 1.0).toDouble(),
-    );
+  void _beginMove(TouchButtonSpec button) {
+    if (_draggingButton?.id != button.id) {
+      setState(() => _draggingButton = button);
+    }
+  }
+
+  void _updateMove(Offset delta, Size area) {
+    final current = _draggingButton;
+    if (current == null) return;
+    setState(() {
+      _draggingButton = current.copyWith(
+        x: (current.x + delta.dx / math.max(1.0, area.width))
+            .clamp(0.0, 1.0)
+            .toDouble(),
+        y: (current.y + delta.dy / math.max(1.0, area.height))
+            .clamp(0.0, 1.0)
+            .toDouble(),
+      );
+    });
+  }
+
+  void _endMove() {
+    final dropped = _draggingButton;
+    if (dropped == null) return;
+    setState(() => _draggingButton = null);
     final buttons = widget.buttons
-        .map((b) => b.id == button.id ? next : b)
+        .map((b) => b.id == dropped.id ? dropped : b)
         .toList();
     widget.onButtonsChanged(buttons);
+    widget.onPlacementFinished?.call();
   }
 
   @override
@@ -183,6 +217,15 @@ class _TouchKeyOverlayState extends State<TouchKeyOverlay> {
         return Stack(
           clipBehavior: Clip.none,
           children: [
+            // Tapping empty picture space leaves edit mode, so buttons become
+            // tappable again even when the user only long-pressed to edit one.
+            if (widget.editing)
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: () => widget.onPlacementFinished?.call(),
+                ),
+              ),
             // The look/click pad sits below the virtual buttons so a stick on
             // the left and aiming on the right can be used at the same time.
             if (widget.gameMode && !widget.editing)
@@ -195,12 +238,15 @@ class _TouchKeyOverlayState extends State<TouchKeyOverlay> {
                 ),
               ),
             for (final button in widget.buttons)
-              _buildButton(context, button, area, base),
+              _buildButton(context, _displayButton(button), area, base),
           ],
         );
       },
     );
   }
+
+  TouchButtonSpec _displayButton(TouchButtonSpec button) =>
+      _draggingButton?.id == button.id ? _draggingButton! : button;
 
   Widget _buildButton(
     BuildContext context,
@@ -225,7 +271,10 @@ class _TouchKeyOverlayState extends State<TouchKeyOverlay> {
           onDirection: (delta, radius) =>
               _onStickDirection(button, delta, radius),
           onRelease: _releaseStickKeys,
-          onMove: (delta) => _moveButton(button, delta, area),
+          onBeginMove: () => _beginMove(button),
+          onMove: (delta) => _updateMove(delta, area),
+          onEndMove: _endMove,
+          onLongPress: () => widget.onEditButton?.call(button),
         ),
       );
     }
@@ -235,13 +284,17 @@ class _TouchKeyOverlayState extends State<TouchKeyOverlay> {
       top: top,
       width: diameter,
       height: diameter,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.editing ? null : () => _trigger(button),
-        onPanUpdate: widget.editing
-            ? (details) => _moveButton(button, details.delta, area)
-            : null,
-        child: _ButtonFace(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.editing ? null : () => _trigger(button),
+          onLongPress: () => widget.onEditButton?.call(button),
+          onPanStart: widget.editing ? (_) => _beginMove(button) : null,
+          onPanUpdate: widget.editing
+              ? (details) => _updateMove(details.delta, area)
+              : null,
+          onPanEnd: widget.editing ? (_) => _endMove() : null,
+          onPanCancel: widget.editing ? _endMove : null,
+          child: _ButtonFace(
           label: button.label,
           opacity: button.opacity,
           editing: widget.editing,
@@ -311,6 +364,9 @@ class _StickPad extends StatefulWidget {
     required this.onDirection,
     required this.onRelease,
     required this.onMove,
+    this.onBeginMove,
+    this.onEndMove,
+    this.onLongPress,
   });
 
   final TouchButtonSpec button;
@@ -319,6 +375,9 @@ class _StickPad extends StatefulWidget {
   final void Function(Offset delta, double radius) onDirection;
   final VoidCallback onRelease;
   final void Function(Offset delta) onMove;
+  final VoidCallback? onBeginMove;
+  final VoidCallback? onEndMove;
+  final VoidCallback? onLongPress;
 
   @override
   State<_StickPad> createState() => _StickPadState();
@@ -352,14 +411,18 @@ class _StickPadState extends State<_StickPad> {
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
+      onLongPress: widget.onLongPress,
       onPanStart: widget.editing
-          ? null
+          ? (_) => widget.onBeginMove?.call()
           : (details) => _update(details.localPosition),
       onPanUpdate: widget.editing
           ? (details) => widget.onMove(details.delta)
           : (details) => _update(details.localPosition),
-      onPanEnd: widget.editing ? null : (_) => _reset(),
-      onPanCancel: widget.editing ? null : _reset,
+      onPanEnd: widget.editing
+          ? (_) => widget.onEndMove?.call()
+          : (_) => _reset(),
+      onPanCancel:
+          widget.editing ? () => widget.onEndMove?.call() : _reset,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 90),
         decoration: BoxDecoration(

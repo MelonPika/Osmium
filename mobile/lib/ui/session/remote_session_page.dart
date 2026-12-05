@@ -237,6 +237,51 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     );
   }
 
+  /// Long-pressing a button in edit mode opens this single-button editor.
+  Future<void> _openButtonEditor(TouchButtonSpec button) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: const Color(0xB3000000),
+      builder: (ctx) => TouchButtonEditorSheet(
+        button: button,
+        onChanged: (updated) {
+          final presets = _touchPresets
+              .map(
+                (p) => p.id == _touchActiveId
+                    ? p.copyWith(
+                        buttons: p.buttons
+                            .map((b) => b.id == updated.id ? updated : b)
+                            .toList(),
+                      )
+                    : p,
+              )
+              .toList();
+          unawaited(
+            _saveTouchLayouts(presets, _touchActiveId, enabled: _touchEnabled),
+          );
+        },
+        onDelete: () {
+          final presets = _touchPresets
+              .map(
+                (p) => p.id == _touchActiveId
+                    ? p.copyWith(
+                        buttons: p.buttons
+                            .where((b) => b.id != button.id)
+                            .toList(),
+                      )
+                    : p,
+              )
+              .toList();
+          unawaited(
+            _saveTouchLayouts(presets, _touchActiveId, enabled: _touchEnabled),
+          );
+        },
+      ),
+    );
+  }
+
   void _toggleControlMode() {
     final cur = _session.settings;
     final nextMode = cur.controlMode == ControlMode.directTouch
@@ -350,6 +395,10 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           onTouchButtonsChanged: _updateTouchButtons,
           onTouchEditingChanged: (v) => setState(() => _touchEditing = v),
           onOpenTouchEditor: _openTouchEditor,
+          onEditTouchButton: _openButtonEditor,
+          onTouchPlacementFinished: () {
+            if (mounted) setState(() => _touchEditing = false);
+          },
           onDisconnect: _exitSession,
           onRetry: _startConnect,
         ),
