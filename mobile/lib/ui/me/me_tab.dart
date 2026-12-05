@@ -274,16 +274,20 @@ class _MeTabState extends ConsumerState<MeTab> {
     final bridge = ref.read(platformBridgeProvider);
     MobileUpdate? update;
     try {
+      final baseUrl = ref.read(accountServiceProvider).apiBaseUrl;
+      final installed = await bridge.getAppVersionCode();
+      if (installed == null) throw StateError('Missing installed version');
       update = await MobileUpdateService.check(
-        bridge,
-        baseUrl: ref.read(accountServiceProvider).apiBaseUrl,
+        installed,
+        baseUrl: baseUrl,
+        isIos: Platform.isIOS,
       );
     } catch (error) {
       if (mounted) {
         setState(() {
           _checkingUpdate = false;
-          _updateCheckResult = error is AppStoreListingUnavailable
-              ? '当前地区的 App Store 暂无可用版本'
+          _updateCheckResult = error is IosUpdateUnavailable
+              ? '当前服务器暂未发布 iOS 版本'
               : '检查失败，请重试';
         });
       }

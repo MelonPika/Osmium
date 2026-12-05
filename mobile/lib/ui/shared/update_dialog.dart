@@ -22,7 +22,7 @@ Future<bool> showMobileUpdateDialog(
         if (update.downloadUri != null)
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: Text(Platform.isIOS ? '打开 App Store' : '下载 APK'),
+            child: Text(Platform.isIOS ? '下载 IPA' : '下载 APK'),
           ),
       ],
     ),

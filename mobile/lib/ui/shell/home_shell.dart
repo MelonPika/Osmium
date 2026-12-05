@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -278,9 +279,13 @@ class _HomeShellState extends ConsumerState<HomeShell>
     try {
       final bridge = ref.read(platformBridgeProvider);
       final settings = ref.read(settingsRepositoryProvider);
+      final baseUrl = ref.read(accountServiceProvider).apiBaseUrl;
+      final installed = await bridge.getAppVersionCode();
+      if (!mounted || installed == null) return;
       final update = await MobileUpdateService.check(
-        bridge,
-        baseUrl: ref.read(accountServiceProvider).apiBaseUrl,
+        installed,
+        baseUrl: baseUrl,
+        isIos: Platform.isIOS,
       );
       final lastAnnounced = await settings.loadLastAnnouncedUpdate();
       if (mounted) {

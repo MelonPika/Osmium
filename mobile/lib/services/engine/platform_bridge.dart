@@ -115,12 +115,8 @@ class PlatformBridge {
   }
 
   Future<int?> getAppVersionCode() async {
-    if (!Platform.isAndroid) return null;
+    if (!_hasMobileBridge) return null;
     return _methodChannel.invokeMethod<int>('getAppVersionCode');
-  }
-
-  Future<Map<String, String>?> getAppStoreInfo() {
-    return _methodChannel.invokeMapMethod<String, String>('getAppStoreInfo');
   }
 
   Future<String?> getDeviceBrandModel() async {
