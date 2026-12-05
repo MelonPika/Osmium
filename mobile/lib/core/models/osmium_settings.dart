@@ -66,7 +66,7 @@ class OsmiumSettings {
   const OsmiumSettings({
     this.controlMode = ControlMode.directTouch,
     this.cursorSensitivity = 1.15,
-    this.gameLookSpeed = 1.0,
+    this.gameLookSpeed = 2.2,
     this.gameLookSensitivity = 1.0,
     this.capturedMouseSensitivity = 1.0,
     this.cursorScale = 1.0,
@@ -326,7 +326,7 @@ class OsmiumSettings {
       cursorSensitivity:
           (json['cursorSensitivity'] as num?)?.toDouble() ?? 1.15,
       gameLookSpeed:
-          ((json['gameLookSpeed'] as num?)?.toDouble() ?? 1.0).clamp(0.4, 3.0),
+          ((json['gameLookSpeed'] as num?)?.toDouble() ?? 2.2).clamp(0.4, 3.0),
       gameLookSensitivity:
           ((json['gameLookSensitivity'] as num?)?.toDouble() ?? 1.0)
               .clamp(0.4, 2.5),
