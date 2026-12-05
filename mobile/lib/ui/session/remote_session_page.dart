@@ -191,13 +191,37 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     );
   }
 
+  /// Edit-mode changes stay staged in memory until the floating Apply button
+  /// is tapped. Long-press edits outside edit mode are saved immediately.
+  void _commitOrStageTouchLayout(List<TouchLayoutPreset> presets) {
+    if (!mounted) return;
+    if (_touchEditing) {
+      setState(() => _touchPresets = presets);
+    } else {
+      unawaited(
+        _saveTouchLayouts(presets, _touchActiveId, enabled: _touchEnabled),
+      );
+    }
+  }
+
+  void _applyTouchEditing() {
+    if (!mounted) return;
+    setState(() => _touchEditing = false);
+    unawaited(_layoutStore.save(
+      _touchPresets,
+      _touchActiveId,
+      enabled: _touchEnabled,
+      gameMode: _touchGameMode,
+    ));
+  }
+
   void _updateTouchButtons(List<TouchButtonSpec> buttons) {
     final presets = _touchPresets
         .map(
           (p) => p.id == _touchActiveId ? p.copyWith(buttons: buttons) : p,
         )
         .toList();
-    unawaited(_saveTouchLayouts(presets, _touchActiveId, enabled: _touchEnabled));
+    _commitOrStageTouchLayout(presets);
   }
 
   Future<void> _openTouchEditor() async {
@@ -258,9 +282,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                     : p,
               )
               .toList();
-          unawaited(
-            _saveTouchLayouts(presets, _touchActiveId, enabled: _touchEnabled),
-          );
+          _commitOrStageTouchLayout(presets);
         },
         onDelete: () {
           final presets = _touchPresets
@@ -274,9 +296,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                     : p,
               )
               .toList();
-          unawaited(
-            _saveTouchLayouts(presets, _touchActiveId, enabled: _touchEnabled),
-          );
+          _commitOrStageTouchLayout(presets);
         },
       ),
     );
@@ -396,9 +416,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           onTouchEditingChanged: (v) => setState(() => _touchEditing = v),
           onOpenTouchEditor: _openTouchEditor,
           onEditTouchButton: _openButtonEditor,
-          onTouchPlacementFinished: () {
-            if (mounted) setState(() => _touchEditing = false);
-          },
+          onApplyTouchEditing: _applyTouchEditing,
           onDisconnect: _exitSession,
           onRetry: _startConnect,
         ),

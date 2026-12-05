@@ -42,7 +42,9 @@ class OsmiumStrings {
   static const String horizontalPosition = '水平位置';
   static const String verticalPosition = '垂直位置';
   static const String deleteButton = '删除按键';
-  static const String placementHint = '关闭面板后拖动新按键定位，点击空白处完成';
+  static const String placementHint = '关闭面板后拖动新按键定位，完成后点「应用」';
+  static const String apply = '应用';
+  static const String editPictureButtons = '编辑画面按键';
 
   // Key picker.
   static const String pickKey = '选择按键';

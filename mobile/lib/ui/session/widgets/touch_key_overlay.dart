@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../core/constants/osmium_constants.dart';
+import '../../../core/constants/osmium_strings.dart';
 import '../../../core/models/osmium_settings.dart';
 import '../../../core/models/touch_key_layout.dart';
 import '../../../core/theme/osmium_theme.dart';
@@ -27,7 +28,7 @@ class TouchKeyOverlay extends StatefulWidget {
     this.devicePixelRatio = 1.0,
     this.sensitivity = 1.0,
     this.onEditButton,
-    this.onPlacementFinished,
+    this.onApply,
   });
 
   final RemoteSessionController controller;
@@ -39,8 +40,8 @@ class TouchKeyOverlay extends StatefulWidget {
   /// Long press in edit mode opens the single-button editor.
   final ValueChanged<TouchButtonSpec>? onEditButton;
 
-  /// Called once the dragged button is dropped, so the page can leave edit mode.
-  final VoidCallback? onPlacementFinished;
+  /// Floating Apply button in edit mode: commits staged edits and exits.
+  final VoidCallback? onApply;
 
   /// In game mode the free side of the screen steers with a drag (relative
   /// mouse movement) and sends a left click when tapped.
@@ -198,7 +199,6 @@ class _TouchKeyOverlayState extends State<TouchKeyOverlay> {
         .map((b) => b.id == dropped.id ? dropped : b)
         .toList();
     widget.onButtonsChanged(buttons);
-    widget.onPlacementFinished?.call();
   }
 
   @override
@@ -217,15 +217,6 @@ class _TouchKeyOverlayState extends State<TouchKeyOverlay> {
         return Stack(
           clipBehavior: Clip.none,
           children: [
-            // Tapping empty picture space leaves edit mode, so buttons become
-            // tappable again even when the user only long-pressed to edit one.
-            if (widget.editing)
-              Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onTap: () => widget.onPlacementFinished?.call(),
-                ),
-              ),
             // The look/click pad sits below the virtual buttons so a stick on
             // the left and aiming on the right can be used at the same time.
             if (widget.gameMode && !widget.editing)
@@ -239,6 +230,25 @@ class _TouchKeyOverlayState extends State<TouchKeyOverlay> {
               ),
             for (final button in widget.buttons)
               _buildButton(context, _displayButton(button), area, base),
+            // Explicit commit: edits stay staged until this button is tapped.
+            if (widget.editing && widget.onApply != null)
+              Positioned(
+                top: 12,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: FilledButton.icon(
+                    icon: const Icon(Icons.check, size: 18),
+                    label: Text(OsmiumStrings.apply),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: OsmiumColors.accentOnGlass,
+                      foregroundColor: Colors.black,
+                      minimumSize: const Size(0, 40),
+                    ),
+                    onPressed: widget.onApply,
+                  ),
+                ),
+              ),
           ],
         );
       },

@@ -426,13 +426,27 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
               ),
             ),
                 const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    icon: const Icon(Icons.add),
-                    label: Text(OsmiumStrings.addButton),
-                    onPressed: _addButton,
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        icon: const Icon(Icons.add),
+                        label: Text(OsmiumStrings.addButton),
+                        onPressed: _addButton,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        label: Text(OsmiumStrings.editPictureButtons),
+                        onPressed: () {
+                          widget.onEditingChanged(true);
+                          Navigator.of(context).pop();
+                        },
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 Row(
