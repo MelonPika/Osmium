@@ -319,17 +319,19 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
       child: Align(
         alignment: Alignment.centerRight,
         child: Container(
-          width: 320,
-          margin: EdgeInsets.only(
-            top: MediaQuery.paddingOf(context).top + 8,
-            right: 8,
-            bottom: 8,
+        width: 320,
+        margin: EdgeInsets.only(
+          top: MediaQuery.paddingOf(context).top + 8,
+          // Leave room for the right rail to avoid the overlap.
+          right: 82,
+          bottom: 8,
           ),
           constraints: BoxConstraints(
             maxHeight: MediaQuery.sizeOf(context).height * 0.94,
           ),
           decoration: BoxDecoration(
-            color: const Color(0xEE151A24),
+            // Opaque so the game picture cannot bleed through the labels.
+            color: const Color(0xFF151A24),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
               color: OsmiumColors.sessionGlassBorder,
@@ -905,11 +907,14 @@ class TouchButtonSidePanel extends StatelessWidget {
         width: 232,
         margin: EdgeInsets.only(
           top: MediaQuery.paddingOf(context).top + 56,
-          right: 10,
+          // Stay clear of the 74px right rail so the two never overlap.
+          right: 82,
           bottom: 12,
         ),
         decoration: BoxDecoration(
-          color: const Color(0xEE151A24),
+          // Opaque: the game picture behind a translucent panel made the
+          // small labels unreadable.
+          color: const Color(0xFF151A24),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: OsmiumColors.sessionGlassBorder,
@@ -935,7 +940,7 @@ class TouchButtonSidePanel extends StatelessWidget {
                   ),
                   IconButton(
                     icon: const Icon(Icons.close, size: 18),
-                    color: colors.onSurfaceVariantSummary,
+                    color: colors.onSurface,
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints.tightFor(
                       width: 32,
@@ -949,8 +954,9 @@ class TouchButtonSidePanel extends StatelessWidget {
               Text(
                 describeTouchButton(button),
                 style: TextStyle(
-                  fontSize: 12,
-                  color: colors.onSurfaceVariantSummary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: colors.onSurface,
                 ),
               ),
               const SizedBox(height: 6),
@@ -958,7 +964,7 @@ class TouchButtonSidePanel extends StatelessWidget {
                 OsmiumStrings.dragToReposition,
                 style: TextStyle(
                   fontSize: 11,
-                  color: colors.onSurfaceVariantSummary,
+                  color: colors.onSurface.withValues(alpha: 0.75),
                 ),
               ),
               const SizedBox(height: 12),
@@ -974,7 +980,7 @@ class TouchButtonSidePanel extends StatelessWidget {
                     Expanded(
                       child: Text(
                         OsmiumStrings.sprintShift,
-                        style: const TextStyle(fontSize: 12),
+                        style: TextStyle(fontSize: 12, color: colors.onSurface),
                       ),
                     ),
                     Switch(
