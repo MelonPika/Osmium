@@ -56,6 +56,10 @@ static void my_application_activate(GApplication* application) {
   gtk_window_set_default_size(window, 1280, 720);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
+#if defined(__aarch64__)
+  // Use Skia for compatibility with software OpenGL on ARM64.
+  fl_dart_project_set_enable_impeller(project, FALSE);
+#endif
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
 

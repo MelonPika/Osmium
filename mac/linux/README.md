@@ -32,7 +32,7 @@ sudo apt-get install libgtk-3-0t64 libsecret-1-0 libjsoncpp25 libavcodec60 libav
 ./osmium
 ```
 
-请保留应用目录中的 `data/` 和 `lib/`。人机验证会在系统浏览器中打开。
+请保留应用目录中的 `data/` 和 `lib/`。ARM64 桌面使用 Skia 渲染，兼容软件 OpenGL。人机验证会在系统浏览器中打开。
 
 ## 验证
 
