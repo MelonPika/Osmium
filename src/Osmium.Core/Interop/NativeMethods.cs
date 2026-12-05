@@ -521,6 +521,9 @@ public static class NativeMethods
     public static extern int Osmium_GetTransportRoute(IntPtr transport);
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int Osmium_GetDirectRecoveryState(IntPtr transport);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Osmium_SetTransportPunchHint(IntPtr transport, int punchDelayMs, int samePublicNetwork);
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]

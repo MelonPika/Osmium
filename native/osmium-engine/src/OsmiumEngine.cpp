@@ -2690,7 +2690,7 @@ namespace
                 else if (type == proto::AppPacketType::AuthRequest)
                 {
                     proto::AuthResponsePayload resp{};
-                    resp.hdr.flags = proto::kLocalPeerCaps;
+                    resp.hdr.flags = proto::kLocalPeerCaps | proto::kPeerCapDirectRecovery;
                     resp.accepted = 1;
                     resp.errorCode = 0;
                     CopyStringSafe(resp.message, sizeof(resp.message), "Authenticated");
@@ -5164,6 +5164,11 @@ OSMIUM_API int32_t Osmium_GetTransportRoute(void* transport)
     return static_cast<OsmiumTransport*>(transport)->GetTransportRoute();
 }
 
+OSMIUM_API int32_t Osmium_GetDirectRecoveryState(void* transport)
+{
+    return transport ? static_cast<OsmiumTransport*>(transport)->GetDirectRecoveryState() : 0;
+}
+
 OSMIUM_API void Osmium_SetTransportPunchHint(
     void* transport, int32_t punchDelayMs, int32_t samePublicNetwork)
 {
@@ -5333,7 +5338,7 @@ OSMIUM_API int32_t Osmium_AuthenticateClient(
     auto* t = static_cast<OsmiumTransport*>(transport);
 
     proto::AuthRequestPayload req{};
-    req.hdr.flags = proto::kLocalPeerCaps;
+    req.hdr.flags = proto::kLocalPeerCaps | proto::kPeerCapDirectRecovery;
     memcpy(req.authTag, authTag32, 32);
     if (requestedProfile)
     {
@@ -5416,7 +5421,7 @@ OSMIUM_API int32_t Osmium_WaitClientAuthHost(
             if (matched)
             {
                 t->SetPeerCaps(req->hdr.flags);
-                resp.hdr.flags = proto::kLocalPeerCaps;
+                resp.hdr.flags = proto::kLocalPeerCaps | proto::kPeerCapDirectRecovery;
                 resp.accepted = 1;
                 resp.errorCode = 0;
                 CopyStringSafe(resp.message, sizeof(resp.message), "Authenticated");

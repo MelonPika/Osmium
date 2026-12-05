@@ -95,4 +95,19 @@ namespace osmium::relaypath
 
         uint64_t badSince = 0;
     };
+
+    struct MediaPathHealth
+    {
+        uint64_t Update(uint64_t now, uint64_t lastRx, uint32_t lossX100, uint32_t rttMs, bool videoStalled)
+        {
+            const bool silent = lastRx != 0 && now >= lastRx && now - lastRx >= 1700;
+            const bool poor = silent || videoStalled || lossX100 >= 1200 || rttMs >= 300 ||
+                              (rttMs >= 240 && lossX100 >= 300);
+            if (!poor) badSince = 0;
+            else if (badSince == 0) badSince = now;
+            return silent ? lastRx : badSince;
+        }
+
+        uint64_t badSince = 0;
+    };
 }

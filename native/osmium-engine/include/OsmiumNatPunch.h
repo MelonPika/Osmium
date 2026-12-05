@@ -850,7 +850,8 @@ namespace osmium::natpunch
     class PortSweep
     {
     public:
-        PortSweep(uint16_t hintPort1 = 0, uint16_t hintPort2 = 0)
+        PortSweep(uint16_t hintPort1 = 0, uint16_t hintPort2 = 0,
+                  const std::vector<uint16_t>& predictedPorts = {})
         {
             constexpr uint16_t kMinPort = 1024;
             constexpr uint16_t kMaxPort = 65535;
@@ -863,7 +864,7 @@ namespace osmium::natpunch
             const bool hasH1 = validHint(hintPort1);
             const bool hasH2 = validHint(hintPort2);
 
-            if (!hasH1 && !hasH2)
+            if (!hasH1 && !hasH2 && predictedPorts.empty())
             {
                 m_Ports.resize(kTotalPorts);
                 std::iota(m_Ports.begin(), m_Ports.end(), kMinPort);
@@ -874,6 +875,12 @@ namespace osmium::natpunch
 
             std::vector<uint8_t> used(kTotalPorts, 0);
             m_Ports.reserve(kTotalPorts);
+            for (uint16_t port : predictedPorts)
+            {
+                if (port < kMinPort || used[port - kMinPort]) continue;
+                used[port - kMinPort] = 1;
+                m_Ports.push_back(port);
+            }
             auto appendRange = [&](uint16_t lo, uint16_t hi)
             {
                 if (lo < kMinPort) lo = kMinPort;
@@ -985,6 +992,63 @@ namespace osmium::natpunch
         return (std::min)(totalPorts,
                           static_cast<int>(static_cast<int64_t>(totalPorts) * static_cast<int64_t>(elapsedMs) /
                                            spreadMs) + 1);
+    }
+
+    class PredictedPortProbes
+    {
+    public:
+        static constexpr int kDurationMs = 400;
+
+        template <typename Send>
+        void SendDue(const std::vector<uint16_t>& ports, uint64_t elapsedMs, Send send)
+        {
+            const int count = static_cast<int>(ports.size());
+            if (count == 0) return;
+            constexpr int waveIntervalMs = 220;
+            constexpr int waveSpreadMs = 180;
+            constexpr int maxPerPoll = 16;
+            int due = SweepProbesDue(elapsedMs, count, waveSpreadMs);
+            if (elapsedMs >= waveIntervalMs)
+                due = count + SweepProbesDue(elapsedMs - waveIntervalMs, count, waveSpreadMs);
+            const int end = (std::min)(due, m_Sent + maxPerPoll);
+            while (m_Sent < end)
+            {
+                send(ports[static_cast<size_t>(m_Sent % count)]);
+                ++m_Sent;
+            }
+        }
+
+    private:
+        int m_Sent = 0;
+    };
+
+    inline int SweepStartMs(const PunchPlan& plan)
+    {
+        return plan.sprayPeerPorts
+            ? (std::max)(plan.sweepDelayMs, PredictedPortProbes::kDurationMs)
+            : plan.sweepDelayMs;
+    }
+
+    inline int PunchTimeoutMs(const PunchPlan& plan, int requestedMs, int planDelayMs, int sweepBudget)
+    {
+        if (sweepBudget == 0) return (std::max)(requestedMs, plan.minTimeoutMs);
+        constexpr int ackGraceMs = 250;
+        const int sweepEndMs = planDelayMs + SweepStartMs(plan) + plan.sweepSpreadMs;
+        return (std::max)({requestedMs, plan.minTimeoutMs, sweepEndMs + ackGraceMs});
+    }
+
+    constexpr uint64_t kMaxWanNominationGraceMs = 520;
+
+    inline uint64_t NominationGraceMs(int tier, uint64_t timeToAckMs)
+    {
+        if (tier == 1) return 60;
+        // Time to ACK includes NAT setup and can overestimate RTT. Cap its effect.
+        return 240 + 2 * (std::min)(timeToAckMs, uint64_t{140});
+    }
+
+    inline uint64_t NominationRetryMs(int tier)
+    {
+        return tier == 1 ? 25 : 65;
     }
 
     inline int BlastProbesDue(uint64_t elapsedMs)

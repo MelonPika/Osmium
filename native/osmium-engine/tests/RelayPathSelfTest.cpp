@@ -56,4 +56,13 @@ int main()
     assert(!reassembly.ShouldReturn(3000, promotedAt, 3000, 3000, 0, true));
     assert(!reassembly.ShouldReturn(6200, promotedAt, 6200, 3000, 0, true));
     assert(reassembly.ShouldReturn(6200, promotedAt, 6200, 6000, 0, true));
+
+    osmium::relaypath::MediaPathHealth live;
+    assert(live.Update(3000, 2990, 0, 21, false) == 0);
+    assert(live.Update(3200, 3190, 7309, 21, true) == 3200);
+    assert(live.Update(6000, 5990, 5900, 21, true) == 3200);
+    assert(live.Update(6300, 6290, 0, 21, false) == 0);
+    assert(live.Update(7000, 5000, 0, 21, false) == 5000);
+    assert(live.Update(7020, 7010, 0, 21, false) == 0);
+    assert(live.Update(7400, 7390, 0, 330, false) == 7400);
 }

@@ -1132,6 +1132,15 @@ public sealed partial class P2PCoordinator : IDisposable
                     _activeHostTransport = transport;
                     _activeHostAudioTransport = audioTransport;
                     _activeHostRelay = hostRelay;
+                    if (transportRoute is >= 1 and <= 3 && !relayOnly)
+                    {
+                        var (recoveryStunHost, recoveryStunPort) = GetStunEndpoint();
+                        NativeMethods.Osmium_ConfigureTransportP2pUpgrade(transport, 1, recoveryStunHost,
+                            recoveryStunPort, GetEffectiveRelayUpgradeInitialDelayMs(), GetEffectiveRelayUpgradeIntervalMs());
+                        _activeHostRecovery = new DirectRelayRecovery(_signaling, _log, args.SessionId,
+                            SignalingClient.NormalizeServerUrl(_settings.Settings.SignalingServerUrl), sessionToken,
+                            transport, 2, GetEffectiveRelayConnectTimeoutMs(), () => { });
+                    }
                     if (hostAudioRelay != null && _activeHostAudioRelay == null)
                     {
                         _activeHostAudioRelay = hostAudioRelay;
@@ -1395,7 +1404,8 @@ public sealed partial class P2PCoordinator : IDisposable
             matchesHost = _activeHostHandle != IntPtr.Zero &&
                           !string.IsNullOrEmpty(sessionId) &&
                           string.Equals(_activeHostSessionId, sessionId, StringComparison.Ordinal);
-            hostDirect = _activeHostRelay == null && _activeHostWebRtc == null;
+            hostDirect = _activeHostRelay == null && _activeHostWebRtc == null &&
+                         _activeHostRecovery?.ConnectionInfo == null;
         }
 
         if (matchesHost && peerSignalingOffline && hostDirect)
@@ -1560,6 +1570,7 @@ public sealed partial class P2PCoordinator : IDisposable
         IntPtr transport;
         IntPtr audioTransport;
         CloudRelayTransport? hostRelay;
+        DirectRelayRecovery? hostRecovery;
         CloudRelayTransport? hostAudioRelay;
         CancellationTokenSource? hostAudioCts;
         Task? hostAudioTask;
@@ -1575,6 +1586,7 @@ public sealed partial class P2PCoordinator : IDisposable
             transport = _activeHostTransport;
             audioTransport = _activeHostAudioTransport;
             hostRelay = _activeHostRelay;
+            hostRecovery = _activeHostRecovery;
             hostAudioRelay = _activeHostAudioRelay;
             hostAudioCts = _activeHostAudioCts;
             hostAudioTask = _activeHostAudioTask;
@@ -1589,6 +1601,7 @@ public sealed partial class P2PCoordinator : IDisposable
             _activeHostTransport = IntPtr.Zero;
             _activeHostAudioTransport = IntPtr.Zero;
             _activeHostRelay = null;
+            _activeHostRecovery = null;
             _activeHostAudioRelay = null;
             _activeHostAudioCts = null;
             _activeHostAudioTask = null;
@@ -1653,6 +1666,7 @@ public sealed partial class P2PCoordinator : IDisposable
             }
         }
 
+        hostRecovery?.Dispose();
         hostRelay?.Dispose();
         hostWebRtc?.Dispose();
 
