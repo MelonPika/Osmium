@@ -432,6 +432,7 @@ public sealed partial class P2PCoordinator : IDisposable
     private IntPtr _activeHostTransport = IntPtr.Zero;
     private IntPtr _activeHostAudioTransport = IntPtr.Zero;
     private CloudRelayTransport? _activeHostRelay;
+    private DirectRelayRecovery? _activeHostRecovery;
     private CloudRelayTransport? _activeHostAudioRelay;
     private CancellationTokenSource? _activeHostAudioCts;
     private Task? _activeHostAudioTask;
@@ -1021,6 +1022,7 @@ public sealed partial class P2PCoordinator : IDisposable
         Task<(IntPtr Handle, string CandidatesJson)>? preTransportTask = null;
         Task<(IntPtr Handle, string CandidatesJson)>? preAudioTransportTask = null;
         CloudRelayTransport? clientRelay = null;
+        DirectRelayRecovery? clientRecovery = null;
         CloudRelayTransport? clientAudioRelay = null;
         using var audioSetupCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         Task? audioConnectTask = null;
@@ -1843,6 +1845,20 @@ public sealed partial class P2PCoordinator : IDisposable
                 }
                 ClientStageUpdated?.Invoke(Tr("Conn_Starting", "Starting remote desktop..."));
 
+                if (transportRoute != 4 && !relayOnly)
+                {
+                    var (recoveryStunHost, recoveryStunPort) = GetStunEndpoint();
+                    NativeMethods.Osmium_ConfigureTransportP2pUpgrade(transport, 1, recoveryStunHost,
+                        recoveryStunPort, GetEffectiveRelayUpgradeInitialDelayMs(), GetEffectiveRelayUpgradeIntervalMs());
+                    clientRecovery = new DirectRelayRecovery(_signaling, _log, sessionId,
+                        SignalingClient.NormalizeServerUrl(s.SignalingServerUrl), sessionToken, transport, 1,
+                        GetEffectiveRelayConnectTimeoutMs(), () =>
+                        {
+                            lock (_clientLock)
+                                if (_activeClientSessionId == sessionId) _activeClientDirectRoute = false;
+                        });
+                }
+
                 if (LaunchRemoteSessionAsync != null)
                 {
                     string sigUrl = SignalingClient.NormalizeServerUrl(s.SignalingServerUrl);
@@ -1871,7 +1887,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         TargetDeviceName = targetDeviceName,
                         TransportRoute = transportRoute,
                         ActiveEndpoint = epSb.ToString(),
-                        GetVideoRelayInfo = () => clientRelay?.ConnectionInfo,
+                        GetVideoRelayInfo = () => clientRelay?.ConnectionInfo ?? clientRecovery?.ConnectionInfo,
                         GetAudioRelayInfo = () => clientAudioRelay?.ConnectionInfo,
                         SignalingServerUrl = sigUrl,
                         SignalingServerHost = sigHost,
@@ -2091,6 +2107,7 @@ public sealed partial class P2PCoordinator : IDisposable
                 }
             }
 
+            clientRecovery?.Dispose();
             clientRelay?.Dispose();
             ReleaseTransportWhenReady(preTransportTask);
             ReleaseTransportWhenReady(preAudioTransportTask);

@@ -302,6 +302,7 @@ OSMIUM_API void Osmium_ConfigureTransportP2pUpgrade(
 
 
 OSMIUM_API int32_t Osmium_GetTransportRoute(void* transport);
+OSMIUM_API int32_t Osmium_GetDirectRecoveryState(void* transport);
 
 
 OSMIUM_API void Osmium_SetTransportPunchHint(

@@ -212,7 +212,7 @@ namespace osmium
 
     void OsmiumTransport::Close()
     {
-        m_Closed.store(true);
+        if (m_Closed.exchange(true)) return;
         m_Connected.store(false);
         StopUpgradeLoop();
         StopKcp();
@@ -1354,7 +1354,7 @@ namespace osmium
         const char* peerCandidatesJson,
         int32_t punchTimeoutMs,
         int32_t& outTransportRoute,
-        std::string& outActiveEndpoint)
+        std::string& outActiveEndpoint, int32_t excludedRoute)
     {
         if (m_Sock4 == INVALID_SOCKET || !sessionToken) return false;
 
@@ -1372,6 +1372,12 @@ namespace osmium
         }
 
         auto peerCandidates = ParseCandidatesJson(peerCandidatesJson);
+        if (excludedRoute != 0)
+        {
+            peerCandidates.erase(std::remove_if(peerCandidates.begin(), peerCandidates.end(),
+                [excludedRoute](const auto& c) { return RouteFromTier(c.tier) == excludedRoute; }), peerCandidates.end());
+            if (peerCandidates.empty()) return false;
+        }
         if (attempt >= 2 && !peerCandidates.empty())
         {
             std::vector<CandidateEndpoint> expanded;
@@ -1569,7 +1575,6 @@ namespace osmium
         const int sweepBudget = natpunch::SweepPortsForAttempt(plan, attempt);
         if (!plan.IsDefault())
         {
-            punchTimeoutMs = (std::max)(punchTimeoutMs, plan.minTimeoutMs);
             if (plan.sweepPorts && sweepBudget > 0)
             {
                 const uint16_t h1 = peerSrflxPort != 0 ? peerSrflxPort : peerNatPort;
@@ -1577,11 +1582,18 @@ namespace osmium
 
 
                 const bool needFreshSweep =
-                    !m_PortSweep || plan.extraSockets > 0 ||
+                    !m_PortSweep || attempt == 1 ||
                     m_SweepHintIp != peerPublicIp || m_SweepHintPort1 != h1 || m_SweepHintPort2 != h2;
                 if (needFreshSweep)
                 {
-                    m_PortSweep = std::make_unique<natpunch::PortSweep>(h1, h2);
+                    if (plan.mode == natpunch::PunchMode::BothEasySym)
+                    {
+                        m_PortSweep = std::make_unique<natpunch::PortSweep>(h1, h2, plan.peerPorts);
+                    }
+                    else
+                    {
+                        m_PortSweep = std::make_unique<natpunch::PortSweep>(h1, h2);
+                    }
                     m_SweepHintIp = peerPublicIp;
                     m_SweepHintPort1 = h1;
                     m_SweepHintPort2 = h2;
@@ -1628,8 +1640,11 @@ namespace osmium
 
 
         const uint64_t tStartNonLan = likelySameLan ? 220ULL : 0ULL;
-        const uint64_t tStartPlan = likelySameLan ? 380ULL : ((hasTier2 && m_HasPublicV6) ? 100ULL : 0ULL);
-        const uint64_t deadline = tStart + static_cast<uint64_t>((std::max)(500, punchTimeoutMs));
+        const int tStartPlan = likelySameLan ? 380 : ((hasTier2 && m_HasPublicV6) ? 100 : 0);
+        const auto sweepStart = static_cast<uint64_t>(natpunch::SweepStartMs(plan));
+        punchTimeoutMs = natpunch::PunchTimeoutMs(plan, punchTimeoutMs, tStartPlan, sweepBudget);
+        const uint64_t probeDeadline = tStart + static_cast<uint64_t>((std::max)(500, punchTimeoutMs));
+        uint64_t deadline = probeDeadline;
 
         uint64_t lastBlastMs = 0;
         uint64_t lastStunKaMs = 0;
@@ -1654,7 +1669,8 @@ namespace osmium
         int bestPeerLen = 0;
         SOCKET bestSock = INVALID_SOCKET;
         uint64_t lastSprayMs = 0;
-        int peerPortSprayWaves = 0;
+        natpunch::PredictedPortProbes predictedProbes;
+        size_t predictedSocket = 0;
         int anchorWave0Count = 0;
         int anchorWave1Count = 0;
         int sweepSent = 0;
@@ -1670,6 +1686,7 @@ namespace osmium
         sprayDst4->sin_addr.s_addr = peerPublicIp;
 
         const bool isController = (localRole == proto::PeerRole::Client);
+        const uint8_t expectedPeerRole = static_cast<uint8_t>(isController ? proto::PeerRole::Host : proto::PeerRole::Client);
 
         auto beginNomination = [&](uint64_t nowMs)
         {
@@ -1682,7 +1699,10 @@ namespace osmium
             }
 
 
-            ackGraceDeadline = nowMs + 60ULL;
+            const uint64_t confirmationLimit = probeDeadline + natpunch::kMaxWanNominationGraceMs;
+            ackGraceDeadline = (std::min)(nowMs + natpunch::NominationGraceMs(bestTier, nowMs - tStart),
+                                          confirmationLimit);
+            if (bestTier != 1) deadline = (std::max)(deadline, ackGraceDeadline);
         };
 
         OSM_LOG_INFO(
@@ -1719,6 +1739,7 @@ namespace osmium
                     if (cand.tier == 2 && m_Sock6 == INVALID_SOCKET) continue;
 
                     if (receivedAck && cand.tier > bestTier) continue;
+                    if (localNominated && cand.tier == bestTier) continue;
 
                     if (cand.addr.ss_family == AF_INET6)
                     {
@@ -1787,21 +1808,20 @@ namespace osmium
                     memcpy(&stunSs, &m_StunKeepaliveAddr, sizeof(sockaddr_in));
                     RawSendTo(m_Sock4, stunSs, sizeof(sockaddr_in), keepReq, sizeof(keepReq));
                 }
-                if (receivedPunch && bestSock != INVALID_SOCKET)
+                if (receivedPunch && !localNominated && bestSock != INVALID_SOCKET)
                 {
-                    const uint8_t* ackBytes = localNominated ? punchNomPkt : punchAckPkt;
-                    RawSendTo(bestSock, bestPeer, bestPeerLen, ackBytes, 24);
+                    RawSendTo(bestSock, bestPeer, bestPeerLen, punchAckPkt, sizeof(punchAckPkt));
                 }
             }
 
-            if (localNominated && bestSock != INVALID_SOCKET && now - lastNominateMs >= 25ULL)
+            if (localNominated && bestSock != INVALID_SOCKET && now - lastNominateMs >= natpunch::NominationRetryMs(bestTier))
             {
                 lastNominateMs = now;
                 RawSendTo(bestSock, bestPeer, bestPeerLen, punchNomPkt, sizeof(punchNomPkt));
             }
 
 
-            if (!plan.IsDefault() && !receivedPunch && elapsed >= tStartPlan)
+            if (!plan.IsDefault() && !receivedAck && elapsed >= static_cast<uint64_t>(tStartPlan))
             {
                 const uint64_t planElapsed = elapsed - tStartPlan;
                 if (!planSocketsOpened)
@@ -1879,21 +1899,19 @@ namespace osmium
                 }
                 else if (plan.mode == natpunch::PunchMode::SymToCone_ConeSide)
                 {
-                    if (plan.sprayPeerPorts && peerPortSprayWaves < 2 &&
-                        (lastSprayMs == 0 || now - lastSprayMs >= static_cast<uint64_t>(natpunch::kSprayIntervalMs)))
+                    if (plan.sprayPeerPorts && !sweepCapped && m_Sock4 != INVALID_SOCKET)
                     {
-                        lastSprayMs = now;
-                        ++peerPortSprayWaves;
-                        for (uint16_t port : plan.peerPorts)
+                        predictedProbes.SendDue(plan.peerPorts, planElapsed, [&](uint16_t port)
                         {
                             sprayDst4->sin_port = htons(port);
-                            RawSendTo(m_Sock4, sprayDst, sizeof(sockaddr_in), punchPkt, sizeof(punchPkt));
-                        }
+                            if (!RawSendTo(m_Sock4, sprayDst, sizeof(sockaddr_in), punchPkt, sizeof(punchPkt)))
+                                ++sweepTxFailCount;
+                        });
                     }
                     if (plan.sweepPorts && !sweepCapped && sweepBudget > 0 && m_PortSweep &&
-                        planElapsed >= static_cast<uint64_t>(plan.sweepDelayMs))
+                        planElapsed >= sweepStart)
                     {
-                        const uint64_t sweepElapsed = planElapsed - static_cast<uint64_t>(plan.sweepDelayMs);
+                        const uint64_t sweepElapsed = planElapsed - sweepStart;
                         const int due = natpunch::SweepProbesDue(
                             sweepElapsed, sweepBudget, plan.sweepSpreadMs) - sweepSent;
                         if (due > 0)
@@ -1947,9 +1965,9 @@ namespace osmium
                         }
                     }
                     if (plan.sweepPorts && !sweepCapped && sweepBudget > 0 && m_PortSweep &&
-                        planElapsed >= static_cast<uint64_t>(plan.sweepDelayMs))
+                        planElapsed >= sweepStart)
                     {
-                        const uint64_t sweepElapsed = planElapsed - static_cast<uint64_t>(plan.sweepDelayMs);
+                        const uint64_t sweepElapsed = planElapsed - sweepStart;
                         const int due = natpunch::SweepProbesDue(
                             sweepElapsed, sweepBudget, plan.sweepSpreadMs) - sweepSent;
                         if (due > 0)
@@ -1972,25 +1990,16 @@ namespace osmium
                 }
                 else
                 {
-                    if (plan.sprayPeerPorts && peerPortSprayWaves < 2 &&
-                        (lastSprayMs == 0 || now - lastSprayMs >= static_cast<uint64_t>(natpunch::kSprayIntervalMs)))
+                    if (plan.sprayPeerPorts && !sweepCapped && !punchSocks.empty())
                     {
-                        lastSprayMs = now;
-                        ++peerPortSprayWaves;
-
-                        const size_t sockCnt = punchSocks.size();
-                        for (size_t i = 0; i < plan.peerPorts.size() && sockCnt > 0; ++i)
+                        predictedProbes.SendDue(plan.peerPorts, planElapsed, [&](uint16_t port)
                         {
-                            sprayDst4->sin_port = htons(plan.peerPorts[i]);
-                            if (!RawSendTo(punchSocks[i % sockCnt], sprayDst, sizeof(sockaddr_in),
-                                           punchPkt, sizeof(punchPkt)))
-                            {
+                            sprayDst4->sin_port = htons(port);
+                            const auto sock = punchSocks[predictedSocket++ % punchSocks.size()];
+                            if (!RawSendTo(sock, sprayDst, sizeof(sockaddr_in), punchPkt, sizeof(punchPkt)))
                                 ++sweepTxFailCount;
-                            }
-                        }
+                        });
                     }
-
-
                     if (!sweepCapped && sweepSent > 0 && m_HasStunKeepaliveAddr &&
                         (lastCanaryMs == 0 || now - lastCanaryMs >= 300ULL))
                     {
@@ -2032,9 +2041,9 @@ namespace osmium
                                      canaryMissed, sweepTxFailCount, sweepSent);
                     }
                     if (plan.sweepPorts && !sweepCapped && sweepBudget > 0 && m_PortSweep &&
-                        planElapsed >= static_cast<uint64_t>(plan.sweepDelayMs))
+                        planElapsed >= sweepStart)
                     {
-                        const uint64_t sweepElapsed = planElapsed - static_cast<uint64_t>(plan.sweepDelayMs);
+                        const uint64_t sweepElapsed = planElapsed - sweepStart;
                         const int due = natpunch::SweepProbesDue(
                             sweepElapsed, sweepBudget, plan.sweepSpreadMs) - sweepSent;
                         if (due > 0)
@@ -2118,36 +2127,21 @@ namespace osmium
                         const uint64_t rxNow = NowMillis();
 
 
-                        if (receivedPunch &&
+                        // Only a token-checked ACK can select a path. Early data can finish
+                        // nomination on the already confirmed pair.
+                        if (receivedAck && rs == bestSock && IsSameAddr(from, bestPeer) &&
                             (type == proto::WireMsgType::EncryptedData || type == proto::WireMsgType::PlainData) &&
                             static_cast<size_t>(n) >= sizeof(proto::EncryptedFrameHeader) &&
-                            buf[16] != static_cast<uint8_t>(localRole))
+                            buf[16] == expectedPeerRole)
                         {
-                            int tier = ClassifySockAddrTier(from);
-                            for (const auto& c : peerCandidates)
-                            {
-                                if (IsSameAddr(c.addr, from))
-                                {
-                                    tier = c.tier;
-                                    break;
-                                }
-                            }
-                            if (rs == bestSock || IsSameAddr(from, bestPeer) || tier <= bestTier)
-                            {
-                                bestTier = tier;
-                                bestPeer = from;
-                                bestPeerLen = fromLen;
-                                bestSock = rs;
-                                receivedAck = true;
-                                earlyDataReady = true;
-                                RawSendTo(rs, from, fromLen, punchNomPkt, sizeof(punchNomPkt));
-                                break;
-                            }
+                            earlyDataReady = true;
+                            RawSendTo(rs, from, fromLen, punchNomPkt, sizeof(punchNomPkt));
+                            break;
                         }
 
                         if ((type == proto::WireMsgType::Punch || type == proto::WireMsgType::PunchAck) &&
                             memcmp(buf + 8, m_SessionToken, 16) == 0 &&
-                            buf[6] != static_cast<uint8_t>(localRole))
+                            buf[6] == expectedPeerRole)
                         {
                             int tier = ClassifySockAddrTier(from);
                             for (const auto& c : peerCandidates)
@@ -2190,7 +2184,7 @@ namespace osmium
 
                             const bool replyNom =
                                 localNominated && rs == bestSock && IsSameAddr(from, bestPeer);
-                            RawSendTo(rs, from, fromLen, replyNom ? punchNomPkt : punchAckPkt, 24);
+                            if (!replyNom) RawSendTo(rs, from, fromLen, punchAckPkt, sizeof(punchAckPkt));
 
                             if (!receivedPunch || (!receivedAck && tier < bestTier))
                             {
@@ -2237,9 +2231,17 @@ namespace osmium
                                 }
                                 else if (ackGraceDeadline == 0)
                                 {
-                                    ackGraceDeadline = rxNow + (bestTier == 1
-                                                                    ? 180ULL
-                                                                    : (likelySameLan ? 320ULL : 240ULL));
+                                    if (bestTier == 1)
+                                    {
+                                        ackGraceDeadline = rxNow + 180;
+                                    }
+                                    else
+                                    {
+                                        const uint64_t confirmationLimit = probeDeadline + natpunch::kMaxWanNominationGraceMs;
+                                        ackGraceDeadline = (std::min)(rxNow + natpunch::NominationGraceMs(bestTier, rxNow - tStart),
+                                                                      confirmationLimit);
+                                        deadline = (std::max)(deadline, ackGraceDeadline);
+                                    }
                                 }
                             }
                         }
@@ -2252,7 +2254,8 @@ namespace osmium
             }
         }
 
-        if (!receivedPunch || bestSock == INVALID_SOCKET)
+        if (m_Closed.load(std::memory_order_acquire)) return false;
+        if (!receivedAck || bestSock == INVALID_SOCKET)
         {
             const std::string peerTypeSummary = SummarizeCandidateTypes(peerCandidates);
             const size_t sweepSockMul = (plan.mode == natpunch::PunchMode::SymToCone_ConeSide)
@@ -2872,6 +2875,9 @@ namespace osmium
     {
         if (!sessionToken || !sendFn || m_Closed.load()) return false;
 
+        std::unique_lock<std::mutex> upgradeLock(m_UpgradeMutex);
+        if (m_Closed.load()) return false;
+        m_RelayRebinding.store(true, std::memory_order_release);
         StopKcp();
         memcpy(m_SessionToken, sessionToken, 16);
         m_LocalRole = localRole;
@@ -2931,6 +2937,9 @@ namespace osmium
         m_ActiveLocalPort.store(0);
         m_Route.store(static_cast<int32_t>(TransportRoute::CloudRelay));
         m_RelayMode.store(true, std::memory_order_release);
+        m_RelayRebinding.store(false, std::memory_order_release);
+        upgradeLock.unlock();
+        m_UpgradeCv.notify_all();
         m_Connected.store(true, std::memory_order_release);
         OSM_LOG_INFO("OsmiumTransport switched to Cloud Relay (WSS) mode");
         MaybeStartUpgradeLoop();
@@ -3533,6 +3542,7 @@ namespace osmium
     int OsmiumTransport::ReceiveEncrypted(std::vector<uint8_t>& outPlaintext, int timeoutMs)
     {
         if (m_Closed.load()) return -1;
+        if (m_RelayRebinding.load(std::memory_order_acquire)) return 0;
 
         if (m_RelayMode.load(std::memory_order_acquire)) TickDirectPath();
 
@@ -3644,7 +3654,8 @@ namespace osmium
         if (m_RelayMode.load(std::memory_order_acquire)) return 0;
 
         const SOCKET activeSock = m_ActiveSock.load(std::memory_order_acquire);
-        if (activeSock == INVALID_SOCKET) return -1;
+        if (activeSock == INVALID_SOCKET)
+            return m_RelayRebinding.load(std::memory_order_acquire) || m_RelayMode.load() ? 0 : -1;
 
         const bool nonBlocking = (timeoutMs <= 0);
         uint64_t deadline = 0;
@@ -3761,6 +3772,7 @@ namespace osmium
             }
             if (decoded)
             {
+                if (m_ActiveSock.load(std::memory_order_acquire) != activeSock) return 0;
                 m_LastAuthRxMs.store(NowMillis(), std::memory_order_relaxed);
                 if (!udpConn && !m_UdpConnected.load(std::memory_order_acquire))
                 {
@@ -3769,6 +3781,12 @@ namespace osmium
                 if (outPlaintext.size() >= sizeof(proto::P2pUpgradeHeader) &&
                     static_cast<proto::AppPacketType>(outPlaintext[0]) == proto::AppPacketType::P2pUpgradeControl)
                 {
+                    const auto* upgrade = reinterpret_cast<const proto::P2pUpgradeHeader*>(outPlaintext.data());
+                    const auto op = static_cast<proto::P2pUpgradeOp>(upgrade->op);
+                    if (m_EncryptionEnabled.load(std::memory_order_acquire) &&
+                        (GetPeerCaps() & proto::kPeerCapDirectRecovery) != 0 &&
+                        op != proto::P2pUpgradeOp::RelayKeepalive && op != proto::P2pUpgradeOp::ReturnToRelay)
+                        HandleUpgradeControl(outPlaintext.data(), outPlaintext.size());
                     continue;
                 }
                 if (outPlaintext.size() > sizeof(proto::AppPacketHeader) &&
@@ -3883,7 +3901,9 @@ namespace osmium
     void OsmiumTransport::MaybeStartUpgradeLoop()
     {
         if (m_Closed.load(std::memory_order_acquire)) return;
-        if (!m_RelayMode.load(std::memory_order_acquire)) return;
+        if (!m_RelayMode.load(std::memory_order_acquire) &&
+            (!m_EncryptionEnabled.load(std::memory_order_acquire) ||
+             (GetPeerCaps() & proto::kPeerCapDirectRecovery) == 0)) return;
         if (m_LocalRole != proto::PeerRole::Client) return;
         if ((GetPeerCaps() & proto::kPeerCapAdaptiveRoute) == 0) return;
 
@@ -3924,7 +3944,9 @@ namespace osmium
         const uint8_t probeToken[16],
         const std::string& candidatesJson, bool standby)
     {
-        if (m_Closed.load(std::memory_order_acquire) || (!standby && !m_RelayMode.load(std::memory_order_acquire))) return false;
+        if (m_Closed.load(std::memory_order_acquire) ||
+            (!standby && !m_RelayMode.load(std::memory_order_acquire) &&
+             (GetPeerCaps() & proto::kPeerCapDirectRecovery) == 0)) return false;
         const size_t jsonBytes = (std::min<size_t>)(candidatesJson.size(), 4096U);
         std::vector<uint8_t> buf(sizeof(proto::P2pUpgradeHeader) + jsonBytes, 0);
         auto* hdr = reinterpret_cast<proto::P2pUpgradeHeader*>(buf.data());
@@ -3938,11 +3960,12 @@ namespace osmium
         return SendRawEncrypted(proto::AppPacketType::P2pUpgradeControl, buf.data(), buf.size(), standby);
     }
 
-    bool OsmiumTransport::VerifyProbeDirectEncrypted(OsmiumTransport& probe)
+    bool OsmiumTransport::VerifyProbeDirectEncrypted(OsmiumTransport& probe, bool separateKey)
     {
         uint8_t keyCopy[32]{};
         bool hasKey = false;
         const bool encEnabled = m_EncryptionEnabled.load(std::memory_order_acquire);
+        if (separateKey && !encEnabled) return false;
         {
             std::lock_guard<std::mutex> sl(m_SendMutex);
             if (m_HasMasterKey)
@@ -3954,7 +3977,22 @@ namespace osmium
         probe.SetEncryptionEnabled(encEnabled);
         if (encEnabled)
         {
-            if (!hasKey || !probe.SetSessionKey(keyCopy))
+            uint8_t probeKey[32]{};
+            bool keyReady = hasKey;
+            if (keyReady && separateKey)
+            {
+                std::string label = "OSM1-DIRECT-STANDBY-";
+                static constexpr char digits[] = "0123456789abcdef";
+                for (uint8_t byte : probe.m_SessionToken)
+                {
+                    label += digits[byte >> 4];
+                    label += digits[byte & 0x0f];
+                }
+                keyReady = DeriveDirectionalSubkey(keyCopy, label.c_str(), probeKey);
+            }
+            const bool installed = keyReady && probe.SetSessionKey(separateKey ? probeKey : keyCopy);
+            SecureZeroMemory(probeKey, sizeof(probeKey));
+            if (!installed)
             {
                 SecureZeroMemory(keyCopy, sizeof(keyCopy));
                 return false;
@@ -3977,26 +4015,90 @@ namespace osmium
 
     bool OsmiumTransport::ConfirmProbeOnRelay(uint16_t round, const uint8_t token[16])
     {
-        if (!SendUpgradeControl(proto::P2pUpgradeOp::ProbeReady, round, token, "")) return false;
         std::unique_lock<std::mutex> lock(m_UpgradeMutex);
         const auto peerReady = [this, round, token]
         {
             return m_PeerProbeReadyRound == round && std::memcmp(m_PeerProbeReadyToken, token, 16) == 0;
         };
-        m_UpgradeCv.wait_for(lock, std::chrono::milliseconds(1000), [&]
+        for (int attempt = 0; attempt < 10 && !m_UpgradeStop && !m_UpgradeDeclined; ++attempt)
         {
-            return m_UpgradeStop || m_UpgradeDeclined || peerReady();
-        });
-        return !m_UpgradeStop && !m_UpgradeDeclined && peerReady();
+            lock.unlock();
+            SendUpgradeControl(proto::P2pUpgradeOp::ProbeReady, round, token, "");
+            lock.lock();
+            if (m_UpgradeCv.wait_for(lock, std::chrono::milliseconds(100), [&]
+                { return m_UpgradeStop || m_UpgradeDeclined || peerReady(); }))
+                return !m_UpgradeStop && !m_UpgradeDeclined && peerReady();
+        }
+        return false;
+    }
+
+    bool OsmiumTransport::WaitForAlternateDirect(OsmiumTransport& probe, int32_t fromRoute)
+    {
+        constexpr uint16_t standbySample = UINT16_MAX;
+        const bool controlsSwitch = m_LocalRole == proto::PeerRole::Client;
+        const bool leavingRelay = fromRoute == static_cast<int32_t>(TransportRoute::CloudRelay);
+        uint64_t lastRx = NowMillis(), nextSend = 0, committedAt = 0;
+        bool localReady = false, peerReady = false;
+        std::vector<uint8_t> received;
+        while (!m_Closed.load() && GetTransportRoute() == fromRoute)
+        {
+            const auto now = NowMillis();
+            const auto degradedAt = m_DirectBadSince.load(std::memory_order_acquire);
+            const bool degraded = degradedAt != 0 && now >= degradedAt && now - degradedAt >= 750;
+            if (!localReady && (controlsSwitch ? (leavingRelay || degraded) : peerReady))
+            {
+                localReady = true;
+                nextSend = 0;
+            }
+            if (now - lastRx >= 1800) return false;
+            if (localReady && peerReady && committedAt == 0) committedAt = now;
+            if (committedAt != 0 && now - committedAt >= 220)
+                return true;
+            if (now >= nextSend)
+            {
+                proto::P2pPathProbePayload packet{};
+                packet.sample = standbySample;
+                packet.ready = localReady;
+                probe.SendRawEncrypted(proto::AppPacketType::P2pPathProbe, &packet, sizeof(packet));
+                nextSend = now + (localReady ? 40 : 600);
+            }
+            const int size = probe.ReceiveEncrypted(received, 40);
+            if (size < 0) return false;
+            if (size != sizeof(proto::P2pPathProbePayload) ||
+                received[0] != static_cast<uint8_t>(proto::AppPacketType::P2pPathProbe)) continue;
+            proto::P2pPathProbePayload packet{};
+            std::memcpy(&packet, received.data(), sizeof(packet));
+            if (packet.sample != standbySample) continue;
+            lastRx = NowMillis();
+            peerReady |= packet.ready != 0;
+        }
+        return false;
     }
 
     void OsmiumTransport::TickDirectPath()
     {
         const uint64_t promotedAt = m_DirectPromotedAt.load(std::memory_order_acquire);
+        const uint64_t now = NowMillis();
+        const uint64_t changed = m_DirectPathChangedAt.load(std::memory_order_acquire);
+        if (!m_RelayMode.load(std::memory_order_acquire) &&
+            (changed == 0 || now >= changed + 1500) &&
+            m_EncryptionEnabled.load(std::memory_order_acquire) &&
+            (GetPeerCaps() & proto::kPeerCapDirectRecovery) != 0)
+        {
+            const uint64_t since = m_MediaPathHealth.Update(now, m_LastAuthRxMs.load(std::memory_order_relaxed),
+                m_RecentLossX100.load(std::memory_order_relaxed), m_LastRttMs.load(std::memory_order_relaxed),
+                m_VideoReassemblyStalled.load(std::memory_order_relaxed));
+            const uint64_t previous = m_DirectBadSince.exchange(since, std::memory_order_acq_rel);
+            if (since != 0 && previous == 0) m_UpgradeCv.notify_all();
+        }
+        else
+        {
+            m_DirectBadSince.store(0, std::memory_order_release);
+            m_MediaPathHealth.badSince = 0;
+        }
         if ((GetPeerCaps() & proto::kPeerCapAdaptiveRoute) == 0 ||
             (promotedAt == 0 && !m_RelayMode.load(std::memory_order_acquire))) return;
 
-        const uint64_t now = NowMillis();
         if (now - m_LastStandbyTxMs >= relaypath::kStandbyKeepaliveMs)
         {
             m_LastStandbyTxMs = now;
@@ -4013,6 +4115,18 @@ namespace osmium
         {
             ReturnToRelay();
         }
+    }
+
+    int32_t OsmiumTransport::GetDirectRecoveryState() const
+    {
+        if (m_Closed.load() || m_RelayMode.load() || !m_EncryptionEnabled.load() ||
+            (GetPeerCaps() & proto::kPeerCapDirectRecovery) == 0) return 0;
+        const auto since = m_DirectBadSince.load(std::memory_order_acquire);
+        const auto now = NowMillis();
+        const auto lastRx = m_LastAuthRxMs.load(std::memory_order_relaxed);
+        const bool exhausted = since != 0 && ((now >= since && now - since >= 6500) ||
+            (lastRx != 0 && now >= lastRx && now - lastRx >= 2600));
+        return exhausted ? 2 : 1;
     }
 
     void OsmiumTransport::ReturnToRelay()
@@ -4063,10 +4177,11 @@ namespace osmium
         return won;
     }
 
-    bool OsmiumTransport::PromoteFromProbeTransport(OsmiumTransport& probe)
+    bool OsmiumTransport::PromoteFromProbeTransport(OsmiumTransport& probe, int32_t fromRoute)
     {
         std::lock_guard<std::mutex> lock(m_UpgradeMutex);
-        if (m_UpgradeDeclined || m_UpgradeStop || m_Closed.load(std::memory_order_acquire) || !m_RelayMode.load(std::memory_order_acquire))
+        if (m_UpgradeDeclined || m_UpgradeStop || m_Closed.load(std::memory_order_acquire) ||
+            GetTransportRoute() != fromRoute || probe.GetTransportRoute() == fromRoute)
         {
             return false;
         }
@@ -4093,14 +4208,17 @@ namespace osmium
         }
         if (peerAddr.ss_family == AF_INET6)
         {
+            if (m_Sock6 != INVALID_SOCKET) closesocket(m_Sock6);
             m_Sock6 = wonSock;
             m_LocalPort6 = wonLocalPort;
         }
         else
         {
+            if (m_Sock4 != INVALID_SOCKET) closesocket(m_Sock4);
             m_Sock4 = wonSock;
             m_LocalPort4 = wonLocalPort;
         }
+        if (m_PortMap.mapped) portmap::UnmapUdp(m_PortMap);
         m_PortMap = wonPortMap;
         m_ActiveLocalPort.store(wonLocalPort, std::memory_order_release);
         m_UdpConnected.store(false, std::memory_order_release);
@@ -4109,7 +4227,17 @@ namespace osmium
         m_Route.store(wonRoute, std::memory_order_release);
 
 
-        m_DirectPromotedAt.store(NowMillis(), std::memory_order_release);
+        const auto now = NowMillis();
+        m_DirectPathChangedAt.store(now, std::memory_order_release);
+        m_LastRttMs.store(0, std::memory_order_relaxed);
+        {
+            std::lock_guard<std::mutex> recvLock(m_RecvCryptoMutex);
+            m_WinStartMs = m_WinRecv = m_WinLost = m_PrevWinRecv = m_PrevWinLost = 0;
+            m_RecentLossX100.store(0, std::memory_order_relaxed);
+        }
+        if (fromRoute == static_cast<int32_t>(TransportRoute::CloudRelay))
+            m_DirectPromotedAt.store(now, std::memory_order_release);
+        m_DirectBadSince.store(0, std::memory_order_release);
         m_RelayMode.store(false, std::memory_order_release);
         m_RelayRecvCv.notify_all();
 
@@ -4128,8 +4256,8 @@ namespace osmium
         const char* routeLabel = wonRoute == 1
                                      ? "LAN-IPv4 Direct"
                                      : (wonRoute == 2 ? "IPv6 Direct" : "IPv4 P2P Direct");
-        OSM_LOG_INFO("Seamless P2P hot-switch complete: Cloud Relay -> %s (%s)",
-                     routeLabel, SockAddrToString(peerAddr).c_str());
+        OSM_LOG_INFO("P2P path switched: route=%d -> %s (%s)",
+                     fromRoute, routeLabel, SockAddrToString(peerAddr).c_str());
         return true;
     }
 
@@ -4191,13 +4319,16 @@ namespace osmium
 
         if (op == proto::P2pUpgradeOp::Offer && m_LocalRole == proto::PeerRole::Host)
         {
+            const int32_t fromRoute = GetTransportRoute();
+            const bool fromRelay = fromRoute == static_cast<int32_t>(TransportRoute::CloudRelay);
+            if (!fromRelay && (GetPeerCaps() & proto::kPeerCapDirectRecovery) == 0) return;
             std::string stunHost;
             uint16_t stunPort = 0;
             std::thread oldHostTh;
             {
                 std::lock_guard<std::mutex> lock(m_UpgradeMutex);
                 if (m_UpgradeStop || m_Closed.load(std::memory_order_acquire) ||
-                    !m_RelayMode.load(std::memory_order_acquire))
+                    GetTransportRoute() != fromRoute)
                 {
                     return;
                 }
@@ -4232,12 +4363,13 @@ namespace osmium
             const uint16_t roundId = hdr->roundId;
             std::lock_guard<std::mutex> lock(m_UpgradeMutex);
             if (m_UpgradeStop || m_Closed.load(std::memory_order_acquire) ||
-                !m_RelayMode.load(std::memory_order_acquire))
+                GetTransportRoute() != fromRoute)
             {
                 m_HostUpgradeRunning = false;
                 return;
             }
-            m_HostUpgradeThread = std::thread([this, roundId, tok, candJson = std::move(candJson), stunHost, stunPort]()
+            m_HostUpgradeThread = std::thread([this, roundId, tok, candJson = std::move(candJson),
+                                                stunHost, stunPort, fromRoute, fromRelay]()
             {
                 auto clearRunning = [&]()
                 {
@@ -4250,7 +4382,7 @@ namespace osmium
                 {
                     std::lock_guard<std::mutex> lock(m_UpgradeMutex);
                     if (m_UpgradeStop || m_Closed.load(std::memory_order_acquire) ||
-                        !m_RelayMode.load(std::memory_order_acquire))
+                        GetTransportRoute() != fromRoute)
                     {
                         m_HostUpgradeRunning = false;
                         return;
@@ -4277,13 +4409,18 @@ namespace osmium
 
                 int32_t route = 0;
                 std::string ep;
-                if (probe->ConnectPeer(tok, proto::PeerRole::Host, candJson.c_str(), 2200, route, ep) &&
+                if (probe->ConnectPeer(tok, proto::PeerRole::Host, candJson.c_str(), 1800, route, ep,
+                                       fromRelay ? 0 : fromRoute) &&
                     !m_Closed.load(std::memory_order_acquire) &&
-                    m_RelayMode.load(std::memory_order_acquire))
+                    GetTransportRoute() == fromRoute)
                 {
-                    if (VerifyProbeDirectEncrypted(*probe) && ConfirmProbeOnRelay(roundId, tok))
+                    const bool confirmOnCandidate = m_EncryptionEnabled.load(std::memory_order_acquire) &&
+                        (GetPeerCaps() & proto::kPeerCapDirectRecovery) != 0;
+                    if (VerifyProbeDirectEncrypted(*probe, confirmOnCandidate) &&
+                        (confirmOnCandidate ? WaitForAlternateDirect(*probe, fromRoute) :
+                            ConfirmProbeOnRelay(roundId, tok)))
                     {
-                        PromoteFromProbeTransport(*probe);
+                        PromoteFromProbeTransport(*probe, fromRoute);
                     }
                 }
                 probe->Close();
@@ -4297,22 +4434,27 @@ namespace osmium
         constexpr uint16_t kMaxUpgradeRounds = 6;
         for (uint16_t roundId = 1; roundId <= kMaxUpgradeRounds; ++roundId)
         {
+            int32_t fromRoute;
+            bool fromRelay;
             std::string stunHost;
             uint16_t stunPort = 0;
             int32_t waitMs = 0;
             {
                 std::unique_lock<std::mutex> lock(m_UpgradeMutex);
+                fromRoute = GetTransportRoute();
+                fromRelay = fromRoute == static_cast<int32_t>(TransportRoute::CloudRelay);
                 waitMs = (roundId == 1) ? m_UpgradeInitialDelayMs : m_UpgradeIntervalMs;
-                m_UpgradeCv.wait_for(lock, std::chrono::milliseconds(waitMs), [this]
+                auto stopped = [this, fromRoute]
                 {
                     return m_UpgradeStop || m_UpgradeDeclined || m_Closed.load(std::memory_order_acquire) ||
-                        !m_RelayMode.load(std::memory_order_acquire);
-                });
-                if (m_UpgradeStop || m_UpgradeDeclined || m_Closed.load(std::memory_order_acquire) ||
-                    !m_RelayMode.load(std::memory_order_acquire))
+                        GetTransportRoute() != fromRoute;
+                };
+                m_UpgradeCv.wait_for(lock, std::chrono::milliseconds(fromRelay ? waitMs : (roundId == 1 ? 1800 : 5000)), [&]
                 {
-                    break;
-                }
+                    return stopped() || (!fromRelay && roundId == 1 &&
+                        m_DirectBadSince.load(std::memory_order_acquire) != 0);
+                });
+                if (stopped()) break;
                 stunHost = m_UpgradeStunHost;
                 stunPort = m_UpgradeStunPort;
                 m_UpgradeAnswerReady = false;
@@ -4361,10 +4503,10 @@ namespace osmium
             bool gotAnswer = false;
             {
                 std::unique_lock<std::mutex> lock(m_UpgradeMutex);
-                m_UpgradeCv.wait_for(lock, std::chrono::milliseconds(3000), [this, roundId]
+                m_UpgradeCv.wait_for(lock, std::chrono::milliseconds(fromRelay ? 3000 : 1700), [this, roundId, fromRoute]
                 {
                     return m_UpgradeStop || m_UpgradeDeclined || m_Closed.load(std::memory_order_acquire) ||
-                        !m_RelayMode.load(std::memory_order_acquire) ||
+                        GetTransportRoute() != fromRoute ||
                         (m_UpgradeAnswerReady && m_UpgradeAnswerRound == roundId);
                 });
                 if (!m_UpgradeStop && !m_UpgradeDeclined && m_UpgradeAnswerReady &&
@@ -4378,21 +4520,26 @@ namespace osmium
             }
 
             if (gotAnswer && !m_Closed.load(std::memory_order_acquire) &&
-                m_RelayMode.load(std::memory_order_acquire))
+                GetTransportRoute() == fromRoute)
             {
                 int32_t route = 0;
                 std::string ep;
-                if (probe->ConnectPeer(probeToken, proto::PeerRole::Client, hostCands.c_str(), 2200, route, ep) &&
+                if (probe->ConnectPeer(probeToken, proto::PeerRole::Client, hostCands.c_str(), 1800, route, ep,
+                                       fromRelay ? 0 : fromRoute) &&
                     !m_Closed.load(std::memory_order_acquire) &&
-                    m_RelayMode.load(std::memory_order_acquire))
+                    GetTransportRoute() == fromRoute)
                 {
-                    if (VerifyProbeDirectEncrypted(*probe) && ConfirmProbeOnRelay(roundId, probeToken) &&
-                        PromoteFromProbeTransport(*probe))
+                    const bool confirmOnCandidate = m_EncryptionEnabled.load(std::memory_order_acquire) &&
+                        (GetPeerCaps() & proto::kPeerCapDirectRecovery) != 0;
+                    if (VerifyProbeDirectEncrypted(*probe, confirmOnCandidate) &&
+                        (confirmOnCandidate ? WaitForAlternateDirect(*probe, fromRoute) :
+                            ConfirmProbeOnRelay(roundId, probeToken)) &&
+                        PromoteFromProbeTransport(*probe, fromRoute))
                     {
                         probe->Close();
                         std::lock_guard<std::mutex> lock(m_UpgradeMutex);
                         m_ActiveUpgradeProbe.reset();
-                        break;
+                        continue;
                     }
                 }
             }

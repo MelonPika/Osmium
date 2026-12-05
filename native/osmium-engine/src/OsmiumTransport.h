@@ -61,7 +61,7 @@ namespace osmium
             const char* peerCandidatesJson,
             int32_t punchTimeoutMs,
             int32_t& outTransportRoute,
-            std::string& outActiveEndpoint);
+            std::string& outActiveEndpoint, int32_t excludedRoute = 0);
 
         bool EnableRelay(
             const uint8_t sessionToken[16],
@@ -111,6 +111,7 @@ namespace osmium
         }
 
         int32_t GetTransportRoute() const { return m_Route.load(); }
+        int32_t GetDirectRecoveryState() const;
 
         void SetPunchHint(int32_t punchDelayMs, bool samePublicNetwork)
         {
@@ -177,11 +178,12 @@ namespace osmium
             uint16_t roundId,
             const uint8_t probeToken[16],
             const std::string& candidatesJson, bool standby = false);
-        bool VerifyProbeDirectEncrypted(OsmiumTransport& probe);
+        bool VerifyProbeDirectEncrypted(OsmiumTransport& probe, bool separateKey);
         bool ConfirmProbeOnRelay(uint16_t round, const uint8_t token[16]);
+        bool WaitForAlternateDirect(OsmiumTransport& probe, int32_t fromRoute);
         void TickDirectPath();
         void ReturnToRelay();
-        bool PromoteFromProbeTransport(OsmiumTransport& probe);
+        bool PromoteFromProbeTransport(OsmiumTransport& probe, int32_t fromRoute);
         SOCKET DetachWinningDirectSocket(
             sockaddr_storage& outPeer,
             int& outPeerLen,
@@ -296,10 +298,14 @@ namespace osmium
         std::atomic<uint64_t> m_MaxRecvSeqAtomic{0};
 
         std::atomic<bool> m_RelayMode{false};
+        std::atomic<bool> m_RelayRebinding{false};
         std::atomic<uint64_t> m_DirectPromotedAt{0};
+        std::atomic<uint64_t> m_DirectPathChangedAt{0};
         uint64_t m_LastStandbyTxMs = 0;
         uint64_t m_LastStandbyRxMs = 0;
         relaypath::DirectHealth m_DirectHealth;
+        relaypath::MediaPathHealth m_MediaPathHealth;
+        std::atomic<uint64_t> m_DirectBadSince{0};
         bool m_QualityProbe = false;
         std::atomic<bool> m_VideoReassemblyStalled{false};
         std::atomic<uint32_t> m_RelayPendingCount{0};

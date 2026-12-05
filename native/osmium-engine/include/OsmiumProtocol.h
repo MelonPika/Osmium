@@ -89,6 +89,7 @@ namespace osmium::proto
     constexpr uint8_t kPeerCapP2pUpgrade = 0x20;
     constexpr uint8_t kPeerCapGamepadRumble = 0x10;
     constexpr uint8_t kPeerCapAdaptiveRoute = 0x08;
+    constexpr uint8_t kPeerCapDirectRecovery = 0x04;
     constexpr uint8_t kLocalPeerCaps = kPeerCapVideoFec | kPeerCapInputStateSync | kPeerCapP2pUpgrade |
         kPeerCapAdaptiveRoute;
 
