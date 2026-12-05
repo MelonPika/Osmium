@@ -4,17 +4,7 @@
 #include <array>
 #include <memory>
 
-extern "C" {
-#include <libavutil/pixfmt.h>
-}
-
 namespace osmium::linux_desktop {
-
-struct X11Frame {
-    AVPixelFormat format = AV_PIX_FMT_NONE;
-    int stride = 0;
-    std::vector<uint8_t> pixels;
-};
 
 class X11Desktop {
 public:
@@ -23,7 +13,7 @@ public:
     bool Open();
     bool AllowsInput() const;
     std::vector<DisplayInfo> Displays();
-    bool Capture(const DisplayInfo&, bool withCursor, X11Frame&);
+    bool Capture(const DisplayInfo&, bool withCursor, DesktopFrame&);
     void Move(const DisplayInfo&, bool absolute, double x, double y);
     void Key(uint16_t vk, bool down, bool extended = false);
     void Button(unsigned index, bool down);

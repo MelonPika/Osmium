@@ -138,20 +138,40 @@ void Methods(FlMethodChannel*, FlMethodCall* call, gpointer data) {
     g_autoptr(FlValue) value = fl_value_new_int(bridge.texture ? bridge.texture->surface : 0);
     Respond(call, value);
   } else if (method == "hostPermissions") {
-    const auto permissions = osmium::linux_desktop::X11Permissions();
-    g_autoptr(FlValue) value = fl_value_new_string(permissions & 1 ? "ready" : "unsupported");
+    using namespace osmium::linux_desktop;
+    const bool wayland = IsWaylandSession();
+    const bool input = !Argument(call, "input") || BoolArg(call, "input");
+    if (wayland && BoolArg(call, "request")) {
+      g_object_ref(call);
+      RequestWaylandPermissions(input, [call](const char* result) {
+        g_autoptr(FlValue) value = fl_value_new_string(result);
+        Respond(call, value);
+        g_object_unref(call);
+      });
+      return;
+    }
+    const auto permissions = wayland ? WaylandPermissions() : X11Permissions();
+    const bool ready = (permissions & 1) && (!wayland || !input || (permissions & 2));
+    g_autoptr(FlValue) value = fl_value_new_string(ready ? "ready" : "unsupported");
     Respond(call, value);
+  } else if (method == "releaseHostPermissions") {
+    osmium::linux_desktop::ReleaseWaylandPermissions();
+    Respond(call);
   } else if (method == "hostPermissionStatus") {
-    const auto permissions = osmium::linux_desktop::X11Permissions();
+    using namespace osmium::linux_desktop;
+    const auto permissions = IsWaylandSession() ? WaylandPermissions() : X11Permissions();
     g_autoptr(FlValue) value = fl_value_new_map();
     fl_value_set_string_take(value, "screen", fl_value_new_bool(permissions & 1));
     fl_value_set_string_take(value, "input", fl_value_new_bool(permissions & 2));
     Respond(call, value);
   } else if (method == "hostDisplays") {
+    using namespace osmium::linux_desktop;
     g_autoptr(FlValue) value = fl_value_new_list();
-    for (const auto& display : osmium::linux_desktop::X11Displays()) {
-      const auto label = display.name + " · " + std::to_string(display.width) +
-                         " × " + std::to_string(display.height);
+    const auto displays = IsWaylandSession() ? WaylandDisplays() : X11Displays();
+    for (const auto& display : displays) {
+      auto label = display.name;
+      if (display.width > 0 && display.height > 0)
+        label += " · " + std::to_string(display.width) + " × " + std::to_string(display.height);
       fl_value_append_take(value, fl_value_new_string(label.c_str()));
     }
     Respond(call, value);
@@ -208,6 +228,7 @@ void RegisterOsmiumPlugin(FlView* view, GtkWindow* window) {
   bridge->deepLinks = fl_event_channel_new(messenger, "com.osmium.mac/deep_links", FL_METHOD_CODEC(codec));
   g_signal_connect(view, "destroy", G_CALLBACK(+[](GtkWidget*, gpointer data) {
     auto* bridge = static_cast<DesktopBridge*>(data);
+    osmium::linux_desktop::ReleaseWaylandPermissions();
     bridge->PreventSleep(false);
     bridge->DestroySurface();
     fl_method_channel_set_method_call_handler(bridge->methods, nullptr, nullptr, nullptr);

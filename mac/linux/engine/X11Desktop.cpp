@@ -14,14 +14,15 @@
 #include <string_view>
 
 namespace osmium::linux_desktop {
-namespace {
-constexpr unsigned mouseButtons[] = {1, 2, 3, 8, 9};
 
 bool IsWaylandSession() {
     const char* type = std::getenv("XDG_SESSION_TYPE");
     if (type && std::string_view(type) == "x11") return false;
     return (type && std::string_view(type) == "wayland") || std::getenv("WAYLAND_DISPLAY");
 }
+
+namespace {
+constexpr unsigned mouseButtons[] = {1, 2, 3, 8, 9};
 
 KeySym WindowsKey(uint16_t vk, bool extended) {
     if (vk >= 'A' && vk <= 'Z') return XK_a + vk - 'A';
@@ -91,7 +92,7 @@ AVPixelFormat PixelFormat(const Visual& visual, int bits, bool littleEndian) {
     return AV_PIX_FMT_NONE;
 }
 
-void DrawCursor(X11Frame& frame, const DisplayInfo& screen, const XFixesCursorImage& cursor) {
+void DrawCursor(DesktopFrame& frame, const DisplayInfo& screen, const XFixesCursorImage& cursor) {
     if (frame.format != AV_PIX_FMT_BGR0) return;
     const int x = cursor.x - cursor.xhot - screen.x;
     const int y = cursor.y - cursor.yhot - screen.y;
@@ -190,7 +191,7 @@ std::vector<DisplayInfo> X11Desktop::Displays() {
     return result;
 }
 
-bool X11Desktop::Capture(const DisplayInfo& screen, bool withCursor, X11Frame& frame) {
+bool X11Desktop::Capture(const DisplayInfo& screen, bool withCursor, DesktopFrame& frame) {
     if (!x_ || screen.width > 16384 || screen.height > 16384 ||
         static_cast<int64_t>(screen.width) * screen.height > 32 * 1024 * 1024) return false;
     const auto cookie = xcb_get_image(x_->xcb, XCB_IMAGE_FORMAT_Z_PIXMAP, x_->root,
@@ -288,4 +289,44 @@ std::vector<DisplayInfo> X11Displays() {
     X11Desktop desktop;
     return desktop.Open() ? desktop.Displays() : std::vector<DisplayInfo>{};
 }
+
+namespace {
+class X11HostDesktop final : public HostDesktop {
+public:
+    bool Open(bool input) {
+        return capture_.Open() && (!input || (input_.Open() && input_.AllowsInput()));
+    }
+    bool Available() const override { return true; }
+    std::vector<DisplayInfo> Displays() override { return capture_.Displays(); }
+    bool Capture(const DisplayInfo& display, bool cursor, DesktopFrame& frame) override {
+        return capture_.Capture(display, cursor, frame);
+    }
+    void Move(const DisplayInfo& display, bool absolute, double x, double y) override {
+        input_.Move(display, absolute, x, y);
+    }
+    void Key(uint16_t vk, uint16_t, bool down, bool extended) override { input_.Key(vk, down, extended); }
+    void Button(unsigned index, bool down) override { input_.Button(index, down); }
+    void Scroll(int x, int y) override { input_.Scroll(x, y); }
+    void SyncInput(const uint8_t (&keys)[32], uint8_t buttons) override { input_.SyncInput(keys, buttons); }
+    void ReleaseInput() override { input_.ReleaseInput(); }
+
+private:
+    X11Desktop capture_;
+    X11Desktop input_;
+};
+} // namespace
+
+std::unique_ptr<HostDesktop> OpenX11HostDesktop(bool input) {
+    auto desktop = std::make_unique<X11HostDesktop>();
+    if (!desktop->Open(input)) return nullptr;
+    return desktop;
+}
+
+#ifndef OSMIUM_WAYLAND_HOST
+std::unique_ptr<HostDesktop> OpenWaylandHostDesktop(bool) { return nullptr; }
+int WaylandPermissions() { return 0; }
+std::vector<DisplayInfo> WaylandDisplays() { return {}; }
+void RequestWaylandPermissions(bool, std::function<void(const char*)> reply) { reply("unsupported"); }
+void ReleaseWaylandPermissions() {}
+#endif
 } // namespace osmium::linux_desktop

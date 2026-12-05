@@ -741,17 +741,18 @@ class OsmiumEngine {
     }
   }
 
-  void pollHostAux(Pointer<Void> host, void Function(Uint8List) onPacket) {
+  bool pollHostAux(Pointer<Void> host, void Function(Uint8List) onPacket) {
     final bindings = _bindings;
-    if (bindings == null) return;
+    if (bindings == null) return false;
     const capacity = 2048;
     final buffer = calloc<Uint8>(capacity);
     try {
-      for (var i = 0; i < 64; i++) {
+      for (var i = 0; i < 256; i++) {
         final size = bindings.pollHostAux(host, buffer, capacity);
-        if (size <= 0 || size > capacity) break;
+        if (size <= 0 || size > capacity) return false;
         onPacket(buffer.asTypedList(size));
       }
+      return true;
     } finally {
       calloc.free(buffer);
     }

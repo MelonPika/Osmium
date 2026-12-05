@@ -99,8 +99,11 @@ class AccountService {
     final body = resp.data;
     final map = body is Map<String, dynamic> ? body : const <String, dynamic>{};
 
-    final okFlag = map['ok'] == true;
-    final code = (map['code'] as num?)?.toInt() ?? (okFlag ? 0 : status);
+    final upgradeRequired = status == HttpStatus.upgradeRequired;
+    final okFlag = !upgradeRequired && map['ok'] == true;
+    final code = upgradeRequired
+        ? OsmiumErrorCode.versionUnsupported
+        : (map['code'] as num?)?.toInt() ?? (okFlag ? 0 : status);
     final message = (map['message'] ?? map['error'] ?? '').toString();
 
     AccountChallengeInfo? challenge;
@@ -479,7 +482,11 @@ class AccountService {
           ok: false,
           httpStatusCode: parsed.httpStatusCode,
           code: parsed.code,
-          message: '无法连接到账号服务，请检查网络后重试',
+          message: _formatAccountError(
+            parsed.code,
+            parsed.httpStatusCode,
+            '暂时无法获取第三方登录方式',
+          ),
         );
       }
       return parsed;
@@ -487,7 +494,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '无法连接到账号服务，请检查网络后重试',
+        message: '暂时无法获取第三方登录方式',
       );
     }
   }

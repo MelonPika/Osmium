@@ -78,6 +78,7 @@ class _MacShellState extends ConsumerState<MacShell>
       unawaited(_handleHostChatPopup(event));
     });
     _host.confirmIncoming = _confirmIncoming;
+    _host.confirmPortMapping = _confirmPortMapping;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       await app.initialize();
@@ -96,6 +97,9 @@ class _MacShellState extends ConsumerState<MacShell>
     _extDisplayInviteSub?.cancel();
     _chatPopupSub?.cancel();
     if (_host.confirmIncoming == _confirmIncoming) _host.confirmIncoming = null;
+    if (_host.confirmPortMapping == _confirmPortMapping) {
+      _host.confirmPortMapping = null;
+    }
     super.dispose();
   }
 
@@ -300,6 +304,26 @@ class _MacShellState extends ConsumerState<MacShell>
   void _navigate(ShellDestination d) {
     if (d == _destination) return;
     setState(() => _destination = d);
+  }
+
+  Future<bool> _confirmPortMapping(
+    IncomingConnectEvent request,
+    String address,
+    int port,
+  ) async {
+    await ref.read(platformBridgeProvider).showMainWindow();
+    if (!mounted) return false;
+    final device = request.clientName.isNotEmpty
+        ? request.clientName
+        : DeviceIdentity.formatDeviceId(request.clientId);
+    final target = address.contains(':') ? '[$address]:$port' : '$address:$port';
+    return showOsmiumConfirm(
+      context,
+      title: '允许端口映射？',
+      message: '设备「$device」请求通过本机访问 $target。',
+      confirmLabel: '允许映射',
+      cancelLabel: '拒绝',
+    );
   }
 
   Future<void> _openSession(SessionConnectRequest request) async {

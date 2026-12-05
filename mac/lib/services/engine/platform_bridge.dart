@@ -232,8 +232,11 @@ class PlatformBridge {
   Future<bool> chatIsWavPlaying() async =>
       await _invoke<bool>('chatIsWavPlaying') ?? false;
 
-  Future<String?> hostPermissions({bool request = false}) =>
-      _invoke<String>('hostPermissions', {'request': request});
+  Future<String?> hostPermissions({bool request = false, bool input = true}) =>
+      _invoke<String>('hostPermissions', {'request': request, 'input': input});
+
+  Future<void> releaseHostPermissions() =>
+      _invoke<void>('releaseHostPermissions');
 
   Future<String?> systemProxyForUrl(String url) =>
       _invoke<String>('systemProxyForUrl', {'url': url});

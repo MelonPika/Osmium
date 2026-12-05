@@ -4042,7 +4042,8 @@ namespace
                     {
                         {
                             std::lock_guard<std::mutex> lock(ctx->callbackMutex);
-                            if (ctx->pendingAuxData.size() >= 128)
+                            // Allow the eight file streams' receive windows plus control messages.
+                            if (ctx->pendingAuxData.size() >= 12 * 1024)
                             {
                                 ctx->pendingAuxData.pop_front();
                             }

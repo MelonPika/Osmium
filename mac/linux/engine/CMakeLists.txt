@@ -27,6 +27,7 @@ find_package(Threads REQUIRED)
 pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavcodec libavutil libswscale)
 pkg_check_modules(XDESKTOP REQUIRED IMPORTED_TARGET x11 x11-xcb xcb xrandr xfixes xtst)
 pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
+pkg_check_modules(WAYLAND_HOST IMPORTED_TARGET gio-unix-2.0 libpipewire-0.3 libei-1.0)
 
 add_library(osmium_linux_engine SHARED
   LinuxVideoDecoder.cpp
@@ -46,7 +47,13 @@ target_link_libraries(osmium_linux_engine PRIVATE mbedcrypto opus
   PkgConfig::FFMPEG PkgConfig::XDESKTOP PkgConfig::PULSE Threads::Threads ${CMAKE_DL_LIBS})
 target_link_options(osmium_linux_engine PRIVATE -Wl,--no-undefined)
 
+if(WAYLAND_HOST_FOUND)
+  target_sources(osmium_linux_engine PRIVATE WaylandDesktop.cpp WaylandCapture.cpp)
+  target_link_libraries(osmium_linux_engine PRIVATE PkgConfig::WAYLAND_HOST)
+  target_compile_definitions(osmium_linux_engine PRIVATE OSMIUM_WAYLAND_HOST)
+endif()
+
 add_executable(osmium_linux_session_test EXCLUDE_FROM_ALL tests/LinuxSessionTest.cpp)
-target_include_directories(osmium_linux_session_test PRIVATE "${MOBILE}")
+target_include_directories(osmium_linux_session_test PRIVATE "${MOBILE}" "${REPO}/native/osmium-engine/include")
 target_link_libraries(osmium_linux_session_test PRIVATE osmium_linux_engine
   PkgConfig::XDESKTOP Threads::Threads)

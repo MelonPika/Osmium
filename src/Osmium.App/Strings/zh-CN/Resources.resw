@@ -54,6 +54,7 @@
   <data name="Nav_ConnectWorkspace" xml:space="preserve"><value>开始协助</value></data>
   <data name="Nav_HostControl" xml:space="preserve"><value>采集与安全</value></data>
   <data name="Nav_GamepadMapper" xml:space="preserve"><value>手柄映射</value></data>
+  <data name="Nav_PortMapping" xml:space="preserve"><value>端口映射</value></data>
   <data name="Nav_Settings" xml:space="preserve"><value>设置</value></data>
   <data name="Title_HostStreaming" xml:space="preserve"><value>正在被远程控制</value></data>
   <data name="Status_Online" xml:space="preserve"><value>在线</value></data>
@@ -1181,4 +1182,5 @@
   <data name="Host_RowPopupWindowOnConnectDesc" xml:space="preserve"><value>开启后，每次被远程连接时自动从托盘或后台弹出并显示Osmium主窗口</value></data>
   <data name="Host_RowPopupWindowOnlyNonSameAccount" xml:space="preserve"><value>同账户远程不弹出</value></data>
   <data name="Host_RowPopupWindowOnlyNonSameAccountDesc" xml:space="preserve"><value>开启后，登录同一账号的设备远程连接时不弹出窗口，仅其他非同账户用户连接时自动弹出软件窗口</value></data>
+  <data name="Peer_UploadFilesAction" xml:space="preserve"><value>上传文件</value></data>
 </root>

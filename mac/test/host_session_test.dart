@@ -143,7 +143,8 @@ class _Permissions extends PlatformBridge {
   final powerActions = <String>[];
 
   @override
-  Future<String?> hostPermissions({bool request = false}) async => result;
+  Future<String?> hostPermissions({bool request = false, bool input = true}) async =>
+      result;
 
   @override
   Future<void> performPowerAction(String action) async =>

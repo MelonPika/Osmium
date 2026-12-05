@@ -318,6 +318,8 @@ public sealed class RemoteSessionLaunchArgs
         init;
     }
 
+    public bool Encrypted { get; init; }
+
     public bool ChatSupported
     {
         get;
@@ -507,6 +509,8 @@ public sealed partial class P2PCoordinator : IDisposable
         get;
         set;
     }
+
+    public Func<string, string, int, CancellationToken, Task<bool>>? ConfirmPortMappingAsync { get; set; }
 
     public Func<RemoteSessionLaunchArgs, Task>? LaunchRemoteSessionAsync
     {
@@ -2169,6 +2173,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         SignalingServerIp = sigIp,
                         InitialConfig = clientCfg,
                         KcpEnabled = effectiveKcp,
+                        Encrypted = clientEncrypt,
                         ChatSupported = bridge.ChatSupported,
                         OnClientHandleReady = handle =>
                         {
