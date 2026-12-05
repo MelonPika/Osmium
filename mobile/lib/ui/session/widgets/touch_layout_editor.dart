@@ -86,9 +86,11 @@ class TouchLayoutEditorSheet extends StatefulWidget {
     required this.activeId,
     required this.editing,
     required this.enabled,
+    required this.gameMode,
     required this.onChanged,
     required this.onEditingChanged,
     required this.onEnabledChanged,
+    required this.onGameModeChanged,
   });
 
   final List<TouchLayoutPreset> presets;
@@ -97,9 +99,13 @@ class TouchLayoutEditorSheet extends StatefulWidget {
 
   /// Whether the buttons are drawn on the remote picture.
   final bool enabled;
+
+  /// Right finger turns the view by dragging and clicks by tapping.
+  final bool gameMode;
   final void Function(List<TouchLayoutPreset> presets, String activeId) onChanged;
   final ValueChanged<bool> onEditingChanged;
   final ValueChanged<bool> onEnabledChanged;
+  final ValueChanged<bool> onGameModeChanged;
 
   @override
   State<TouchLayoutEditorSheet> createState() => _TouchLayoutEditorSheetState();
@@ -113,6 +119,7 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
   // to local state instead of widget.* or they snap back after every toggle.
   late bool _editing = widget.editing;
   late bool _enabled = widget.enabled;
+  late bool _gameMode = widget.gameMode;
   late List<TouchLayoutPreset> _presets = List.of(widget.presets);
   late String _activeId = widget.activeId;
 
@@ -121,6 +128,7 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.editing != widget.editing) _editing = widget.editing;
     if (oldWidget.enabled != widget.enabled) _enabled = widget.enabled;
+    if (oldWidget.gameMode != widget.gameMode) _gameMode = widget.gameMode;
     if (!_samePresets(oldWidget.presets, widget.presets)) {
       _presets = List.of(widget.presets);
     }
@@ -274,6 +282,14 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
                   onChanged: (v) {
                     setState(() => _enabled = v);
                     widget.onEnabledChanged(v);
+                  },
+                ),
+                Text('右手转向', style: TextStyle(color: colors.onSurfaceVariantSummary)),
+                Switch(
+                  value: _gameMode,
+                  onChanged: (v) {
+                    setState(() => _gameMode = v);
+                    widget.onGameModeChanged(v);
                   },
                 ),
                 Text('拖动布局', style: TextStyle(color: colors.onSurfaceVariantSummary)),

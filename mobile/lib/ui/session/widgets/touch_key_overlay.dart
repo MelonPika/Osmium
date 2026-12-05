@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../core/constants/osmium_constants.dart';
+import '../../../core/models/osmium_settings.dart';
 import '../../../core/models/touch_key_layout.dart';
 import '../../../core/theme/osmium_theme.dart';
 import '../../../services/session/remote_session_controller.dart';
@@ -21,6 +22,10 @@ class TouchKeyOverlay extends StatefulWidget {
     required this.editing,
     required this.onButtonsChanged,
     this.enabled = true,
+    this.gameMode = false,
+    this.displayMode = DisplayMode.fit,
+    this.devicePixelRatio = 1.0,
+    this.sensitivity = 1.0,
   });
 
   final RemoteSessionController controller;
@@ -28,6 +33,15 @@ class TouchKeyOverlay extends StatefulWidget {
   final bool editing;
   final ValueChanged<List<TouchButtonSpec>> onButtonsChanged;
   final bool enabled;
+
+  /// In game mode the free side of the screen steers with a drag (relative
+  /// mouse movement) and sends a left click when tapped.
+  final bool gameMode;
+  final DisplayMode displayMode;
+  final double devicePixelRatio;
+
+  /// Multiplier for the right-finger look movement.
+  final double sensitivity;
 
   @override
   State<TouchKeyOverlay> createState() => _TouchKeyOverlayState();
@@ -155,7 +169,8 @@ class _TouchKeyOverlayState extends State<TouchKeyOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.enabled || widget.buttons.isEmpty) {
+    if (!widget.enabled) return const SizedBox.shrink();
+    if (widget.buttons.isEmpty && !widget.gameMode) {
       return const SizedBox.shrink();
     }
 
@@ -168,6 +183,17 @@ class _TouchKeyOverlayState extends State<TouchKeyOverlay> {
         return Stack(
           clipBehavior: Clip.none,
           children: [
+            // The look/click pad sits below the virtual buttons so a stick on
+            // the left and aiming on the right can be used at the same time.
+            if (widget.gameMode && !widget.editing)
+              Positioned.fill(
+                child: _AimPad(
+                  controller: widget.controller,
+                  displayMode: widget.displayMode,
+                  devicePixelRatio: widget.devicePixelRatio,
+                  sensitivity: widget.sensitivity,
+                ),
+              ),
             for (final button in widget.buttons)
               _buildButton(context, button, area, base),
           ],
@@ -387,6 +413,94 @@ class _StickPadState extends State<_StickPad> {
           ],
         ),
       ),
+    );
+  }
+}
+
+
+/// The free-hand side of the screen in game mode: dragging turns the host
+/// cursor (relative mouse deltas, like a mouse-look pad) and tapping clicks the
+/// point under the finger.
+class _AimPad extends StatelessWidget {
+  const _AimPad({
+    required this.controller,
+    required this.displayMode,
+    required this.devicePixelRatio,
+    required this.sensitivity,
+  });
+
+  final RemoteSessionController controller;
+  final DisplayMode displayMode;
+  final double devicePixelRatio;
+  final double sensitivity;
+
+  Rect _videoRect(Size area) {
+    final stats = controller.stats;
+    final host = controller.hostStatus;
+    final vw = (stats.videoWidth > 0 ? stats.videoWidth : host.streamWidth)
+        .toDouble();
+    final vh = (stats.videoHeight > 0 ? stats.videoHeight : host.streamHeight)
+        .toDouble();
+    if (vw <= 0 || vh <= 0) return Offset.zero & area;
+
+    switch (displayMode) {
+      case DisplayMode.stretch:
+        return Offset.zero & area;
+      case DisplayMode.original:
+        final dpr = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
+        return Rect.fromCenter(
+          center: Offset(area.width / 2, area.height / 2),
+          width: vw / dpr,
+          height: vh / dpr,
+        );
+      case DisplayMode.fit:
+        final aspect = vw / vh;
+        final viewAspect = area.width / math.max(1.0, area.height);
+        if (viewAspect > aspect) {
+          final w = area.height * aspect;
+          return Rect.fromCenter(
+            center: Offset(area.width / 2, area.height / 2),
+            width: w,
+            height: area.height,
+          );
+        }
+        final h = area.width / aspect;
+        return Rect.fromCenter(
+          center: Offset(area.width / 2, area.height / 2),
+          width: area.width,
+          height: h,
+        );
+    }
+  }
+
+  void _turn(Offset delta) {
+    final gain = (sensitivity > 0 ? sensitivity : 1.0) * 1.6;
+    controller.sendRelativeMouse(delta.dx * gain, delta.dy * gain);
+  }
+
+  void _click(Offset local, Size area) {
+    final rect = _videoRect(area);
+    final nx = ((local.dx - rect.left) / math.max(1.0, rect.width))
+        .clamp(0.0, 1.0)
+        .toDouble();
+    final ny = ((local.dy - rect.top) / math.max(1.0, rect.height))
+        .clamp(0.0, 1.0)
+        .toDouble();
+    controller.sendAbsoluteMouse(nx, ny);
+    controller.sendMouseClick(1);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final area = Size(constraints.maxWidth, constraints.maxHeight);
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onPanUpdate: (details) => _turn(details.delta),
+          onTapUp: (details) => _click(details.localPosition, area),
+        );
+      },
     );
   }
 }

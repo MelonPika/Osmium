@@ -45,6 +45,7 @@ class SessionView extends StatefulWidget {
     required this.onSettingsChanged,
     required this.touchButtons,
     required this.touchEnabled,
+    required this.touchGameMode,
     required this.touchEditing,
     required this.onTouchButtonsChanged,
     required this.onTouchEditingChanged,
@@ -74,6 +75,9 @@ class SessionView extends StatefulWidget {
 
   /// The layout is opt-in: nothing is drawn until the user enables it.
   final bool touchEnabled;
+
+  /// Right-finger aim/click pad used while a virtual stick moves the player.
+  final bool touchGameMode;
 
   /// True while the buttons can be dragged around.
   final bool touchEditing;
@@ -341,6 +345,10 @@ class _SessionViewState extends State<SessionView>
               controller: widget.controller,
               buttons: widget.touchButtons,
               enabled: widget.touchEnabled,
+              gameMode: widget.touchGameMode,
+              displayMode: settings.displayMode,
+              devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+              sensitivity: settings.cursorSensitivity,
               editing: widget.touchEditing,
               onButtonsChanged: widget.onTouchButtonsChanged,
             ),

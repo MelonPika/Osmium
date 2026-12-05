@@ -40,6 +40,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   String _touchActiveId = defaultTouchLayoutId;
   bool _touchEditing = false;
   bool _touchEnabled = false;
+  bool _touchGameMode = false;
 
   @override
   void initState() {
@@ -159,6 +160,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       _touchPresets = loaded.presets;
       _touchActiveId = loaded.activeId;
       _touchEnabled = loaded.enabled;
+      _touchGameMode = loaded.gameMode;
     });
   }
 
@@ -173,13 +175,20 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     List<TouchLayoutPreset> presets,
     String activeId, {
     bool? enabled,
+    bool? gameMode,
   }) async {
     setState(() {
       _touchPresets = presets;
       _touchActiveId = activeId;
       if (enabled != null) _touchEnabled = enabled;
+      if (gameMode != null) _touchGameMode = gameMode;
     });
-    await _layoutStore.save(presets, activeId, enabled: _touchEnabled);
+    await _layoutStore.save(
+      presets,
+      activeId,
+      enabled: _touchEnabled,
+      gameMode: _touchGameMode,
+    );
   }
 
   void _updateTouchButtons(List<TouchButtonSpec> buttons) {
@@ -202,6 +211,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
         activeId: _touchActiveId,
         editing: _touchEditing,
         enabled: _touchEnabled,
+        gameMode: _touchGameMode,
         onChanged: (presets, activeId) {
           unawaited(
             _saveTouchLayouts(presets, activeId, enabled: _touchEnabled),
@@ -215,6 +225,12 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           if (!mounted) return;
           unawaited(
             _saveTouchLayouts(_touchPresets, _touchActiveId, enabled: enabled),
+          );
+        },
+        onGameModeChanged: (gameMode) {
+          if (!mounted) return;
+          unawaited(
+            _saveTouchLayouts(_touchPresets, _touchActiveId, gameMode: gameMode),
           );
         },
       ),
@@ -329,6 +345,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           onSettingsChanged: _updateSettings,
           touchButtons: _activeTouchButtons,
           touchEnabled: _touchEnabled,
+          touchGameMode: _touchGameMode,
           touchEditing: _touchEditing,
           onTouchButtonsChanged: _updateTouchButtons,
           onTouchEditingChanged: (v) => setState(() => _touchEditing = v),
