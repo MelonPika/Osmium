@@ -490,15 +490,24 @@ class NativeBindings {
 
   static NativeBindings? tryLoad() {
     if (_instance != null) return _instance;
-    if (!Platform.isAndroid) return null;
+    if (!Platform.isAndroid && !Platform.isIOS) return null;
     try {
-      final lib = DynamicLibrary.open('libosmium_mobile_engine.so');
+      final lib = Platform.isIOS
+          ? DynamicLibrary.process()
+          : DynamicLibrary.open('libosmium_mobile_engine.so');
       _instance = NativeBindings._(lib);
       return _instance;
     } catch (_) {
       return null;
     }
   }
+
+  late final bool supportsAv1 =
+      !Platform.isIOS ||
+      _lib.lookupFunction<Int32 Function(Int32), int Function(int)>(
+            'OsmiumMac_IsHardwareDecodeSupported',
+          )(3) !=
+          0;
 
   late final int Function(
     Pointer<Uint8>,

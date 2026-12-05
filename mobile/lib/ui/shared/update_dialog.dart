@@ -1,11 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
-import '../../services/update/android_update_service.dart';
+import '../../services/update/mobile_update_service.dart';
 
-/// Returns true when the user chose to download the APK.
-Future<bool> showAndroidUpdateDialog(
+Future<bool> showMobileUpdateDialog(
   BuildContext context,
-  AndroidUpdate update,
+  MobileUpdate update,
 ) async {
   final result = await showDialog<bool>(
     context: context,
@@ -18,13 +19,13 @@ Future<bool> showAndroidUpdateDialog(
           onPressed: () => Navigator.of(context).pop(false),
           child: const Text('关闭'),
         ),
-        if (update.apkUri != null)
+        if (update.downloadUri != null)
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('下载 APK'),
+            child: Text(Platform.isIOS ? '打开 App Store' : '下载 APK'),
           ),
       ],
     ),
   );
-  return result == true && update.apkUri != null;
+  return result == true && update.downloadUri != null;
 }

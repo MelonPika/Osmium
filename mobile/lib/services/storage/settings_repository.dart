@@ -22,14 +22,19 @@ class SettingsRepository {
     return _prefs ??= await SharedPreferences.getInstance();
   }
 
-  Future<int?> loadLastAnnouncedUpdate() async {
+  Future<String?> loadLastAnnouncedUpdate() async {
     final prefs = await _ensurePrefs();
-    return prefs.getInt(_kLastAnnouncedUpdate);
+    return prefs.get(_kLastAnnouncedUpdate)?.toString();
   }
 
-  Future<void> saveLastAnnouncedUpdate(int versionCode) async {
+  Future<void> saveLastAnnouncedUpdate(String announcementId) async {
     final prefs = await _ensurePrefs();
-    await prefs.setInt(_kLastAnnouncedUpdate, versionCode);
+    final versionCode = int.tryParse(announcementId);
+    if (versionCode != null) {
+      await prefs.setInt(_kLastAnnouncedUpdate, versionCode);
+    } else {
+      await prefs.setString(_kLastAnnouncedUpdate, announcementId);
+    }
   }
 
   static bool _isLegacyDefaultDeviceName(String raw) {

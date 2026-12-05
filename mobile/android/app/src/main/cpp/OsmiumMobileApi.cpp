@@ -3,7 +3,7 @@
 #if defined(__ANDROID__)
 #include "AndroidVideoDecoder.h"
 #else
-// macOS client (mac/macos/engine): VideoToolbox decoder + CoreAudio-backed AAudio shim.
+// Apple clients use VideoToolbox and the Core Audio-backed AAudio shim.
 #include "AppleVideoDecoder.h"
 #endif
 #include "MobileCrypto.h"

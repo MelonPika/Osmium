@@ -641,13 +641,15 @@ class TouchControlLayerState extends State<TouchControlLayer>
   }
 
   void _onPointerHover(PointerHoverEvent e, Size viewport) {
-    if (!_isPhysicalMouse(e)) return;
+    if (!_isPhysicalMouse(e) || widget.controller.pointerCaptureActive) return;
     _pointAt(e.localPosition, viewport);
     _syncPhysicalMouseButtons(e.buttons);
   }
 
   void _onPointerSignal(PointerSignalEvent e, Size viewport) {
-    if (e is! PointerScrollEvent) return;
+    if (e is! PointerScrollEvent || widget.controller.pointerCaptureActive) {
+      return;
+    }
     widget.onUserInteraction();
     final rawDx = e.scrollDelta.dx;
     final rawDy = e.scrollDelta.dy;
@@ -667,6 +669,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
   void _onPointerDown(PointerDownEvent e, Size viewport) {
     widget.onUserInteraction();
     if (_isPhysicalMouse(e)) {
+      if (widget.controller.pointerCaptureActive) return;
       _discardPrecisionTap();
       _pointAt(e.localPosition, viewport);
       _syncPhysicalMouseButtons(
@@ -795,6 +798,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
 
   void _onPointerMove(PointerMoveEvent e, Size viewport) {
     if (_isPhysicalMouse(e)) {
+      if (widget.controller.pointerCaptureActive) return;
       _pointAt(e.localPosition, viewport);
       _syncPhysicalMouseButtons(e.buttons);
       return;
@@ -929,6 +933,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
 
   void _onPointerUp(PointerUpEvent e, Size viewport) {
     if (_isPhysicalMouse(e)) {
+      if (widget.controller.pointerCaptureActive) return;
       _pointAt(e.localPosition, viewport);
       _syncPhysicalMouseButtons(e.buttons);
       return;
@@ -997,7 +1002,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
 
   void _onPointerCancel(PointerCancelEvent e, Size viewport) {
     if (_isPhysicalMouse(e)) {
-      _syncPhysicalMouseButtons(0);
+      if (!widget.controller.pointerCaptureActive) _syncPhysicalMouseButtons(0);
       return;
     }
     if (_remoteContacts.containsKey(e.pointer)) {

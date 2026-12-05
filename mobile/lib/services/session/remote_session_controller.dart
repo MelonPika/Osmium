@@ -1040,8 +1040,7 @@ class RemoteSessionController extends ChangeNotifier {
       if (aborted()) return;
 
       _setPhase(SessionPhase.startingStream, '正在启动硬件低延迟解码');
-      // Pre-create Android SurfaceProducer in parallel with tunnel authentication
-      // so zero MethodChannel latency sits between auth completion and first video frame.
+      // Create the native texture in parallel with authentication.
       preSurfaceFuture = platformBridge.createSurface(
         width: effectiveSettings.desiredWidth,
         height: effectiveSettings.desiredHeight,
@@ -1091,7 +1090,7 @@ class RemoteSessionController extends ChangeNotifier {
         return;
       }
 
-      // Step 12: Claim pre-created Android SurfaceProducer & start native streaming session
+      // Step 12: Claim the prepared texture and start native streaming.
       final surface = await preSurfaceFuture;
       preSurfaceFuture = null;
       if (surface == null || surface.textureId < 0 || aborted()) {
@@ -1766,7 +1765,9 @@ class RemoteSessionController extends ChangeNotifier {
     });
 
     _auxFilesSub = _auxChannel!.filesReceivedStream.listen((paths) {
-      _emitToast('已接收${paths.length}个文件');
+      _emitToast(Platform.isIOS
+          ? '已保存 ${paths.length} 个文件到「文件」中的 OsmiumReceived'
+          : '已接收${paths.length}个文件');
     });
 
     _auxWallpaperSub = _auxChannel!.desktopWallpaperStream.listen((bytes) {
@@ -1994,6 +1995,13 @@ class RemoteSessionController extends ChangeNotifier {
               y: moveY.toDouble(),
             );
           }
+        }
+        break;
+      case NativePointerCaptureEvent(:final active):
+        if (active && _hostStatus.requiresSecureDesktopInput) {
+          unawaited(platformBridge.setPointerCapture(false));
+        } else {
+          _setPointerCaptureActive(active);
         }
         break;
       case NativePointerButtonEvent(:final button, :final isDown):
@@ -2284,14 +2292,22 @@ class RemoteSessionController extends ChangeNotifier {
   }
 
   Future<void> toggleMicPassthrough() async {
-    if (!_micEnabled) {
+    final session = _sessionHandle;
+    final enabled = !_micEnabled;
+    if (enabled) {
       final status = await Permission.microphone.request();
       if (!status.isGranted) {
         _emitToast('请授予麦克风权限');
         return;
       }
+      if (_disposed || _sessionHandle != session) return;
+      if (!await platformBridge.setMicrophoneAudioSession(true)) {
+        _emitToast('无法启动麦克风');
+        return;
+      }
     }
-    _micEnabled = !_micEnabled;
+    if (_disposed || _sessionHandle != session) return;
+    _micEnabled = enabled;
     profile.micEnabled = _micEnabled;
     _saveProfile();
     engine.setVirtualAudio(
@@ -2300,6 +2316,7 @@ class RemoteSessionController extends ChangeNotifier {
       virtualMic: _micEnabled,
     );
     engine.setMicCaptureEnabled(_sessionHandle, _micEnabled);
+    if (!enabled) unawaited(platformBridge.setMicrophoneAudioSession(false));
     notifyListeners();
   }
 
@@ -2307,12 +2324,23 @@ class RemoteSessionController extends ChangeNotifier {
     final next = !_pointerCaptureActive;
     if (next && _hostStatus.requiresSecureDesktopInput) return;
     final ok = await platformBridge.setPointerCapture(next);
-    _pointerCaptureActive = ok;
+    if (_disposed || _sessionHandle == null) return;
+    if (Platform.isIOS) {
+      // UIKit reports the actual lock state through NativePointerCaptureEvent.
+      if (next && !ok) _emitToast('请连接支持捕获的外接鼠标');
+      return;
+    }
+    _setPointerCaptureActive(ok);
+  }
+
+  void _setPointerCaptureActive(bool active) {
+    if (_pointerCaptureActive == active) return;
+    _pointerCaptureActive = active;
     _capturedMouseRemainderX = 0;
     _capturedMouseRemainderY = 0;
     engine.setMouseMode(
       _sessionHandle,
-      mouseMode: ok ? 1 : 0,
+      mouseMode: active ? 1 : 0,
       hideHostCursor: false,
     );
     notifyListeners();

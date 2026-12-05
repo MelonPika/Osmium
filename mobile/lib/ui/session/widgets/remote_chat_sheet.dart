@@ -219,13 +219,17 @@ class _RemoteChatSheetState extends State<RemoteChatSheet> {
   Future<void> _pollVoiceLevel() async {
     if (!_recording || _recordStopping || !mounted) return;
     final snap = await widget.platformBridge.chatGetVoiceRecordLevel();
-    if (!mounted || !_recording) return;
+    if (!mounted || !_recording || _recordStopping) return;
     setState(() {
       _recordLevel = snap.level;
       _recordDurationMs = snap.durationMs;
     });
-    if (!snap.recording && snap.durationMs >= 59500) {
-      await _finishAndSendVoice();
+    if (!snap.recording) {
+      if (snap.durationMs >= 59500) {
+        await _finishAndSendVoice();
+      } else {
+        await _cancelVoiceRecording();
+      }
     }
   }
 
@@ -313,9 +317,27 @@ class _RemoteChatSheetState extends State<RemoteChatSheet> {
 
   Future<void> _saveMessageToDevice(EphemeralChatMessage msg) async {
     try {
-      final fileName = msg.fileName.isNotEmpty
-          ? msg.fileName
-          : 'osmium_file.bin';
+      final fileName = RemoteChatProtocol.sanitizeDisplayFileName(
+        msg.fileName,
+        msg.kind,
+      );
+      if (Platform.isIOS && msg.memoryData == null) {
+        final srcPath = msg.ephemeralFilePath;
+        if (srcPath == null || !await File(srcPath).exists()) {
+          if (mounted) _showNotice('临时文件已不可用');
+          return;
+        }
+        final temporary = await Directory.systemTemp.createTemp('osmium-export-');
+        try {
+          final copy = await File(srcPath).copy('${temporary.path}/$fileName');
+          if (mounted && await widget.platformBridge.exportChatFile(copy.path)) {
+            if (mounted) _showNotice('已保存：$fileName');
+          }
+        } finally {
+          await temporary.delete(recursive: true);
+        }
+        return;
+      }
       if (msg.memoryData != null && msg.memoryData!.isNotEmpty) {
         final saved = await FilePicker.platform.saveFile(
           dialogTitle: '保存到设备',
