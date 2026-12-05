@@ -30,6 +30,8 @@ public sealed partial class FileTransferPage : Page
     private bool _loadingRemote;
     private bool _attemptedInitial;
     private bool _readingFiles;
+    private bool _readingLocal;
+    private int _localReadVersion;
     private string? _remoteError;
     private string? _notice;
     private long _lastCompletedId;
@@ -39,14 +41,12 @@ public sealed partial class FileTransferPage : Page
         InitializeComponent();
         PageTitle.Text = T("文件传输", "File transfer");
         LocalTitle.Text = T("本机", "This computer");
-        EnableButton.Content = T("开启本次会话的文件传输", "Enable file transfer for this session");
-        UploadSelected.Content = T("上传选中文件", "Upload selected files");
-        DownloadSelected.Content = T("下载选中文件", "Download selected files");
-        ChooseFiles.Content = T("选择文件", "Choose files");
+        EnableButton.Content = T("开启文件传输", "Enable transfer");
+        ChooseFiles.Content = T("选文件上传", "Choose files");
         QueueTitle.Text = T("传输队列", "Transfer queue");
         ParallelismLabel.Text = T("并发", "Concurrent");
-        CancelAll.Content = T("全部取消", "Cancel all");
-        ClearFinished.Content = T("清除结束项", "Clear finished");
+        Label(CancelAll, T("取消全部传输", "Cancel all transfers"));
+        Label(ClearFinished, T("清除已结束的任务", "Clear finished transfers"));
         EmptyQueue.Text = T("暂无传输任务", "No transfers");
         Label(BackButton, T("返回设备", "Back to device"));
         Label(LocalUp, T("本机上级目录", "Local parent folder"));
@@ -60,6 +60,8 @@ public sealed partial class FileTransferPage : Page
         Parallelism.ItemsSource = Enumerable.Range(1, FileWorkspace.MaxParallelFiles).ToArray();
         Parallelism.SelectedItem = Math.Clamp(App.Engine.SettingsService.Settings.ParallelFileTransfers,
             1, FileWorkspace.MaxParallelFiles);
+        BrowserTabs.ItemsSource = new[] { T("本机", "Local"), T("远端", "Remote") };
+        BrowserTabs.SelectedIndex = 0;
         FileJobs.ItemsSource = _rows;
 
         _timer = DispatcherQueue.CreateTimer();
@@ -73,9 +75,10 @@ public sealed partial class FileTransferPage : Page
         _deviceId = (string)e.Parameter;
         _deviceName = App.Engine.AccountService.FindPeerDevice(_deviceId)?.DeviceName ?? _deviceId;
         RemoteTitle.Text = T($"远端 · {_deviceName}", $"Remote · {_deviceName}");
+        ToolTipService.SetToolTip(RemoteTitle, _deviceName);
         _pageLifetime = new CancellationTokenSource();
         if (!Directory.Exists(_localPath)) _localPath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        ReadLocal(_localPath);
+        _ = ReadLocalAsync(_localPath);
         Refresh();
         _timer.Start();
     }
@@ -96,6 +99,22 @@ public sealed partial class FileTransferPage : Page
     {
         AutomationProperties.SetName(control, name);
         ToolTipService.SetToolTip(control, name);
+    }
+
+    private void FolderPanes_SizeChanged(object sender, SizeChangedEventArgs e) => SetBrowserLayout();
+
+    private void BrowserTab_Changed(object sender, SelectionChangedEventArgs e) => SetBrowserLayout();
+
+    private void SetBrowserLayout()
+    {
+        if (RemotePane == null || FolderPanes.ActualWidth <= 0) return;
+        bool compact = FolderPanes.ActualWidth < 620;
+        bool showRemote = BrowserTabs.SelectedIndex == 1;
+        BrowserTabs.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        RemotePaneColumn.Width = compact ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+        Grid.SetColumn(RemotePane, compact ? 0 : 1);
+        LocalPane.Visibility = compact && showRemote ? Visibility.Collapsed : Visibility.Visible;
+        RemotePane.Visibility = compact && !showRemote ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void Refresh()
@@ -152,49 +171,81 @@ public sealed partial class FileTransferPage : Page
                         ? T("请开启本次会话的文件传输。", "Enable file transfer for this session.")
                         : _remoteError ?? (_loadingRemote
                             ? T("正在读取远端目录…", "Reading the remote folder…")
-                            : T("P2P 直连 · 文件按连接和磁盘速度传输", "P2P connected · Transfers use available link and disk speed"));
+                            : T($"{_deviceName} · P2P 直连", $"{_deviceName} · Direct connection"));
         ConnectionText.Text = _notice ?? status;
         EnableButton.Visibility = _workspace != null && _session is
             { WorkspaceFileTransferEnabled: false, IsDirectTransferRoute: true } ? Visibility.Visible : Visibility.Collapsed;
-        UploadSelected.IsEnabled = CanUpload && !_readingFiles && LocalFiles.SelectedItems.Count > 0;
-        DownloadSelected.IsEnabled = CanDownload && RemoteFiles.SelectedItems.OfType<FileTransferEntryRow>().Any(row => !row.Entry.Directory);
+        int localSelected = LocalFiles.SelectedItems.Count;
+        int remoteSelected = RemoteFiles.SelectedItems.OfType<FileTransferEntryRow>().Count(row => !row.Entry.Directory);
+        UploadSelected.Content = localSelected == 0 ? T("上传所选", "Upload selected")
+            : T($"上传所选 ({localSelected})", $"Upload selected ({localSelected})");
+        DownloadSelected.Content = remoteSelected == 0 ? T("下载所选", "Download selected")
+            : T($"下载所选 ({remoteSelected})", $"Download selected ({remoteSelected})");
+        UploadSelected.IsEnabled = CanUpload && !_readingFiles && !_readingLocal && localSelected > 0;
+        DownloadSelected.IsEnabled = CanDownload && !_readingLocal && remoteSelected > 0;
         ChooseFiles.IsEnabled = CanUpload && !_readingFiles;
+        LocalUp.IsEnabled = !_readingLocal && Path.GetDirectoryName(_localPath) != null;
         RemoteUp.IsEnabled = CanUseWorkspace && !_loadingRemote && _remoteRelative.Length > 0;
         RemoteRefresh.IsEnabled = CanUseWorkspace && !_loadingRemote;
         RemoteFolder.IsEnabled = CanUpload;
         PreviousButton.IsEnabled = CanUseWorkspace && !_loadingRemote && _offset > 0;
         NextButton.IsEnabled = CanUseWorkspace && !_loadingRemote && _remote?.Next != null;
+        RemotePaging.Visibility = _offset > 0 || _remote?.Next != null ? Visibility.Visible : Visibility.Collapsed;
         DropLabel.Text = _readingFiles ? T("正在读取待上传文件…", "Reading files to upload…")
-            : _remote == null
-                ? T("连接后，拖放文件到这里上传", "Drop files here after connecting")
-                : T($"拖入文件或文件夹 · 保存到 {_remote.Path}", $"Drop files or folders · Save to {_remote.Path}");
-        ToolTipService.SetToolTip(DropArea, _remote?.Path);
+            : T("拖放文件或文件夹", "Drop files or folders");
+        DropPath.Text = _remote is { } folder ? T($"保存到 {folder.Path}", $"Save to {folder.Path}")
+            : T("连接后选择远端接收目录", "Choose the remote destination after connecting");
+        ToolTipService.SetToolTip(DropPath, _remote?.Path);
+        LocalEmpty.Text = _readingLocal ? T("正在读取目录…", "Reading folder…")
+            : T("此目录为空", "This folder is empty");
+        LocalEmpty.Visibility = _readingLocal || LocalFiles.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        RemoteEmpty.Text = _loadingRemote ? T("正在读取远端…", "Reading remote folder…")
+            : _remote == null ? T("等待远端连接", "Waiting for the remote device")
+            : T("此目录为空", "This folder is empty");
+        RemoteEmpty.Visibility = _loadingRemote || RemoteFiles.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void ReadLocal(string path)
+    private async Task ReadLocalAsync(string path)
     {
+        if (_pageLifetime is not { } lifetime) return;
+        var token = lifetime.Token;
+        var version = ++_localReadVersion;
+        _readingLocal = true;
+        RefreshControls();
         try
         {
-            var entries = new DirectoryInfo(path).EnumerateFileSystemInfos()
+            var entries = await Task.Run(() => new DirectoryInfo(path).EnumerateFileSystemInfos()
                 .Where(item => FileWorkspace.IsPortableName(item.Name) &&
                     (item.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Device)) == 0)
-                .Select(item => new WorkspaceEntry(item.Name, item is DirectoryInfo,
-                    item is FileInfo file ? file.Length : 0,
-                    new DateTimeOffset(item.LastWriteTimeUtc).ToUnixTimeMilliseconds()))
+                .Select(item =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    return new WorkspaceEntry(item.Name, item is DirectoryInfo, item is FileInfo file ? file.Length : 0,
+                        new DateTimeOffset(item.LastWriteTimeUtc).ToUnixTimeMilliseconds());
+                })
                 .OrderByDescending(item => item.Directory).ThenBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase)
-                .Select(item => new FileTransferEntryRow(item)).ToArray();
+                .Select(item => new FileTransferEntryRow(item)).ToArray(), token);
+            if (token.IsCancellationRequested || version != _localReadVersion) return;
             _notice = null;
             _localPath = path;
             LocalPath.Text = path;
             ToolTipService.SetToolTip(LocalPath, path);
-            LocalUp.IsEnabled = Directory.GetParent(path) != null;
             LocalFiles.ItemsSource = entries;
         }
+        catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            _notice = T("无法读取这个本机目录。", "The local folder could not be read.");
+            if (!token.IsCancellationRequested && version == _localReadVersion)
+                _notice = T("无法读取这个本机目录。", "The local folder could not be read.");
         }
-        RefreshControls();
+        finally
+        {
+            if (version == _localReadVersion)
+            {
+                _readingLocal = false;
+                if (!token.IsCancellationRequested) RefreshControls();
+            }
+        }
     }
 
     private async Task ReadRemoteAsync(string relative, int offset)
@@ -252,9 +303,9 @@ public sealed partial class FileTransferPage : Page
     private void Back_Click(object sender, RoutedEventArgs e) =>
         App.MainWindowInstance?.NavigateToPeerFromFileTransfer(_deviceId);
 
-    private void LocalUp_Click(object sender, RoutedEventArgs e)
+    private async void LocalUp_Click(object sender, RoutedEventArgs e)
     {
-        if (Directory.GetParent(_localPath) is { } parent) ReadLocal(parent.FullName);
+        if (Path.GetDirectoryName(_localPath) is { } parent) await ReadLocalAsync(parent);
     }
 
     private async void LocalFolder_Click(object sender, RoutedEventArgs e)
@@ -264,7 +315,7 @@ public sealed partial class FileTransferPage : Page
         try
         {
             var folder = await picker.PickSingleFolderAsync();
-            if (folder != null && _pageLifetime != null) ReadLocal(folder.Path);
+            if (folder != null && _pageLifetime != null) await ReadLocalAsync(folder.Path);
         }
         catch (Exception)
         {
@@ -273,10 +324,10 @@ public sealed partial class FileTransferPage : Page
         }
     }
 
-    private void LocalFiles_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    private async void LocalFiles_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
-        if (LocalFiles.SelectedItem is FileTransferEntryRow { Entry.Directory: true } row)
-            ReadLocal(Path.Combine(_localPath, row.Name));
+        if (!_readingLocal && LocalFiles.SelectedItem is FileTransferEntryRow { Entry.Directory: true } row)
+            await ReadLocalAsync(Path.Combine(_localPath, row.Name));
     }
 
     private async void RemoteFiles_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
@@ -336,7 +387,7 @@ public sealed partial class FileTransferPage : Page
 
     private void DownloadSelected_Click(object sender, RoutedEventArgs e)
     {
-        if (!CanDownload || _queue == null || _remote == null) return;
+        if (!CanDownload || _readingLocal || _queue == null || _remote == null) return;
         var files = RemoteFiles.SelectedItems.OfType<FileTransferEntryRow>().Where(row => !row.Entry.Directory)
             .Select(row => (row.Name, WithinRemote(row.Name), _localPath, Path.Combine(_localPath, row.Name),
                 row.Entry.Size)).ToArray();
@@ -348,13 +399,17 @@ public sealed partial class FileTransferPage : Page
     {
         bool allowed = CanUpload && !_readingFiles && e.DataView.Contains(StandardDataFormats.StorageItems);
         e.AcceptedOperation = allowed ? DataPackageOperation.Copy : DataPackageOperation.None;
+        DropHighlight.Visibility = allowed ? Visibility.Visible : Visibility.Collapsed;
         if (allowed && _remote != null)
             e.DragUIOverride.Caption = T($"上传到 {_remote.Path}", $"Upload to {_remote.Path}");
         e.Handled = true;
     }
 
+    private void Remote_DragLeave(object sender, DragEventArgs e) => DropHighlight.Visibility = Visibility.Collapsed;
+
     private async void Remote_Drop(object sender, DragEventArgs e)
     {
+        DropHighlight.Visibility = Visibility.Collapsed;
         if (!CanUpload || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
         e.Handled = true;
         var deferral = e.GetDeferral();
@@ -502,33 +557,41 @@ public sealed partial class FileTransferPage : Page
         int failed = batch.Count(job => job.State == FileJobState.Failed);
         int cancelled = batch.Count(job => job.State == FileJobState.Cancelled);
         bool active = batch.Any(job => job.Active);
-        long total = batch.Sum(job => job.Size);
-        long sent = batch.Sum(job => job.Bytes);
+        decimal total = batch.Sum(job => (decimal)job.Size);
+        decimal sent = batch.Sum(job => (decimal)job.Bytes);
         double percentage = Percentage(sent, total, batch.Length > 0 && done == batch.Length);
         string counts = T($"已完成 {done}/{batch.Length} 个", $"{done}/{batch.Length} completed");
         if (failed > 0) counts += T($" · {failed} 个失败", $" · {failed} failed");
         if (cancelled > 0) counts += T($" · {cancelled} 个已取消", $" · {cancelled} cancelled");
-        long remaining = batch.Where(job => job.Active).Sum(job => Math.Max(0, job.Size - job.Bytes));
+        var remaining = batch.Where(job => job.Active).Sum(job => (double)Math.Max(0, job.Size - job.Bytes));
         TotalProgress.Value = percentage;
-        TotalStats.Text = $"{T("本批总进度", "Batch progress")} {percentage:0.00}%  ·  {counts}  ·  {SpeedAndTime(batch.Sum(job => job.Speed), remaining)}";
-        EmptyQueue.Visibility = items.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        TotalPercent.Text = $"{percentage:0.00}%";
+        TotalStats.Text = $"{counts}  ·  {SpeedAndTime(batch.Sum(job => job.Speed), remaining)}";
+        bool hasJobs = items.Length > 0;
+        QueueRow.Height = hasJobs ? new GridLength(0.85, GridUnitType.Star) : GridLength.Auto;
+        QueueRow.MinHeight = hasJobs ? 132 : 0;
+        BatchSummary.Visibility = hasJobs ? Visibility.Visible : Visibility.Collapsed;
+        EmptyQueue.Visibility = hasJobs ? Visibility.Collapsed : Visibility.Visible;
+        FileJobs.Visibility = hasJobs ? Visibility.Visible : Visibility.Collapsed;
         CancelAll.IsEnabled = active;
         ClearFinished.IsEnabled = !active && items.Any(job => !job.Active);
 
         if (!active && !_loadingRemote && CanUseWorkspace && _pageLifetime != null)
         {
-            long last = items.Where(job => job.State == FileJobState.Completed).Select(job => job.Id).DefaultIfEmpty().Max();
-            if (last <= _lastCompletedId) return;
-            _lastCompletedId = last;
-            ReadLocal(_localPath);
-            _ = ReadRemoteAsync(_remoteRelative, _offset);
+            var saved = items.Where(job => job.Id > _lastCompletedId && job.State == FileJobState.Completed).ToArray();
+            if (saved.Length == 0) return;
+            _lastCompletedId = saved.Max(job => job.Id);
+            if (saved.Any(job => !job.Upload) && !_readingLocal && LocalFiles.SelectedItems.Count == 0)
+                _ = ReadLocalAsync(_localPath);
+            if (saved.Any(job => job.Upload) && RemoteFiles.SelectedItems.Count == 0)
+                _ = ReadRemoteAsync(_remoteRelative, _offset);
         }
     }
 
-    internal static double Percentage(long bytes, long total, bool complete) =>
-        complete ? 100 : total <= 0 ? 0 : Math.Clamp(100.0 * bytes / total, 0, 99.99);
+    internal static double Percentage(decimal bytes, decimal total, bool complete) =>
+        complete ? 100 : total <= 0 ? 0 : Math.Clamp((double)(100 * bytes / total), 0, 99.99);
 
-    internal static string SpeedAndTime(double speed, long remaining)
+    internal static string SpeedAndTime(double speed, double remaining)
     {
         var eta = remaining > 0 && speed >= 1
             ? TimeSpan.FromSeconds(Math.Min(remaining / speed, TimeSpan.FromDays(365).TotalSeconds)) : (TimeSpan?)null;
@@ -539,7 +602,8 @@ public sealed partial class FileTransferPage : Page
         return $"{speed / 1_000_000:0.00} MB/s  ·  {T("剩余约", "ETA")} {time}";
     }
 
-    internal static string DisplaySize(long size) => size >= 1_000_000_000 ? $"{size / 1e9:0.00} GB"
+    internal static string DisplaySize(long size) => size >= 1_000_000_000_000 ? $"{size / 1e12:0.00} TB"
+        : size >= 1_000_000_000 ? $"{size / 1e9:0.00} GB"
         : size >= 1_000_000 ? $"{size / 1e6:0.00} MB"
         : size >= 1000 ? $"{size / 1000.0:0.00} KB" : $"{size} B";
 
@@ -560,7 +624,7 @@ public sealed partial class FileTransferPage : Page
         "denied" => T("远端文件传输权限或方向受限。", "The file transfer permission or direction is restricted."),
         "target" => T("无法访问目标路径。", "Unable to access the destination path."),
         "source" or "changed" => T("源文件已变更或不可读。", "The source file changed or could not be read."),
-        "size" => T("文件超过当前传输大小上限。", "The file exceeds the current size limit."),
+        "size" => T("远端拒绝了该文件大小。", "The remote device rejected this file size."),
         "busy" => T("远端文件队列已满。", "The remote transfer queue is full."),
         "timeout" => T("等待远端应答超时。", "The remote device did not respond in time."),
         _ => T("传输中断或文件未能保存。", "The transfer stopped or the file could not be saved.")
@@ -584,9 +648,10 @@ public sealed class FileTransferJobRow : INotifyPropertyChanged
     public string Title => (Current.Upload ? "↑ " : "↓ ") + Current.Name;
     public string Paths => $"{Current.Source}  →  {Current.Destination}";
     public double Percent => FileTransferPage.Percentage(Current.Bytes, Current.Size, Current.State == FileJobState.Completed);
+    public string PercentText => $"{Percent:0.00}%";
     public string CancelLabel => FileTransferPage.T("取消", "Cancel");
     public Visibility CancelVisibility => Current.Active ? Visibility.Visible : Visibility.Collapsed;
-    public string Metrics => $"{FileTransferPage.Status(Current)}  ·  {Percent:0.00}%  ·  " +
+    public string Metrics => $"{FileTransferPage.Status(Current)}  ·  " +
         $"{FileTransferPage.DisplaySize(Current.Bytes)} / {FileTransferPage.DisplaySize(Current.Size)}  ·  {FileTransferPage.SpeedAndTime(Current.Speed, Current.Size - Current.Bytes)}";
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -597,6 +662,7 @@ public sealed class FileTransferJobRow : INotifyPropertyChanged
         Current = next;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Paths)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Percent)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PercentText)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Metrics)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CancelVisibility)));
     }
