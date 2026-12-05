@@ -25,6 +25,17 @@ class OsmiumStrings {
   static const String defaultPreset = '默认';
   static const String presetNumberPrefix = '方案 ';
 
+  // Config export / import.
+  static const String exportConfig = '导出配置';
+  static const String importConfig = '导入配置';
+  static const String exportDialogTitle = '保存键位配置';
+  static const String importDialogTitle = '选择键位配置文件';
+  static const String configFileName = 'osmium-touch-layout.json';
+  static const String exportSuccess = '配置已导出';
+  static const String importSuccess = '配置已导入';
+  static const String exportFailed = '导出配置失败';
+  static const String importFailed = '导入失败，文件格式不正确';
+
   // Key picker.
   static const String pickKey = '选择按键';
   static const String singleKey = '单键';

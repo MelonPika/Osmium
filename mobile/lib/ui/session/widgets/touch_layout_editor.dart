@@ -1,9 +1,14 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../../../core/constants/osmium_strings.dart';
 import '../../../core/models/touch_key_layout.dart';
 import '../../../core/theme/osmium_theme.dart';
+import '../../../services/storage/touch_layout_store.dart';
 
 /// Result of the key picker: what a new or edited button does.
 class TouchBinding {
@@ -124,6 +129,9 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
   late List<TouchLayoutPreset> _presets = List.of(widget.presets);
   late String _activeId = widget.activeId;
 
+  /// Feedback shown inside the sheet; a SnackBar would be hidden behind it.
+  String? _notice;
+
   @override
   void didUpdateWidget(covariant TouchLayoutEditorSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -238,6 +246,64 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
     if (_presets.length <= 1) return;
     final presets = _presets.where((p) => p.id != _activeId).toList();
     _emit(presets, presets.first.id);
+  }
+
+  void _showNotice(String message) {
+    if (!mounted) return;
+    setState(() => _notice = message);
+  }
+
+  /// Writes every preset plus the current switches to a local JSON file.
+  Future<void> _exportConfig() async {
+    final config = TouchLayoutConfig(
+      presets: _presets,
+      activeId: _activeId,
+      enabled: _enabled,
+      gameMode: _gameMode,
+    );
+    try {
+      final path = await FilePicker.platform.saveFile(
+        dialogTitle: OsmiumStrings.exportDialogTitle,
+        fileName: OsmiumStrings.configFileName,
+        type: FileType.custom,
+        allowedExtensions: const ['json'],
+        bytes: utf8.encode(config.encode()),
+      );
+      if (path != null) _showNotice(OsmiumStrings.exportSuccess);
+    } catch (_) {
+      _showNotice(OsmiumStrings.exportFailed);
+    }
+  }
+
+  /// Restores presets and switches from a JSON file exported by this app.
+  Future<void> _importConfig() async {
+    final result = await FilePicker.platform.pickFiles(
+      dialogTitle: OsmiumStrings.importDialogTitle,
+      type: FileType.custom,
+      allowedExtensions: const ['json'],
+    );
+    final path = result?.files.firstOrNull?.path;
+    if (path == null) return;
+    try {
+      final config = TouchLayoutConfig.decode(await File(path).readAsString());
+      if (!mounted) return;
+      setState(() {
+        _presets = List.of(config.presets);
+        _activeId = config.activeId;
+        _enabled = config.enabled;
+        _gameMode = config.gameMode;
+        _notice = OsmiumStrings.importSuccess;
+      });
+      widget.onChanged(config.presets, config.activeId);
+      if (config.enabled != widget.enabled) {
+        widget.onEnabledChanged(config.enabled);
+      }
+      if (config.gameMode != widget.gameMode) {
+        widget.onGameModeChanged(config.gameMode);
+      }
+    } catch (_) {
+      _showNotice(OsmiumStrings.importFailed);
+    }
   }
 
   @override
@@ -377,6 +443,37 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
                     onPressed: _addButton,
                   ),
                 ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.save_outlined, size: 18),
+                        label: Text(OsmiumStrings.exportConfig),
+                        onPressed: _exportConfig,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.folder_open_outlined, size: 18),
+                        label: Text(OsmiumStrings.importConfig),
+                        onPressed: _importConfig,
+                      ),
+                    ),
+                  ],
+                ),
+                if (_notice != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      _notice!,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: colors.primary,
+                      ),
+                    ),
+                  ),
               ],
               ),
             ),
