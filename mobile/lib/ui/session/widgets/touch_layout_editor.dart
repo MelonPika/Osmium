@@ -97,6 +97,7 @@ class TouchLayoutEditorSheet extends StatefulWidget {
     required this.onEditingChanged,
     required this.onEnabledChanged,
     required this.onGameModeChanged,
+    required this.onClose,
   });
 
   final List<TouchLayoutPreset> presets;
@@ -112,6 +113,7 @@ class TouchLayoutEditorSheet extends StatefulWidget {
   final ValueChanged<bool> onEditingChanged;
   final ValueChanged<bool> onEnabledChanged;
   final ValueChanged<bool> onGameModeChanged;
+  final VoidCallback onClose;
 
   @override
   State<TouchLayoutEditorSheet> createState() => _TouchLayoutEditorSheetState();
@@ -314,24 +316,29 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
     final preset = _active;
 
     return _SessionDarkTheme(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.68,
-        ),
+      child: Align(
+        alignment: Alignment.centerRight,
         child: Container(
-          decoration: const BoxDecoration(
-            color: Color(0xEE151A24),
-            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-            border: Border(
-              top: BorderSide(
-                color: OsmiumColors.sessionGlassBorder,
-                width: 0.8,
-              ),
+          width: 320,
+          margin: EdgeInsets.only(
+            top: MediaQuery.paddingOf(context).top + 8,
+            right: 8,
+            bottom: 8,
+          ),
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.94,
+          ),
+          decoration: BoxDecoration(
+            color: const Color(0xEE151A24),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: OsmiumColors.sessionGlassBorder,
+              width: 0.8,
             ),
           ),
-          child: SafeArea(
+          child: SingleChildScrollView(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -347,6 +354,17 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
                   ),
                 ),
                 const Spacer(),
+                IconButton(
+                  icon: const Icon(Icons.close, size: 18),
+                  color: colors.onSurfaceVariantSummary,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 32,
+                    height: 32,
+                  ),
+                  onPressed: widget.onClose,
+                ),
+                const SizedBox(width: 4),
                 Text(
                   OsmiumStrings.showButtons,
                   style: TextStyle(color: colors.onSurfaceVariantSummary),
@@ -393,26 +411,25 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
                   onPressed: _deletePreset,
                 ),
               ),
-            Flexible(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  for (final button in preset.buttons)
-                    _ButtonRow(
-                      button: button,
-                      onRemove: () => _removeButton(button.id),
-                      onChanged: _updateButton,
+            ListView(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              children: [
+                for (final button in preset.buttons)
+                  _ButtonRow(
+                    button: button,
+                    onRemove: () => _removeButton(button.id),
+                    onChanged: _updateButton,
+                  ),
+                if (preset.buttons.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 18),
+                    child: Text(
+                      OsmiumStrings.emptyPreset,
+                      style: TextStyle(color: colors.onSurfaceVariantSummary),
                     ),
-                  if (preset.buttons.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 18),
-                      child: Text(
-                        OsmiumStrings.emptyPreset,
-                        style: TextStyle(color: colors.onSurfaceVariantSummary),
-                      ),
-                    ),
-                ],
-              ),
+                  ),
+              ],
             ),
                 const SizedBox(height: 8),
                 Row(
@@ -431,7 +448,7 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
                         label: Text(OsmiumStrings.editPictureButtons),
                         onPressed: () {
                           widget.onEditingChanged(true);
-                          Navigator.of(context).pop();
+                          widget.onClose();
                         },
                       ),
                     ),

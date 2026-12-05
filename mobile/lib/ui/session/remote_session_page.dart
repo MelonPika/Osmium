@@ -42,6 +42,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   bool _touchEnabled = false;
   bool _touchGameMode = true;
   String? _editingButtonId;
+  bool _touchEditorOpen = false;
 
   @override
   void initState() {
@@ -225,41 +226,9 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     _commitOrStageTouchLayout(presets);
   }
 
-  Future<void> _openTouchEditor() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      barrierColor: const Color(0xB3000000),
-      builder: (ctx) => TouchLayoutEditorSheet(
-        presets: _touchPresets,
-        activeId: _touchActiveId,
-        editing: _touchEditing,
-        enabled: _touchEnabled,
-        gameMode: _touchGameMode,
-        onChanged: (presets, activeId) {
-          unawaited(
-            _saveTouchLayouts(presets, activeId, enabled: _touchEnabled),
-          );
-        },
-        onEditingChanged: (editing) {
-          if (!mounted) return;
-          setState(() => _touchEditing = editing);
-        },
-        onEnabledChanged: (enabled) {
-          if (!mounted) return;
-          unawaited(
-            _saveTouchLayouts(_touchPresets, _touchActiveId, enabled: enabled),
-          );
-        },
-        onGameModeChanged: (gameMode) {
-          if (!mounted) return;
-          unawaited(
-            _saveTouchLayouts(_touchPresets, _touchActiveId, gameMode: gameMode),
-          );
-        },
-      ),
-    );
+  void _openTouchEditor() {
+    if (!mounted) return;
+    setState(() => _touchEditorOpen = true);
   }
 
   /// Long-pressing a button opens a narrow side panel; the picture stays
@@ -386,6 +355,14 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
+        if (_touchEditorOpen) {
+          setState(() => _touchEditorOpen = false);
+          return;
+        }
+        if (_editingButtonId != null) {
+          setState(() => _editingButtonId = null);
+          return;
+        }
         if (_chatOpen) {
           _closeChat();
           return;
@@ -433,7 +410,48 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
               onDisconnect: _exitSession,
               onRetry: _startConnect,
             ),
-            if (_editingButton != null)
+            if (_touchEditorOpen)
+              TouchLayoutEditorSheet(
+                presets: _touchPresets,
+                activeId: _touchActiveId,
+                editing: _touchEditing,
+                enabled: _touchEnabled,
+                gameMode: _touchGameMode,
+                onChanged: (presets, activeId) {
+                  unawaited(
+                    _saveTouchLayouts(presets, activeId, enabled: _touchEnabled),
+                  );
+                },
+                onEditingChanged: (editing) {
+                  if (!mounted) return;
+                  setState(() => _touchEditing = editing);
+                },
+                onEnabledChanged: (enabled) {
+                  if (!mounted) return;
+                  unawaited(
+                    _saveTouchLayouts(
+                      _touchPresets,
+                      _touchActiveId,
+                      enabled: enabled,
+                    ),
+                  );
+                },
+                onGameModeChanged: (gameMode) {
+                  if (!mounted) return;
+                  unawaited(
+                    _saveTouchLayouts(
+                      _touchPresets,
+                      _touchActiveId,
+                      gameMode: gameMode,
+                    ),
+                  );
+                },
+                onClose: () {
+                  if (!mounted) return;
+                  setState(() => _touchEditorOpen = false);
+                },
+              ),
+            if (_editingButton != null && !_touchEditorOpen)
               TouchButtonSidePanel(
                 button: _editingButton!,
                 onChanged: _updateEditingButton,
