@@ -1,4 +1,5 @@
 import '../constants/osmium_constants.dart';
+import '../constants/osmium_strings.dart';
 
 /// What a virtual on-screen button does when it is used (#11).
 enum TouchButtonAction {
@@ -249,21 +250,25 @@ const List<String> touchStickPalette = <String>['W', 'A', 'S', 'D'];
 String describeTouchButton(TouchButtonSpec button) {
   switch (button.action) {
     case TouchButtonAction.key:
-      return button.keyLabel.isEmpty ? '未绑定' : button.keyLabel;
+      return button.keyLabel.isEmpty ? OsmiumStrings.unbound : button.keyLabel;
     case TouchButtonAction.combo:
-      return button.comboLabels.isEmpty ? '未绑定' : button.comboLabels.join(' + ');
+      return button.comboLabels.isEmpty
+          ? OsmiumStrings.unbound
+          : button.comboLabels.join(' + ');
     case TouchButtonAction.mouse:
       switch (button.mouseButton) {
         case 1:
-          return '鼠标左键';
+          return OsmiumStrings.mouseLeft;
         case 2:
-          return '鼠标中键';
+          return OsmiumStrings.mouseMiddle;
         case 3:
-          return '鼠标右键';
+          return OsmiumStrings.mouseRight;
         default:
-          return '未绑定';
+          return OsmiumStrings.unbound;
       }
     case TouchButtonAction.joystick:
-      return button.stickLabels.isEmpty ? '摇杆' : button.stickLabels.join(' / ');
+      return button.stickLabels.isEmpty
+          ? OsmiumStrings.joystick
+          : button.stickLabels.join(' / ');
   }
 }

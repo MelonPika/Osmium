@@ -7,6 +7,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../../../core/constants/osmium_constants.dart';
+import '../../../core/constants/osmium_strings.dart';
 import '../../../core/models/host_status.dart';
 import '../../../core/models/osmium_settings.dart';
 import '../../../core/theme/osmium_motion.dart';
@@ -591,9 +592,9 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
             ),
           ),
         _LabeledRow(
-          label: '屏幕比例',
+          label: OsmiumStrings.screenRatio,
           child: _Segmented(
-            labels: const ['自适应', '拉伸', '原始'],
+            labels: OsmiumStrings.displayModes,
             selected: DisplayMode.values.indexOf(s.displayMode),
             onSelect: (i) => widget.onSettingsChanged(
               s.copyWith(displayMode: DisplayMode.values[i]),

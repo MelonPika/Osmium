@@ -418,6 +418,7 @@
   <data name="Session_VirtualSpeaker" xml:space="preserve"><value>Virtual Speaker</value></data>
   <data name="Session_VirtualMic" xml:space="preserve"><value>Virtual Microphone</value></data>
   <data name="Session_OutputVolume" xml:space="preserve"><value>Output volume</value></data>
+  <data name="Session_OutputVolumePercentFmt" xml:space="preserve"><value>{0}%</value></data>
   <data name="Session_MuteOutput" xml:space="preserve"><value>Mute remote audio (local only)</value></data>
   <data name="Session_LocalMicHeader" xml:space="preserve"><value>Local Capture Microphone</value></data>
   <data name="Session_MicDefaultFmt" xml:space="preserve"><value>{0} - System Default</value></data>

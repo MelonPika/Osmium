@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/constants/osmium_strings.dart';
 import '../../core/models/touch_key_layout.dart';
 
 /// Persists the virtual touch button layouts (#11).
@@ -93,11 +94,11 @@ const String defaultTouchLayoutId = 'default';
 List<TouchLayoutPreset> defaultTouchLayoutPresets() => [
       TouchLayoutPreset(
         id: defaultTouchLayoutId,
-        name: '默认',
+        name: OsmiumStrings.defaultPreset,
         buttons: [
           TouchButtonSpec(
             id: 'default-stick',
-            label: '摇杆',
+            label: OsmiumStrings.joystick,
             action: TouchButtonAction.joystick,
             stickLabels: touchStickPalette,
             x: 0.22,

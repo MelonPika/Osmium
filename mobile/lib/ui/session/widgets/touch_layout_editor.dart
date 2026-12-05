@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
+import '../../../core/constants/osmium_strings.dart';
 import '../../../core/models/touch_key_layout.dart';
 import '../../../core/theme/osmium_theme.dart';
 
@@ -28,12 +29,12 @@ class TouchBinding {
         return comboLabels.join('+');
       case TouchButtonAction.mouse:
         return mouseButton == 1
-            ? '左键'
+            ? OsmiumStrings.shortMouseLeft
             : mouseButton == 2
-                ? '中键'
-                : '右键';
+                ? OsmiumStrings.shortMouseMiddle
+                : OsmiumStrings.shortMouseRight;
       case TouchButtonAction.joystick:
-        return '摇杆';
+        return OsmiumStrings.joystick;
     }
   }
 }
@@ -152,7 +153,7 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
       if (preset.id == _activeId) return preset;
     }
     return _presets.isEmpty
-        ? const TouchLayoutPreset(id: 'default', name: '默认')
+        ? TouchLayoutPreset(id: 'default', name: OsmiumStrings.defaultPreset)
         : _presets.first;
   }
 
@@ -221,7 +222,9 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
   Future<void> _createPreset() async {
     final name = await showDialog<String>(
       context: context,
-      builder: (ctx) => _NameDialog(initial: '方案 ${_presets.length + 1}'),
+      builder: (ctx) => _NameDialog(
+        initial: '${OsmiumStrings.presetNumberPrefix}${_presets.length + 1}',
+      ),
     );
     if (name == null || name.trim().isEmpty || !mounted) return;
     final preset = TouchLayoutPreset(
@@ -268,7 +271,7 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
             Row(
               children: [
                 Text(
-                  '触屏键位',
+                  OsmiumStrings.touchLayoutTitle,
                   style: TextStyle(
                     color: colors.onSurface,
                     fontSize: 17,
@@ -276,7 +279,10 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
                   ),
                 ),
                 const Spacer(),
-                Text('显示按键', style: TextStyle(color: colors.onSurfaceVariantSummary)),
+                Text(
+                  OsmiumStrings.showButtons,
+                  style: TextStyle(color: colors.onSurfaceVariantSummary),
+                ),
                 Switch(
                   value: _enabled,
                   onChanged: (v) {
@@ -284,7 +290,10 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
                     widget.onEnabledChanged(v);
                   },
                 ),
-                Text('右手转向', style: TextStyle(color: colors.onSurfaceVariantSummary)),
+                Text(
+                  OsmiumStrings.gameMode,
+                  style: TextStyle(color: colors.onSurfaceVariantSummary),
+                ),
                 Switch(
                   value: _gameMode,
                   onChanged: (v) {
@@ -292,7 +301,10 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
                     widget.onGameModeChanged(v);
                   },
                 ),
-                Text('拖动布局', style: TextStyle(color: colors.onSurfaceVariantSummary)),
+                Text(
+                  OsmiumStrings.dragLayout,
+                  style: TextStyle(color: colors.onSurfaceVariantSummary),
+                ),
                 Switch(
                   value: _editing,
                   onChanged: (v) {
@@ -319,7 +331,7 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
                     ),
                   ActionChip(
                     avatar: const Icon(Icons.add, size: 18),
-                    label: const Text('新建方案'),
+                    label: Text(OsmiumStrings.newPreset),
                     onPressed: _createPreset,
                   ),
                 ],
@@ -331,7 +343,7 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
                 alignment: Alignment.centerRight,
                 child: TextButton.icon(
                   icon: const Icon(Icons.delete_outline, size: 18),
-                  label: const Text('删除当前方案'),
+                  label: Text(OsmiumStrings.deletePreset),
                   onPressed: _deletePreset,
                 ),
               ),
@@ -349,7 +361,7 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 18),
                       child: Text(
-                        '这个方案还没有按键，点下面的按钮添加。',
+                        OsmiumStrings.emptyPreset,
                         style: TextStyle(color: colors.onSurfaceVariantSummary),
                       ),
                     ),
@@ -361,7 +373,7 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet> {
                   width: double.infinity,
                   child: FilledButton.icon(
                     icon: const Icon(Icons.add),
-                    label: const Text('添加按键'),
+                    label: Text(OsmiumStrings.addButton),
                     onPressed: _addButton,
                   ),
                 ),
@@ -442,7 +454,7 @@ class _ButtonRow extends StatelessWidget {
             ),
             Row(
               children: [
-                const Text('大小', style: TextStyle(fontSize: 12)),
+                Text(OsmiumStrings.size, style: const TextStyle(fontSize: 12)),
                 Expanded(
                   child: Slider(
                     min: 0.06,
@@ -455,7 +467,7 @@ class _ButtonRow extends StatelessWidget {
             ),
             Row(
               children: [
-                const Text('透明度', style: TextStyle(fontSize: 12)),
+                Text(OsmiumStrings.opacity, style: const TextStyle(fontSize: 12)),
                 Expanded(
                   child: Slider(
                     min: 0.2,
@@ -496,20 +508,20 @@ class _NameDialogState extends State<_NameDialog> {
   Widget build(BuildContext context) {
     return _SessionDarkTheme(
       child: AlertDialog(
-        title: const Text('方案名称'),
+        title: Text(OsmiumStrings.presetName),
       content: TextField(
         controller: _controller,
         autofocus: true,
-        decoration: const InputDecoration(labelText: '名称'),
+        decoration: InputDecoration(labelText: OsmiumStrings.name),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
+          child: Text(OsmiumStrings.cancel),
         ),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(_controller.text),
-          child: const Text('确定'),
+          child: Text(OsmiumStrings.confirm),
         ),
       ],
       ),
@@ -560,7 +572,7 @@ class _KeyPickerSheetState extends State<_KeyPickerSheet> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '选择按键',
+                      OsmiumStrings.pickKey,
                       style: TextStyle(
                         color: colors.onSurface,
                         fontSize: 17,
@@ -568,12 +580,12 @@ class _KeyPickerSheetState extends State<_KeyPickerSheet> {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    const TabBar(
+                    TabBar(
                       tabs: [
-                        Tab(text: '单键'),
-                        Tab(text: '组合键'),
-                        Tab(text: '鼠标'),
-                        Tab(text: '摇杆'),
+                        Tab(text: OsmiumStrings.singleKey),
+                        Tab(text: OsmiumStrings.comboKey),
+                        Tab(text: OsmiumStrings.mouse),
+                        Tab(text: OsmiumStrings.joystick),
                       ],
                     ),
                     Flexible(
@@ -666,7 +678,11 @@ class _KeyPickerSheetState extends State<_KeyPickerSheet> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        for (final entry in const [(1, '鼠标左键'), (2, '鼠标中键'), (3, '鼠标右键')])
+        for (final entry in const [
+          (1, OsmiumStrings.mouseLeft),
+          (2, OsmiumStrings.mouseMiddle),
+          (3, OsmiumStrings.mouseRight),
+        ])
           ListTile(
             leading: const Icon(Icons.mouse),
             title: Text(entry.$2),

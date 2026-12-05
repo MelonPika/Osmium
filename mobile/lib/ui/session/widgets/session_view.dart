@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../../../core/constants/osmium_constants.dart';
+import '../../../core/constants/osmium_strings.dart';
 import '../../../core/models/host_status.dart';
 import '../../../core/models/osmium_settings.dart';
 import '../../../core/models/touch_key_layout.dart';
@@ -431,7 +432,7 @@ class _SessionViewState extends State<SessionView>
               ),
               SessionRailAction(
                 icon: Icons.gamepad_outlined,
-                label: '键位',
+                label: OsmiumStrings.keys,
                 active: widget.touchEnabled || widget.touchEditing,
                 onTap: widget.onOpenTouchEditor,
               ),

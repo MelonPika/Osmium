@@ -418,6 +418,7 @@
   <data name="Session_VirtualSpeaker" xml:space="preserve"><value>虚拟扬声器</value></data>
   <data name="Session_VirtualMic" xml:space="preserve"><value>虚拟麦克风</value></data>
   <data name="Session_OutputVolume" xml:space="preserve"><value>输出音量</value></data>
+  <data name="Session_OutputVolumePercentFmt" xml:space="preserve"><value>{0}%</value></data>
   <data name="Session_MuteOutput" xml:space="preserve"><value>静音远端声音（仅本机）</value></data>
   <data name="Session_LocalMicHeader" xml:space="preserve"><value>本地采集麦克风</value></data>
   <data name="Session_MicDefaultFmt" xml:space="preserve"><value>{0} - 系统默认</value></data>

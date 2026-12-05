@@ -1,0 +1,46 @@
+/// User-facing strings shared by the touch-key layout feature (#11) and the
+/// picture placement controls (#9).
+///
+/// These were previously inlined in widgets. Keeping them here makes them
+/// reusable (rail, editor, picker and overlay all show the same labels) and
+/// gives a single place to translate when localization is added.
+class OsmiumStrings {
+  OsmiumStrings._();
+
+  // Touch layout editor.
+  static const String touchLayoutTitle = '触屏键位';
+  static const String showButtons = '显示按键';
+  static const String gameMode = '右手转向';
+  static const String dragLayout = '拖动布局';
+  static const String newPreset = '新建方案';
+  static const String deletePreset = '删除当前方案';
+  static const String emptyPreset = '这个方案还没有按键，点下面的按钮添加。';
+  static const String addButton = '添加按键';
+  static const String presetName = '方案名称';
+  static const String name = '名称';
+  static const String cancel = '取消';
+  static const String confirm = '确定';
+  static const String size = '大小';
+  static const String opacity = '透明度';
+  static const String defaultPreset = '默认';
+  static const String presetNumberPrefix = '方案 ';
+
+  // Key picker.
+  static const String pickKey = '选择按键';
+  static const String singleKey = '单键';
+  static const String comboKey = '组合键';
+  static const String mouse = '鼠标';
+  static const String joystick = '摇杆';
+  static const String mouseLeft = '鼠标左键';
+  static const String mouseMiddle = '鼠标中键';
+  static const String mouseRight = '鼠标右键';
+  static const String shortMouseLeft = '左键';
+  static const String shortMouseMiddle = '中键';
+  static const String shortMouseRight = '右键';
+  static const String unbound = '未绑定';
+
+  // Session controls.
+  static const String keys = '键位';
+  static const String screenRatio = '屏幕比例';
+  static const List<String> displayModes = ['自适应', '拉伸', '原始'];
+}

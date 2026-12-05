@@ -109,10 +109,10 @@ public sealed partial class RemoteSessionWindow
     private void ApplyOutputVolumeLocalization()
     {
         MenuSubOutputVolume.Text = LocalizationService.GetString("Session_OutputVolume");
-        OutputVolume25Item.Text = "25%";
-        OutputVolume50Item.Text = "50%";
-        OutputVolume75Item.Text = "75%";
-        OutputVolume100Item.Text = "100%";
+        OutputVolume25Item.Text = LocalizationService.Format("Session_OutputVolumePercentFmt", 25);
+        OutputVolume50Item.Text = LocalizationService.Format("Session_OutputVolumePercentFmt", 50);
+        OutputVolume75Item.Text = LocalizationService.Format("Session_OutputVolumePercentFmt", 75);
+        OutputVolume100Item.Text = LocalizationService.Format("Session_OutputVolumePercentFmt", 100);
         MuteOutputMenuItem.Text = LocalizationService.GetString("Session_MuteOutput");
         UpdateOutputVolumeMenuState();
     }
