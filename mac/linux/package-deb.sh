@@ -37,7 +37,7 @@ for lib in "$bundle"/lib/*.so; do
   fi
 done
 
-version="$(awk '$1 == "version:" {sub(/\r$/, "", $2); print $2; exit}' "$repo/mac/pubspec.yaml")-6"
+version="$(awk '$1 == "version:" {sub(/\r$/, "", $2); print $2; exit}' "$repo/mac/pubspec.yaml")-7"
 dpkg --validate-version "$version"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT

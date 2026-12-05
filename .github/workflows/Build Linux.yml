@@ -43,7 +43,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libjsoncpp-dev \
             libavcodec-dev libavutil-dev libswscale-dev libpulse-dev \
-            libx11-xcb-dev libxrandr-dev libxfixes-dev libxtst-dev xvfb xauth
+            libx11-xcb-dev libxrandr-dev libxfixes-dev libxtst-dev \
+            libpipewire-0.3-dev libei-dev xvfb xauth
 
       - name: Set up Flutter
         run: |

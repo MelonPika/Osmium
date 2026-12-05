@@ -1018,7 +1018,7 @@ class HostSessionController extends ChangeNotifier {
           reliableUnderlyingTransport:
               attempt.relay != null || route.kcpEnabled,
         );
-        if (request.encrypted && Platform.isLinux) {
+        if (request.encrypted && (Platform.isLinux || Platform.isMacOS)) {
           attempt.fileWorkspace = HostFileWorkspace(
             aux,
             direct: () {
