@@ -7,6 +7,17 @@
 #include <poll.h>
 #include <unistd.h>
 
+#include <cctype>
+#include <cstdio>
+#include <csignal>
+#include <cstdlib>
+#include <dirent.h>
+#include <sys/wait.h>
+
+#ifdef OSMIUM_XKBCOMMON
+#include <xkbcommon/xkbcommon.h>
+#endif
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -24,6 +35,244 @@ constexpr char kScreenCast[] = "org.freedesktop.portal.ScreenCast";
 constexpr char kPortalSession[] = "org.freedesktop.portal.Session";
 constexpr guint32 kPointerAndKeyboard = 3;
 constexpr std::array<uint32_t, 5> kButtons{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, BTN_SIDE, BTN_EXTRA};
+
+// PC set-1 (Windows) scan code -> Linux evdev key code. The two are not the
+// same numbering: letters in particular live at different positions in evdev,
+// so a scan code cannot be used as an evdev code directly.
+constexpr uint32_t kSet1Base[0x59] = {
+    /* 0x00 */ 0,
+    /* 0x01 */ KEY_ESC,
+    /* 0x02 */ KEY_1,     /* 0x03 */ KEY_2,     /* 0x04 */ KEY_3,
+    /* 0x05 */ KEY_4,     /* 0x06 */ KEY_5,     /* 0x07 */ KEY_6,
+    /* 0x08 */ KEY_7,     /* 0x09 */ KEY_8,     /* 0x0A */ KEY_9,
+    /* 0x0B */ KEY_0,
+    /* 0x0C */ KEY_MINUS, /* 0x0D */ KEY_EQUAL, /* 0x0E */ KEY_BACKSPACE,
+    /* 0x0F */ KEY_TAB,
+    /* 0x10 */ KEY_Q,     /* 0x11 */ KEY_W,     /* 0x12 */ KEY_E,
+    /* 0x13 */ KEY_R,     /* 0x14 */ KEY_T,     /* 0x15 */ KEY_Y,
+    /* 0x16 */ KEY_U,     /* 0x17 */ KEY_I,     /* 0x18 */ KEY_O,
+    /* 0x19 */ KEY_P,     /* 0x1A */ KEY_LEFTBRACE, /* 0x1B */ KEY_RIGHTBRACE,
+    /* 0x1C */ KEY_ENTER, /* 0x1D */ KEY_LEFTCTRL,
+    /* 0x1E */ KEY_A,     /* 0x1F */ KEY_S,     /* 0x20 */ KEY_D,
+    /* 0x21 */ KEY_F,     /* 0x22 */ KEY_G,     /* 0x23 */ KEY_H,
+    /* 0x24 */ KEY_J,     /* 0x25 */ KEY_K,     /* 0x26 */ KEY_L,
+    /* 0x27 */ KEY_SEMICOLON, /* 0x28 */ KEY_APOSTROPHE,
+    /* 0x29 */ KEY_GRAVE, /* 0x2A */ KEY_LEFTSHIFT, /* 0x2B */ KEY_BACKSLASH,
+    /* 0x2C */ KEY_Z,     /* 0x2D */ KEY_X,     /* 0x2E */ KEY_C,
+    /* 0x2F */ KEY_V,     /* 0x30 */ KEY_B,     /* 0x31 */ KEY_N,
+    /* 0x32 */ KEY_M,     /* 0x33 */ KEY_COMMA, /* 0x34 */ KEY_DOT,
+    /* 0x35 */ KEY_SLASH,
+    /* 0x36 */ KEY_RIGHTSHIFT, /* 0x37 */ KEY_KPASTERISK,
+    /* 0x38 */ KEY_LEFTALT, /* 0x39 */ KEY_SPACE, /* 0x3A */ KEY_CAPSLOCK,
+    /* 0x3B */ KEY_F1,    /* 0x3C */ KEY_F2,    /* 0x3D */ KEY_F3,
+    /* 0x3E */ KEY_F4,    /* 0x3F */ KEY_F5,    /* 0x40 */ KEY_F6,
+    /* 0x41 */ KEY_F7,    /* 0x42 */ KEY_F8,    /* 0x43 */ KEY_F9,
+    /* 0x44 */ KEY_F10,
+    /* 0x45 */ KEY_NUMLOCK, /* 0x46 */ KEY_SCROLLLOCK,
+    /* 0x47 */ KEY_KP7,   /* 0x48 */ KEY_KP8,   /* 0x49 */ KEY_KP9,
+    /* 0x4A */ KEY_KPMINUS,
+    /* 0x4B */ KEY_KP4,   /* 0x4C */ KEY_KP5,   /* 0x4D */ KEY_KP6,
+    /* 0x4E */ KEY_KPPLUS,
+    /* 0x4F */ KEY_KP1,   /* 0x50 */ KEY_KP2,   /* 0x51 */ KEY_KP3,
+    /* 0x52 */ KEY_KP0,   /* 0x53 */ KEY_KPDOT,
+    /* 0x54 */ 0,         /* 0x55 */ 0,
+    /* 0x56 */ KEY_102ND,
+    /* 0x57 */ KEY_F11,   /* 0x58 */ KEY_F12,
+};
+
+// Letters keep their set-1 (== evdev) positions but are not contiguous in
+// evdev, so they need a lookup table.
+constexpr uint32_t kLetterEvdev[26] = {
+    KEY_A, KEY_B, KEY_C, KEY_D, KEY_E, KEY_F, KEY_G, KEY_H, KEY_I, KEY_J,
+    KEY_K, KEY_L, KEY_M, KEY_N, KEY_O, KEY_P, KEY_Q, KEY_R, KEY_S, KEY_T,
+    KEY_U, KEY_V, KEY_W, KEY_X, KEY_Y, KEY_Z,
+};
+
+/// Maps an ASCII code point to its US-layout evdev key code and reports
+/// whether Shift has to be held. Full-width punctuation and curly quotes are
+/// not mapped: a US layout has no key for them (Shift+comma is "<"), so they
+/// are pasted through the clipboard instead.
+uint32_t AsciiEvdevKey(uint32_t codePoint, bool& shift) {
+    shift = false;
+    if (codePoint >= 'a' && codePoint <= 'z') return kLetterEvdev[codePoint - 'a'];
+    if (codePoint >= 'A' && codePoint <= 'Z') {
+        shift = true;
+        return kLetterEvdev[codePoint - 'A'];
+    }
+    // The digit keys are not contiguous either: KEY_1..KEY_9 are 2..10 and
+    // KEY_0 is 11.
+    if (codePoint >= '1' && codePoint <= '9') return KEY_1 + (codePoint - '1');
+    if (codePoint == '0') return KEY_0;
+    // Punctuation on a US layout: the shifted character shares the key of the
+    // unshifted one, so the table carries whether Shift is needed.
+    struct Pair { uint32_t ch; uint32_t code; bool shift; };
+    static constexpr Pair kPairs[] = {
+        {' ', KEY_SPACE, false},     {'!', KEY_1, true},
+        {'"', KEY_APOSTROPHE, true}, {'#', KEY_3, true},
+        {'$', KEY_4, true},          {'%', KEY_5, true},
+        {'&', KEY_7, true},          {'\'', KEY_APOSTROPHE, false},
+        {'(', KEY_9, true},          {')', KEY_0, true},
+        {'*', KEY_8, true},          {'+', KEY_EQUAL, true},
+        {',', KEY_COMMA, false},     {'-', KEY_MINUS, false},
+        {'.', KEY_DOT, false},       {'/', KEY_SLASH, false},
+        {':', KEY_SEMICOLON, true},  {';', KEY_SEMICOLON, false},
+        {'<', KEY_COMMA, true},      {'=', KEY_EQUAL, false},
+        {'>', KEY_DOT, true},        {'?', KEY_SLASH, true},
+        {'@', KEY_2, true},          {'[', KEY_LEFTBRACE, false},
+        {'\\', KEY_BACKSLASH, false}, {']', KEY_RIGHTBRACE, false},
+        {'^', KEY_6, true},          {'_', KEY_MINUS, true},
+        {'`', KEY_GRAVE, false},     {'{', KEY_LEFTBRACE, true},
+        {'|', KEY_BACKSLASH, true},  {'}', KEY_RIGHTBRACE, true},
+        {'~', KEY_GRAVE, true},
+    };
+    for (const auto& pair : kPairs) {
+        if (pair.ch == codePoint) {
+            shift = pair.shift;
+            return pair.code;
+        }
+    }
+    switch (codePoint) {
+    case '\n': case '\r': return KEY_ENTER;
+    case '\t': return KEY_TAB;
+    case '\b': return KEY_BACKSPACE;
+    case 0x1B: return KEY_ESC;
+    default: return 0;
+    }
+}
+
+/// The xclip process that currently owns the X11 clipboard. xclip has to stay
+/// alive to own the selection, so it is started detached and fed through a
+/// pipe. Using xclip (an X11 client) instead of wl-copy keeps the paste from
+/// creating a Wayland surface, which would flash a window on the desktop.
+pid_t g_clipboardOwner = -1;
+
+/// Reads the clipboard back and compares it with [text].
+bool ClipboardHolds(const std::string& text) {
+    FILE* pipe = ::popen("xclip -selection clipboard -o 2>/dev/null", "r");
+    if (!pipe) return false;
+    std::string current;
+    char buffer[256];
+    while (std::fgets(buffer, sizeof(buffer), pipe)) current += buffer;
+    ::pclose(pipe);
+    while (!current.empty() && (current.back() == '\n' || current.back() == '\r'))
+        current.pop_back();
+    return current == text;
+}
+
+/// Kills every xclip process so that no stale owner keeps holding the
+/// clipboard. An owner left over from an earlier paste would make the next
+/// Ctrl+V deliver the text of that earlier paste.
+void KillClipboardOwners() {
+    if (g_clipboardOwner > 0) {
+        ::kill(g_clipboardOwner, SIGKILL);
+        g_clipboardOwner = -1;
+    }
+    DIR* proc = ::opendir("/proc");
+    if (!proc) return;
+    while (const dirent* entry = ::readdir(proc)) {
+        if (entry->d_type != DT_DIR && !std::isdigit(entry->d_name[0])) continue;
+        const std::string commPath = std::string("/proc/") + entry->d_name + "/comm";
+        FILE* comm = ::fopen(commPath.c_str(), "r");
+        if (!comm) continue;
+        char name[64] = {0};
+        if (std::fgets(name, sizeof(name), comm)) {
+            std::string trimmed(name);
+            while (!trimmed.empty() && (trimmed.back() == '\n' || trimmed.back() == ' '))
+                trimmed.pop_back();
+            if (trimmed == "xclip") {
+                // Kill directly: the previous owner has to be gone before the
+                // new one can claim the selection.
+                ::kill(static_cast<pid_t>(std::atoi(entry->d_name)), SIGKILL);
+            }
+        }
+        ::fclose(comm);
+    }
+    ::closedir(proc);
+}
+
+/// Copies text to the clipboard and waits until it really holds [text].
+bool PasteViaClipboard(const std::string& text) {
+    if (text.empty()) return false;
+    KillClipboardOwners();
+    // Reap the children of earlier copies so they do not pile up as zombies.
+    while (::waitpid(-1, nullptr, WNOHANG) > 0) { /* reap */ }
+    int pipeFds[2];
+    if (::pipe(pipeFds) != 0) return false;
+    const pid_t pid = ::fork();
+    if (pid < 0) {
+        ::close(pipeFds[0]);
+        ::close(pipeFds[1]);
+        return false;
+    }
+    if (pid == 0) {
+        // Child: feed the text to xclip, which then owns the X11 selection.
+        ::close(pipeFds[1]);
+        ::dup2(pipeFds[0], STDIN_FILENO);
+        ::close(pipeFds[0]);
+        const char* argv[] = {"xclip", "-selection", "clipboard", "-i", nullptr};
+        ::execvp("xclip", const_cast<char* const*>(argv));
+        ::_exit(127);
+    }
+    ::close(pipeFds[0]);
+    ssize_t written = 0;
+    while (written < static_cast<ssize_t>(text.size())) {
+        const ssize_t chunk = ::write(pipeFds[1], text.data() + written, text.size() - written);
+        if (chunk <= 0) break;
+        written += chunk;
+    }
+    ::close(pipeFds[1]);
+    if (written != static_cast<ssize_t>(text.size())) {
+        ::kill(pid, SIGKILL);
+        int status = 0;
+        ::waitpid(pid, &status, 0);
+        return false;
+    }
+    // xclip forks itself into the background: the process we started exits
+    // right away while a child keeps owning the selection.
+    for (int attempt = 0; attempt < 60; ++attempt) {
+        ::usleep(2 * 1000);
+        int status = 0;
+        if (::waitpid(pid, &status, WNOHANG) == pid) {
+            // The parent exited as expected; the child owns the selection.
+            break;
+        }
+    }
+    // Find the process that actually owns the clipboard now.
+    DIR* proc = ::opendir("/proc");
+    if (proc) {
+        while (const dirent* entry = ::readdir(proc)) {
+            if (entry->d_type != DT_DIR && !std::isdigit(entry->d_name[0])) continue;
+            const std::string commPath = std::string("/proc/") + entry->d_name + "/comm";
+            FILE* comm = ::fopen(commPath.c_str(), "r");
+            if (!comm) continue;
+            char name[64] = {0};
+            if (std::fgets(name, sizeof(name), comm)) {
+                std::string trimmed(name);
+                while (!trimmed.empty() && (trimmed.back() == '\n' || trimmed.back() == ' '))
+                    trimmed.pop_back();
+                if (trimmed == "xclip") {
+                    g_clipboardOwner = static_cast<pid_t>(std::atoi(entry->d_name));
+                    break;
+                }
+            }
+            ::fclose(comm);
+        }
+        ::closedir(proc);
+    }
+    // Read the clipboard back and make sure it holds exactly what we wrote.
+    // Without this a leftover owner could still answer Ctrl+V with the text of
+    // an earlier paste.
+    for (int attempt = 0; attempt < 25; ++attempt) {
+        ::usleep(4 * 1000);
+        if (ClipboardHolds(text)) {
+            g_message("Osmium paste: clipboard verified, owner pid=%d",
+                      static_cast<int>(g_clipboardOwner));
+            return true;
+        }
+    }
+    g_message("Osmium paste: clipboard holds unexpected content, skipping paste");
+    return false;
+}
 
 uint32_t EvdevKey(uint16_t vk, uint16_t scan, bool extended) {
     if (vk == 0x13) return KEY_PAUSE;
@@ -49,9 +298,10 @@ uint32_t EvdevKey(uint16_t vk, uint16_t scan, bool extended) {
         case 0x5d: return KEY_COMPOSE;
         default: break;
         }
-    } else if (scan > 0 && scan <= KEY_F12) {
-        // Linux evdev keycodes follow the PC set 1 scancodes for these keys.
-        return scan;
+    } else if (scan > 0 && scan < sizeof(kSet1Base) / sizeof(kSet1Base[0])) {
+        // A scan code is a PC set-1 code, not an evdev code: translate it.
+        const uint32_t code = kSet1Base[scan];
+        if (code) return code;
     }
     constexpr std::array<uint32_t, 26> letters{KEY_A, KEY_B, KEY_C, KEY_D, KEY_E, KEY_F,
         KEY_G, KEY_H, KEY_I, KEY_J, KEY_K, KEY_L, KEY_M, KEY_N, KEY_O, KEY_P, KEY_Q,
@@ -195,6 +445,83 @@ public:
         keys_[vk] = down ? code : 0;
     }
 
+    /// Types a whole UTF-8 string. Characters that have a keycode on the
+    /// current layout are typed one by one; the rest (CJK, full-width
+    /// punctuation) is pasted through the clipboard because a US layout has no
+    /// key for them.
+    void Text(const std::string& utf8) {
+        std::vector<uint32_t> codePoints;
+        if (!DecodeUtf8(utf8, codePoints)) return;
+        {
+            std::string shown;
+            for (uint32_t cp : codePoints) {
+                if (cp < 0x80) shown += static_cast<char>(cp);
+                else {
+                    char buffer[16];
+                    const int n = ::snprintf(buffer, sizeof(buffer), "<U+%04X>", cp);
+                    if (n > 0) shown.append(buffer, static_cast<size_t>(n));
+                }
+            }
+            g_message("Osmium text: %s", shown.c_str());
+        }
+        bool allMapped = true;
+        for (uint32_t codePoint : codePoints) {
+            bool shift = false;
+            const uint32_t code = codePoint < 0x80 ? AsciiEvdevKey(codePoint, shift)
+                                                  : KeycodeFor(codePoint, shift);
+            if (!code) { allMapped = false; break; }
+        }
+        if (!allMapped) {
+            // Paste the whole block through the clipboard instead.
+            if (!PasteViaClipboard(utf8)) return;
+            Combo(KEY_LEFTCTRL, KEY_V);
+            return;
+        }
+        for (uint32_t codePoint : codePoints) {
+            bool shift = false;
+            uint32_t code = 0;
+            if (codePoint < 0x80) {
+                code = AsciiEvdevKey(codePoint, shift);
+            } else {
+                code = KeycodeFor(codePoint, shift);
+                if (!code) continue;
+                code += 8;  // xkb keycodes are evdev codes plus 8.
+            }
+            if (!code) continue;
+            {
+                std::lock_guard lock(mutex_);
+                Dispatch();
+                auto* device = Device(EI_DEVICE_CAP_KEYBOARD);
+                if (!device) return;
+                if (shift) {
+                    ei_device_keyboard_key(device, KEY_LEFTSHIFT, true);
+                    Frame(device);
+                }
+                ei_device_keyboard_key(device, code, true);
+                ei_device_keyboard_key(device, code, false);
+                Frame(device);
+                if (shift) {
+                    ei_device_keyboard_key(device, KEY_LEFTSHIFT, false);
+                    Frame(device);
+                }
+            }
+        }
+    }
+
+    /// Presses a modifier plus a letter together (for Ctrl+V).
+    void Combo(uint32_t modifier, uint32_t letter) {
+        std::lock_guard lock(mutex_);
+        Dispatch();
+        auto* device = Device(EI_DEVICE_CAP_KEYBOARD);
+        if (!device) return;
+        ei_device_keyboard_key(device, modifier, true);
+        Frame(device);
+        ei_device_keyboard_key(device, letter, true);
+        ei_device_keyboard_key(device, letter, false);
+        ei_device_keyboard_key(device, modifier, false);
+        Frame(device);
+    }
+
     void Button(unsigned index, bool down) {
         if (index >= buttons_.size()) return;
         std::lock_guard lock(mutex_);
@@ -286,10 +613,68 @@ private:
 
     void Frame(ei_device* device) { ei_device_frame(device, ei_now(context_)); }
 
+    /// Maps a Unicode code point to the evdev key code that produces it on the
+    /// current layout, and reports whether that key needs Shift.
+    ///
+    /// A session that connects over EIS may not use the portal's
+    /// NotifyKeyboard methods, so the keymap is the only way to type
+    /// characters that have no keycode on the current layout.
+    uint32_t KeycodeFor(uint32_t codePoint, bool& shift) {
+        shift = false;
+#ifdef OSMIUM_XKBCOMMON
+        if (!keymap_) {
+            auto* device = Device(EI_DEVICE_CAP_KEYBOARD);
+            if (!device) return 0;
+            ei_keymap* map = ei_device_keyboard_get_keymap(device);
+            if (!map) return 0;
+            const int fd = ei_keymap_get_fd(map);
+            if (fd < 0) return 0;
+            // The keymap is handed over as an xkb text file; read it fully.
+            std::string text;
+            char buffer[4096];
+            ssize_t got = 0;
+            while ((got = ::read(fd, buffer, sizeof(buffer))) > 0)
+                text.append(buffer, static_cast<size_t>(got));
+            if (text.empty()) return 0;
+            xkb_context* context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+            if (!context) return 0;
+            xkb_keymap* parsed = xkb_keymap_new_from_string(context, text.c_str(),
+                XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS);
+            if (!parsed) {
+                xkb_context_unref(context);
+                return 0;
+            }
+            keymap_ = parsed;
+            xkb_context_ = context;
+        }
+        if (!keymap_) return 0;
+        for (xkb_keycode_t kc = xkb_keymap_min_keycode(keymap_);
+             kc <= xkb_keymap_max_keycode(keymap_); ++kc) {
+            for (int level = 0; level < 4; ++level) {
+                const xkb_keysym_t* syms = nullptr;
+                const int count = xkb_keymap_key_get_syms_by_level(keymap_, kc, 0, level, &syms);
+                for (int i = 0; i < count; ++i) {
+                    if (syms[i] != static_cast<xkb_keysym_t>(codePoint)) continue;
+                    shift = level > 0;
+                    return kc;
+                }
+            }
+        }
+        return 0;
+#else
+        (void)codePoint;
+        return 0;
+#endif
+    }
+
     ei* context_ = nullptr;
     std::mutex mutex_;
     std::atomic<bool> disconnected_{false};
     std::vector<ei_device*> devices_;
+#ifdef OSMIUM_XKBCOMMON
+    xkb_keymap* keymap_ = nullptr;
+    xkb_context* xkb_context_ = nullptr;
+#endif
     std::array<uint32_t, 256> keys_{};
     std::array<bool, kButtons.size()> buttons_{};
     uint32_t emulationSequence_ = 0;
@@ -326,6 +711,26 @@ struct PortalGrant {
         int index;
         g_variant_get(response, "(h)", &index);
         return g_unix_fd_list_get(fds, index, nullptr);
+    }
+    /// Types a Unicode code point through the portal's keysym channel. Unlike
+    /// the EIS keycode path this can express any character, so CJK text works.
+    bool NotifyKeysym(uint32_t codePoint) const {
+        if (!active.load()) return false;
+        const auto notify = [&](guint32 state) {
+            g_autoptr(GError) error = nullptr;
+            g_autoptr(GVariant) reply = g_dbus_connection_call_sync(bus, kPortal, kPortalPath,
+                kRemoteDesktop, "NotifyKeyboardKeysym",
+                g_variant_new("(oa{sv}iu)", session.c_str(),
+                    g_variant_new_array(G_VARIANT_TYPE("{sv}"), nullptr, 0),
+                    static_cast<gint32>(codePoint), state),
+                G_VARIANT_TYPE("()"), G_DBUS_CALL_FLAGS_NONE, 2000, nullptr, &error);
+            if (!reply && error)
+                g_warning("Osmium Wayland NotifyKeyboardKeysym: %s", error->message);
+            return reply != nullptr;
+        };
+        // The portal expects a press followed by a release for one character.
+        if (!notify(1)) return false;
+        return notify(0);
     }
     GDBusConnection* const bus;
     const std::string session;
@@ -576,6 +981,10 @@ public:
     void Key(uint16_t vk, uint16_t scan, bool down, bool extended) override {
         if (input_ && Available()) input_->Key(vk, scan, down, extended);
     }
+    void Text(const std::string& utf8) override {
+        if (utf8.empty() || !input_ || !Available()) return;
+        input_->Text(utf8);
+    }
     void Button(unsigned index, bool down) override {
         if (input_ && Available()) input_->Button(index, down);
     }
@@ -620,6 +1029,76 @@ void ReleaseWaylandPermissions() {
         previous = std::move(grant);
     }
     if (previous) previous->Close();
+}
+
+/// Restores a previously granted portal permission without showing any UI.
+/// Returns "ready" when the stored restore token is still valid, "unsupported"
+/// when there is nothing to restore or the token expired.
+std::string RestoreWaylandPermissions(bool input) {
+    g_autofree char* path = g_build_filename(g_get_user_config_dir(), "com.osmium.desktop",
+        input ? "wayland-control-token" : "wayland-view-token", nullptr);
+    g_autofree char* token = nullptr;
+    if (!g_file_get_contents(path, &token, nullptr, nullptr) || !token || !*token) return "unsupported";
+
+    g_autoptr(GDBusConnection) bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
+    if (!bus) return "unsupported";
+    g_autoptr(GCancellable) cancellable = g_cancellable_new();
+    const char* interface = input ? kRemoteDesktop : kScreenCast;
+
+    // A restore session reuses the stored token; the portal answers without
+    // prompting the user when the grant is still valid.
+    g_autofree char* sessionToken = g_uuid_string_random();
+    g_strdelimit(sessionToken, "-", '_');
+    GVariantBuilder options;
+    g_variant_builder_init(&options, G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add(&options, "{sv}", "session_handle_token", g_variant_new_string(sessionToken));
+    g_variant_builder_add(&options, "{sv}", "persist_mode", g_variant_new_uint32(2));
+    g_variant_builder_add(&options, "{sv}", "restore_token", g_variant_new_string(token));
+
+    RequestResult created;
+    if (!PortalRequest(bus, interface, "CreateSession", nullptr, options, cancellable, created))
+        return "unsupported";
+    const char* session;
+    if (!g_variant_lookup(created.values, "session_handle", "&s", &session) &&
+        !g_variant_lookup(created.values, "session_handle", "&o", &session)) return "unsupported";
+    auto current = std::make_shared<PortalGrant>(bus, session);
+
+    if (input) {
+        g_variant_builder_init(&options, G_VARIANT_TYPE_VARDICT);
+        g_variant_builder_add(&options, "{sv}", "types", g_variant_new_uint32(kPointerAndKeyboard));
+        g_variant_builder_add(&options, "{sv}", "persist_mode", g_variant_new_uint32(2));
+        g_variant_builder_add(&options, "{sv}", "restore_token", g_variant_new_string(token));
+        RequestResult selected;
+        if (!PortalRequest(bus, interface, "SelectDevices", session, options, cancellable, selected))
+            return "unsupported";
+    }
+    g_variant_builder_init(&options, G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add(&options, "{sv}", "types", g_variant_new_uint32(1));
+    g_variant_builder_add(&options, "{sv}", "multiple", g_variant_new_boolean(true));
+    g_variant_builder_add(&options, "{sv}", "cursor_mode", g_variant_new_uint32(4));
+    RequestResult selected;
+    if (!PortalRequest(bus, kScreenCast, "SelectSources", session, options, cancellable, selected))
+        return "unsupported";
+
+    g_variant_builder_init(&options, G_VARIANT_TYPE_VARDICT);
+    RequestResult started;
+    if (!PortalRequest(bus, interface, "Start", session, options, cancellable, started))
+        return "unsupported";
+    current->monitors = ReadMonitors(started.values);
+    if (current->monitors.empty()) return "unsupported";
+    if (input) {
+        guint32 devices = 0;
+        g_variant_lookup(started.values, "devices", "u", &devices);
+        current->input = std::make_unique<EisInput>();
+        if ((devices & kPointerAndKeyboard) != kPointerAndKeyboard ||
+            !current->input->Open(current->OpenFd(kRemoteDesktop, "ConnectToEIS", cancellable)))
+            return "unsupported";
+    }
+    {
+        std::lock_guard lock(grantMutex);
+        grant = std::move(current);
+    }
+    return "ready";
 }
 
 void RequestWaylandPermissions(bool input, std::function<void(const char*)> reply) {

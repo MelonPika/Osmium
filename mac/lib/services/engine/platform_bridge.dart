@@ -204,6 +204,11 @@ class PlatformBridge {
   Future<void> releaseHostPermissions() =>
       _invoke<void>('releaseHostPermissions');
 
+  /// Restores a previously granted remote-control permission without showing
+  /// any system dialog. Returns 'ready' when the permission came back.
+  Future<String?> restoreHostPermissions({bool input = true}) =>
+      _invoke<String>('restoreHostPermissions', {'input': input});
+
   Future<String?> systemProxyForUrl(String url) =>
       _invoke<String>('systemProxyForUrl', {'url': url});
 

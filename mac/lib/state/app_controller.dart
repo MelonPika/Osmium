@@ -268,6 +268,11 @@ class AppController extends ChangeNotifier {
     );
     host.fixedAccessCode = await secureStorage.loadFixedAccessCode();
     host.initializeTemporaryCode(await secureStorage.loadTemporaryCode());
+    if (_settings.hostRememberAuthorization) {
+      // Bring the previously granted remote-control permission back without
+      // asking the user to confirm the system dialog again.
+      await host.restoreAuthorization();
+    }
     await _applyProxyPolicy();
     accountService.useProxyPolicy(signaling.proxy);
     _history = await settingsRepo.loadHistory();

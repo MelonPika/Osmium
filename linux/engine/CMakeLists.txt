@@ -29,6 +29,7 @@ pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavcodec libavutil libswscal
 pkg_check_modules(XDESKTOP REQUIRED IMPORTED_TARGET x11 x11-xcb xcb xrandr xfixes xtst)
 pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
 pkg_check_modules(WAYLAND_HOST IMPORTED_TARGET gio-unix-2.0 libpipewire-0.3 libei-1.0)
+pkg_check_modules(XKBCOMMON IMPORTED_TARGET xkbcommon)
 
 add_library(osmium_linux_engine SHARED
   LinuxVideoDecoder.cpp
@@ -52,6 +53,10 @@ if(WAYLAND_HOST_FOUND)
   target_sources(osmium_linux_engine PRIVATE WaylandDesktop.cpp WaylandCapture.cpp)
   target_link_libraries(osmium_linux_engine PRIVATE PkgConfig::WAYLAND_HOST)
   target_compile_definitions(osmium_linux_engine PRIVATE OSMIUM_WAYLAND_HOST)
+endif()
+if(XKBCOMMON_FOUND)
+  target_link_libraries(osmium_linux_engine PRIVATE PkgConfig::XKBCOMMON)
+  target_compile_definitions(osmium_linux_engine PRIVATE OSMIUM_XKBCOMMON)
 endif()
 
 add_executable(osmium_linux_session_test EXCLUDE_FROM_ALL tests/LinuxSessionTest.cpp)

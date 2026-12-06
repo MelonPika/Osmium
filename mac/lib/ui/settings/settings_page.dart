@@ -684,6 +684,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               onChanged: (v) => save(s.copyWith(hostAllowQuickLaunch: v)),
             ),
           ),
+          _Row(
+            icon: CupertinoIcons.lock_shield,
+            title: '记住远程控制授权',
+            caption: '下次启动时自动恢复已授权的屏幕共享，不再重复确认',
+            trailing: _Switch(
+              label: '记住远程控制授权',
+              value: s.hostRememberAuthorization,
+              onChanged: (v) => save(s.copyWith(hostRememberAuthorization: v)),
+            ),
+          ),
         ],
       ),
     ];
