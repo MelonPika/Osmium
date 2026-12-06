@@ -401,8 +401,7 @@ public sealed partial class RemoteSessionWindow : Window
             RootSessionGrid.Background = (Brush)Application.Current.Resources["ApplicationPageBackgroundThemeBrush"];
         }
 
-        ExtendsContentIntoTitleBar = true;
-        SetTitleBar(AppTitleBar);
+        ImmersiveWindowHelper.SetCustomTitleBar(this, AppTitleBar);
         ImmersiveWindowHelper.EnsureTopInsetFixAttached(this);
 
         _hwnd = WindowNative.GetWindowHandle(this);
@@ -737,12 +736,8 @@ public sealed partial class RemoteSessionWindow : Window
                 {
                     _cachedStreamWidth = copy.VideoWidth;
                     _cachedStreamHeight = copy.VideoHeight;
-                    if (!_hasAdaptedToStreamAspect || copy.VideoWidth != _lastAutoSizedHostW ||
-                        copy.VideoHeight != _lastAutoSizedHostH)
-                    {
-                        TryAdaptWindowSizeToHostAspect(copy.VideoWidth, copy.VideoHeight,
-                            recenter: !_hasAdaptedToStreamAspect, markAdapted: true);
-                    }
+                    TryAdaptWindowSizeToHostAspect(copy.VideoWidth, copy.VideoHeight,
+                        recenter: !_hasAdaptedToStreamAspect, markAdapted: true);
                 }
 
                 RefreshTargetMouseSamplingHz();
@@ -811,7 +806,7 @@ public sealed partial class RemoteSessionWindow : Window
         }
 
         _clientHandle = handle;
-        PushDisplayModeToNative();
+        PushDisplayModeToNative(syncRotation: true);
         ApplyOutputVolume();
         _cursorShapeDel = shapeId =>
         {
@@ -889,15 +884,12 @@ public sealed partial class RemoteSessionWindow : Window
 
             if (nativeSizeChanged && dto.NativeWidth > 0 && dto.NativeHeight > 0)
             {
-                if (_targetCustomWidth <= 0 && _targetCustomHeight <= 0 &&
-                    _targetScalePercent > 0 && _targetScalePercent < 100)
+                if (_targetScalePercent > 0 && _targetScalePercent < 100)
                 {
-                    _targetCustomWidth = Math.Max(320,
-                        ((int)Math.Round(dto.NativeWidth * _targetScalePercent / 100.0)) & ~1);
-                    _targetCustomHeight = Math.Max(180,
-                        ((int)Math.Round(dto.NativeHeight * _targetScalePercent / 100.0)) & ~1);
-                    SendUpdatedVideoParams();
+                    (_targetCustomWidth, _targetCustomHeight) =
+                        ScaledVideoSize(dto.NativeWidth, dto.NativeHeight, _targetScalePercent / 100.0);
                 }
+                SendUpdatedVideoParams();
 
                 RebuildScaleOptions(dto.NativeWidth, dto.NativeHeight);
                 if (dto.StreamWidth > 0 && dto.StreamHeight > 0)

@@ -931,8 +931,10 @@ public sealed partial class P2PCoordinator : IDisposable
                     string peer = string.IsNullOrWhiteSpace(args.ClientName)
                         ? DeviceIdentity.FormatDeviceId(args.ClientDeviceId)
                         : args.ClientName;
+                    var confirmShell = ConfirmShellAsync;
                     auxChannel.EnablePortMappingHost((address, port, cancellation) =>
-                        confirmMapping(peer, address, port, cancellation));
+                        confirmMapping(peer, address, port, cancellation), confirmShell == null ? null :
+                        cancellation => confirmShell(peer, cancellation));
                 }
 
                 auxChannel.GetHostAllowsFileTransfer = () =>
@@ -1089,7 +1091,8 @@ public sealed partial class P2PCoordinator : IDisposable
                     return;
                 }
 
-                if (s.HostAllowPrivacyScreen && hostCfg.AllowInputControl != 0)
+                if (WindowsCompatibility.SupportsPrivacyScreen && s.HostAllowPrivacyScreen &&
+                    hostCfg.AllowInputControl != 0)
                 {
                     string? wallpaper = s.HostUsePrivacyWallpaper
                         ? Path.Combine(_settings.DataDirectory, WindowsWallpaperHelper.PrivacyWallpaperFileName)

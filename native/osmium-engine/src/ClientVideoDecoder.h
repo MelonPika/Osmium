@@ -65,6 +65,13 @@ namespace osmium
             m_NeedsRepaint.store(true, std::memory_order_relaxed);
         }
 
+        void SetViewRotation(int quarterTurns)
+        {
+            m_ViewQuarterTurns.store(quarterTurns >= 0 && quarterTurns < 4 ? quarterTurns : 0,
+                std::memory_order_relaxed);
+            m_NeedsRepaint.store(true, std::memory_order_relaxed);
+        }
+
         /// Pan for the original-resolution mode, in [-1, 1] of the hidden overflow
         /// (0 keeps the picture centred, +/-1 pins it to either edge).
         void SetViewPan(float panX, float panY)
@@ -149,7 +156,7 @@ namespace osmium
         bool RenderQuadSrvLocked(ID3D11ShaderResourceView* srv, int fw, int fh, bool srcHdr, UINT syncInterval,
                                  const OsmiumClientStats* stats);
         bool RenderBgraQuadLocked(int fw, int fh, bool srcHdr, UINT syncInterval, const OsmiumClientStats* stats);
-        D3D11_VIEWPORT ComputeVideoViewport(int frameW, int frameH) const;
+        D3D11_VIEWPORT ComputeVideoViewport(int frameW, int frameH, int quarterTurns) const;
         void DrawOverlay(const OsmiumClientStats& stats);
         void ResizeSwapChainIfNeeded(bool srcHdr);
         void RefreshClientHdrState(bool force = false);
@@ -268,6 +275,7 @@ namespace osmium
         int m_WindowWidth = 1280;
         int m_WindowHeight = 720;
         std::atomic<int> m_DisplayMode{0};
+        std::atomic<int> m_ViewQuarterTurns{0};
         std::atomic<float> m_ViewPanX{0.0f};
         std::atomic<float> m_ViewPanY{0.0f};
         std::atomic<bool> m_NeedsRepaint{false};

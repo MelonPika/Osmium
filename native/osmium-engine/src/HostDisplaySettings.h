@@ -11,7 +11,7 @@
 
 namespace osmium::displaysettings
 {
-    enum class Setting : int32_t { Scale = 1, RefreshRate = 2, Hdr = 3 };
+    enum class Setting : int32_t { Scale = 1, RefreshRate = 2, Hdr = 3, Orientation = 4 };
 
     struct HdrState
     {
@@ -50,6 +50,8 @@ namespace osmium::displaysettings
         std::vector<int> scales;
         int refreshRate = 0;
         std::vector<int> refreshRates;
+        int orientation = -1;
+        std::vector<int> orientations;
         HdrState hdr;
         std::wstring gdiName;
         DISPLAYCONFIG_PATH_INFO path{};
@@ -127,12 +129,24 @@ namespace osmium::displaysettings
         settings.mode.dmSize = sizeof(DEVMODEW);
         if (EnumDisplaySettingsExW(gdiName.c_str(), ENUM_CURRENT_SETTINGS, &settings.mode, 0))
         {
+            if ((settings.mode.dmFields & DM_DISPLAYORIENTATION) && settings.mode.dmDisplayOrientation <= DMDO_270)
+                settings.orientation = static_cast<int>(settings.mode.dmDisplayOrientation);
             settings.refreshRate = static_cast<int>(settings.mode.dmDisplayFrequency);
+            std::array<bool, 4> canRotate{};
             for (DWORD i = 0; i < 1024; ++i)
             {
                 DEVMODEW candidate{};
                 candidate.dmSize = sizeof(candidate);
-                if (!EnumDisplaySettingsExW(gdiName.c_str(), i, &candidate, 0)) break;
+                if (!EnumDisplaySettingsExW(gdiName.c_str(), i, &candidate, EDS_ROTATEDMODE)) break;
+                if (settings.orientation >= 0 && (candidate.dmFields & DM_DISPLAYORIENTATION) &&
+                    candidate.dmDisplayOrientation <= DMDO_270 &&
+                    candidate.dmBitsPerPel == settings.mode.dmBitsPerPel)
+                {
+                    const bool swap = ((candidate.dmDisplayOrientation ^ settings.mode.dmDisplayOrientation) & 1) != 0;
+                    if (candidate.dmPelsWidth == (swap ? settings.mode.dmPelsHeight : settings.mode.dmPelsWidth) &&
+                        candidate.dmPelsHeight == (swap ? settings.mode.dmPelsWidth : settings.mode.dmPelsHeight))
+                        canRotate[candidate.dmDisplayOrientation] = true;
+                }
                 if (candidate.dmPelsWidth == settings.mode.dmPelsWidth &&
                     candidate.dmPelsHeight == settings.mode.dmPelsHeight &&
                     candidate.dmDisplayOrientation == settings.mode.dmDisplayOrientation &&
@@ -145,6 +159,12 @@ namespace osmium::displaysettings
             std::sort(rates.begin(), rates.end());
             rates.erase(std::unique(rates.begin(), rates.end()), rates.end());
             if (rates.size() > 24) rates.resize(24);
+            if (settings.orientation >= 0)
+            {
+                canRotate[settings.orientation] = true;
+                for (size_t i = 0; i < canRotate.size(); ++i)
+                    if (canRotate[i]) settings.orientations.push_back(static_cast<int>(i));
+            }
         }
 
         settings.hdr = ReadHdr(path->targetInfo);
@@ -163,15 +183,26 @@ namespace osmium::displaysettings
             dpi.relative = static_cast<int>(it - settings.scales.begin()) - settings.scaleOrigin;
             return DisplayConfigSetDeviceInfo(&dpi.header) == ERROR_SUCCESS;
         }
-        if (setting == Setting::RefreshRate)
+        if (setting == Setting::RefreshRate || setting == Setting::Orientation)
         {
-            const auto& rates = settings.refreshRates;
-            if (!std::binary_search(rates.begin(), rates.end(), value)) return false;
-            if (settings.refreshRate == value) return true;
             DEVMODEW mode = settings.mode;
             mode.dmFields &= DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL | DM_DISPLAYORIENTATION | DM_DISPLAYFLAGS;
-            mode.dmFields |= DM_DISPLAYFREQUENCY;
-            mode.dmDisplayFrequency = static_cast<DWORD>(value);
+            if (setting == Setting::RefreshRate)
+            {
+                if (!std::binary_search(settings.refreshRates.begin(), settings.refreshRates.end(), value)) return false;
+                if (settings.refreshRate == value) return true;
+                mode.dmFields |= DM_DISPLAYFREQUENCY;
+                mode.dmDisplayFrequency = static_cast<DWORD>(value);
+            }
+            else
+            {
+                if (!std::binary_search(settings.orientations.begin(), settings.orientations.end(), value)) return false;
+                if (settings.orientation == value) return true;
+                if (((settings.orientation ^ value) & 1) != 0)
+                    std::swap(mode.dmPelsWidth, mode.dmPelsHeight);
+                mode.dmDisplayOrientation = static_cast<DWORD>(value);
+                mode.dmFields |= DM_DISPLAYORIENTATION | DM_PELSWIDTH | DM_PELSHEIGHT;
+            }
             const auto* device = settings.gdiName.c_str();
             return ChangeDisplaySettingsExW(device, &mode, nullptr, CDS_TEST, nullptr) == DISP_CHANGE_SUCCESSFUL &&
                    ChangeDisplaySettingsExW(device, &mode, nullptr, CDS_UPDATEREGISTRY, nullptr) == DISP_CHANGE_SUCCESSFUL;

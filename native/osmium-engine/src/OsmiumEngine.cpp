@@ -251,11 +251,6 @@ namespace
     HostVideoSettings ApplyHostVideoLimits(const OsmiumHostConfig& config, HostVideoSettings settings,
                                            int32_t route)
     {
-        const auto limitDimension = [](int32_t value, int32_t limit)
-        {
-            if (limit <= 0) return std::max(0, value);
-            return value > 0 ? std::min(value, limit) : limit;
-        };
         constexpr int32_t supportedMaxFps = 240;
         constexpr int32_t supportedRelayMaxBitrateKbps = 16000;
         const int32_t supportedMaxBitrateKbps =
@@ -267,8 +262,8 @@ namespace
         const int32_t maxBitrateKbps = std::clamp(
             config.maxBitrateKbps > 0 ? config.maxBitrateKbps : supportedMaxBitrateKbps, 500, supportedMaxBitrateKbps);
 
-        settings.width = limitDimension(settings.width, config.maxWidth);
-        settings.height = limitDimension(settings.height, config.maxHeight);
+        settings.width = std::max(0, settings.width);
+        settings.height = std::max(0, settings.height);
         settings.fps = std::clamp(settings.fps > 0 ? settings.fps : HostVideoSettings{}.fps, 10, maxFps);
         settings.bitrateKbps = std::clamp(
             settings.bitrateKbps > 0 ? settings.bitrateKbps : HostVideoSettings{}.bitrateKbps,
@@ -431,10 +426,12 @@ namespace
         };
         response << "{\"systemDisplay\":{\"index\":" << index << ",\"token\":" << settings.token
                  << ",\"scale\":" << settings.scale << ",\"refreshRate\":" << settings.refreshRate
+                 << ",\"orientation\":" << settings.orientation
                  << ",\"hdrSupported\":" << (settings.hdr.supported ? "true" : "false")
                  << ",\"hdrEnabled\":" << (settings.hdr.enabled ? "true" : "false");
         writeList("scales", settings.scales);
         writeList("refreshRates", settings.refreshRates);
+        writeList("orientations", settings.orientations);
         response << "}}";
         const std::string json = response.str();
         std::vector<uint8_t> packet(sizeof(proto::AppPacketHeader) + json.size(), 0);
@@ -1399,6 +1396,22 @@ namespace
                 : video::kWanFullProfile;
             int maxW = settings.width;
             int maxH = settings.height;
+            const auto orientBox = [&](int& width, int& height)
+            {
+                if (width > 0 && height > 0 && capW != capH && (width < height) != (capW < capH))
+                    std::swap(width, height);
+            };
+            const auto limitAxis = [](int current, int limit)
+            {
+                if (limit <= 0) return current;
+                return current > 0 ? std::min(current, limit) : limit;
+            };
+            orientBox(maxW, maxH);
+            int hostMaxW = ctx->config.maxWidth;
+            int hostMaxH = ctx->config.maxHeight;
+            orientBox(hostMaxW, hostMaxH);
+            maxW = limitAxis(maxW, hostMaxW);
+            maxH = limitAxis(maxH, hostMaxH);
             int outFps = settings.fps;
             const int hostRefreshHz = ctx->capture.GetRefreshRate();
             if (ctx->capture.HasDesktopDuplication() && hostRefreshHz >= 24 && outFps > hostRefreshHz)
@@ -1410,20 +1423,18 @@ namespace
             if (nextWanProfile < video::kWanFullProfile)
             {
                 const auto& profile = video::kWanVideoProfiles[nextWanProfile];
-                const bool hasRequestedSize = maxW > 0 && maxH > 0;
-                maxW = hasRequestedSize ? std::min(maxW, profile.width) : profile.width;
-                maxH = hasRequestedSize ? std::min(maxH, profile.height) : profile.height;
+                int profileW = profile.width;
+                int profileH = profile.height;
+                orientBox(profileW, profileH);
+                maxW = limitAxis(maxW, profileW);
+                maxH = limitAxis(maxH, profileH);
                 outFps = std::min(outFps, profile.fps);
             }
-            int outW = capW;
-            int outH = capH;
-            if (maxW > 0 && maxH > 0 && (capW > maxW || capH > maxH))
-            {
-                const double scale = std::min(static_cast<double>(maxW) / capW,
-                                              static_cast<double>(maxH) / capH);
-                outW = std::max(256, static_cast<int>(capW * scale) & ~1);
-                outH = std::max(144, static_cast<int>(capH * scale) & ~1);
-            }
+            const double scale = std::min({
+                1.0, maxW > 0 ? static_cast<double>(maxW) / capW : 1.0,
+                maxH > 0 ? static_cast<double>(maxH) / capH : 1.0});
+            const int outW = std::max(2, static_cast<int>(capW * scale) & ~1);
+            const int outH = std::max(2, static_cast<int>(capH * scale) & ~1);
             if (!ctx->encoder.Initialize(capW, capH, outW, outH, outFps, openBitrateKbps, codecPref,
                                          ctx->config.encoderPreference, effectiveHdr, settings.yuv444, captureDevice,
                                          ctx->preferredEncoderGpuId, allowGpuEncoderInput && !effectiveHdr,
@@ -5813,7 +5824,7 @@ OSMIUM_API void Osmium_StopHostSession(void* hostHandle)
 
 OSMIUM_API void Osmium_HostAllowPrivacyScreen(void* hostHandle, const wchar_t* wallpaperPath)
 {
-    if (!hostHandle) return;
+    if (!hostHandle || !HostPrivacyScreen::IsSupported()) return;
     auto* ctx = static_cast<HostSessionContext*>(hostHandle);
     if (!ctx->config.allowInputControl) return;
     {
@@ -6057,6 +6068,14 @@ OSMIUM_API void Osmium_ClientSetViewPan(void* clientHandle, float panX, float pa
     if (!clientHandle) return;
     auto* ctx = static_cast<EmbeddedClientContext*>(clientHandle);
     ctx->decoder.SetViewPan(panX, panY);
+    ctx->queueCv.notify_all();
+}
+
+OSMIUM_API void Osmium_ClientSetViewRotation(void* clientHandle, int32_t quarterTurns)
+{
+    if (!clientHandle) return;
+    auto* ctx = static_cast<EmbeddedClientContext*>(clientHandle);
+    ctx->decoder.SetViewRotation(quarterTurns);
     ctx->queueCv.notify_all();
 }
 

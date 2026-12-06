@@ -17,18 +17,22 @@ internal sealed class PortMappingHost : IDisposable
 
     private readonly AuxTransferChannel _channel;
     private readonly Func<string, int, CancellationToken, Task<bool>> _approve;
+    private readonly Func<CancellationToken, Task<bool>>? _approveShell;
     private readonly CancellationTokenSource _stop = new();
     private readonly object _gate = new();
     private readonly Dictionary<uint, (string Address, int Port)> _rules = new();
     private readonly Dictionary<uint, Connection> _connections = new();
+    private uint? _shellRule;
     private uint? _pendingRule;
     private bool _approvalVisible;
     private bool _closed;
 
-    internal PortMappingHost(AuxTransferChannel channel, Func<string, int, CancellationToken, Task<bool>> approve)
+    internal PortMappingHost(AuxTransferChannel channel, Func<string, int, CancellationToken, Task<bool>> approve,
+        Func<CancellationToken, Task<bool>>? approveShell)
     {
         _channel = channel;
         _approve = approve;
+        _approveShell = approveShell;
         channel.PortPacketReceived = ReceiveAsync;
     }
 
@@ -54,7 +58,20 @@ internal sealed class PortMappingHost : IDisposable
                         _pendingRule = id;
                     }
                 }
-                _ = valid ? AuthorizeAsync(id, address, port) : ResultAsync(Command.Allowed, id, 2);
+                _ = valid ? AuthorizeAsync(id, address, port, shell: false) : ResultAsync(Command.Allowed, id, 2);
+                return true;
+            case Command.AllowShell when packet.Length == 5:
+                bool offer;
+                lock (_gate)
+                {
+                    offer = _approveShell != null && !_closed && !_approvalVisible && _shellRule == null && !_rules.ContainsKey(id);
+                    if (offer)
+                    {
+                        _pendingRule = id;
+                        _approvalVisible = true;
+                    }
+                }
+                _ = offer ? AuthorizeAsync(id, "127.0.0.1", 22, shell: true) : ResultAsync(Command.Allowed, id, 2);
                 return true;
             case Command.Stop when packet.Length == 5:
                 StopRule(id);
@@ -96,17 +113,28 @@ internal sealed class PortMappingHost : IDisposable
         return false;
     }
 
-    private async Task AuthorizeAsync(uint id, string address, int port)
+    private async Task AuthorizeAsync(uint id, string address, int port, bool shell)
     {
         bool allowed;
-        try { allowed = await _approve(address, port, _stop.Token).ConfigureAwait(false); }
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+            if (shell) timeout.CancelAfter(TimeSpan.FromSeconds(55));
+            allowed = shell ? await _approveShell!(timeout.Token).ConfigureAwait(false) :
+                await _approve(address, port, timeout.Token).ConfigureAwait(false);
+            allowed &= !timeout.IsCancellationRequested;
+        }
         catch { allowed = false; }
         lock (_gate)
         {
             _approvalVisible = false;
             if (_closed || _pendingRule != id) return;
             _pendingRule = null;
-            if (allowed) _rules[id] = (address, port);
+            if (allowed)
+            {
+                _rules[id] = (address, port);
+                if (shell) _shellRule = id;
+            }
         }
         if (!await ResultAsync(Command.Allowed, id, allowed ? 0 : 1).ConfigureAwait(false))
             StopRule(id);
@@ -118,6 +146,7 @@ internal sealed class PortMappingHost : IDisposable
         lock (_gate)
         {
             if (_pendingRule == id) _pendingRule = null;
+            if (_shellRule == id) _shellRule = null;
             _rules.Remove(id);
             sockets = _connections.Where(pair => pair.Value.Rule == id).Select(pair => pair.Key).ToArray();
         }
@@ -135,6 +164,7 @@ internal sealed class PortMappingHost : IDisposable
             {
                 connection = new Connection(rule);
                 _connections[id] = connection;
+                if (_shellRule == rule) _rules.Remove(rule);
             }
             else target = default;
         }

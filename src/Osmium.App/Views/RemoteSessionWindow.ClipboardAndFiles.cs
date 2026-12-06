@@ -17,6 +17,7 @@ public sealed partial class RemoteSessionWindow : Window
     private OsmiumAuxDataDelegate? _auxDataDel;
     private AuxTransferChannel? _auxChannel;
     private PortMappingClient? _portMapping;
+    private ShellAssistanceWindow? _shellAssistance;
     private FileWorkspace? _fileWorkspace;
     private FileWorkspaceQueue? _workspaceQueue;
     private int _uploadRoute;
@@ -238,6 +239,12 @@ public sealed partial class RemoteSessionWindow : Window
 
     private void DisposeAuxTransferChannel()
     {
+        var shell = Interlocked.Exchange(ref _shellAssistance, null);
+        if (shell != null)
+        {
+            if (DispatcherQueue.HasThreadAccess) shell.Close();
+            else DispatcherQueue.TryEnqueue(shell.Close);
+        }
         Interlocked.Exchange(ref _portMapping, null)?.Dispose();
         Interlocked.Exchange(ref _workspaceQueue, null)?.Dispose();
         Interlocked.Exchange(ref _fileWorkspace, null)?.Dispose();
@@ -247,6 +254,20 @@ public sealed partial class RemoteSessionWindow : Window
             ch.TransferProgressChanged -= OnAuxTransferProgressChanged;
             ch.Dispose();
         }
+    }
+
+    private void OpenShellAssistance_Click(object sender, RoutedEventArgs args)
+    {
+        if (PortMapping is not { } mapping) return;
+        if (_shellAssistance is { } open)
+        {
+            open.Activate();
+            return;
+        }
+        var window = new ShellAssistanceWindow(mapping, _launchArgs.TargetDeviceId);
+        _shellAssistance = window;
+        window.Closed += (_, _) => Interlocked.CompareExchange(ref _shellAssistance, null, window);
+        window.Activate();
     }
 
     private void SendAuxFeatureConfig(bool force = true)

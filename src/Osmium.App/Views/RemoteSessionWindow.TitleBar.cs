@@ -504,6 +504,7 @@ public sealed partial class RemoteSessionWindow : Window
     private void TryAdaptWindowSizeToHostAspect(int hostW, int hostH, bool recenter, bool markAdapted)
     {
         if (_isClosed || _appWindow == null || _hasRememberedWindowSize || _isFullscreen || hostW < 64 || hostH < 64) return;
+        if ((_viewQuarterTurns & 1) != 0) (hostW, hostH) = (hostH, hostW);
 
         if (_appWindow.Presenter is OverlappedPresenter op && op.State != OverlappedPresenterState.Restored)
         {
@@ -565,8 +566,11 @@ public sealed partial class RemoteSessionWindow : Window
             {
                 int overheadW = Math.Max(0, (wr.Right - wr.Left) - (cr.Right - cr.Left));
                 int overheadH = Math.Max(0, (wr.Bottom - wr.Top) - (cr.Bottom - cr.Top));
-                SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, targetClientW + overheadW, targetClientH + overheadH,
-                    SwpNoMove | SwpNoZOrder | SwpNoActivate);
+                int outerW = Math.Min(workArea.Width, targetClientW + overheadW);
+                int outerH = Math.Min(workArea.Height, targetClientH + overheadH);
+                int left = Math.Clamp(wr.Left, workArea.X, workArea.X + workArea.Width - outerW);
+                int top = Math.Clamp(wr.Top, workArea.Y, workArea.Y + workArea.Height - outerH);
+                SetWindowPos(_hwnd, IntPtr.Zero, left, top, outerW, outerH, SwpNoZOrder | SwpNoActivate);
             }
             else
             {
@@ -594,6 +598,7 @@ public sealed partial class RemoteSessionWindow : Window
     {
         if (_isClosed || _isFullscreen || _hasRememberedWindowSize || _hwnd == IntPtr.Zero || _appWindow == null || hostW <= 0 || hostH <= 0)
             return;
+        if (_lastAutoSizedHostW != hostW || _lastAutoSizedHostH != hostH) return;
         if (_appWindow.Presenter is OverlappedPresenter op && op.State != OverlappedPresenterState.Restored)
             return;
 
@@ -612,9 +617,15 @@ public sealed partial class RemoteSessionWindow : Window
 
         if (GetWindowRect(_hwnd, out var wr))
         {
+            var displayArea = DisplayArea.GetFromWindowId(_appWindow.Id, DisplayAreaFallback.Primary);
+            if (displayArea == null) return;
+            var workArea = displayArea.WorkArea;
             int curWinW = wr.Right - wr.Left;
-            int newWinH = Math.Max(320, (wr.Bottom - wr.Top) + deltaH);
-            SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, curWinW, newWinH, SwpNoMove | SwpNoZOrder | SwpNoActivate);
+            int currentWinH = wr.Bottom - wr.Top;
+            int newWinH = Math.Min((int)Math.Floor(workArea.Height * 0.90), Math.Max(320, currentWinH + deltaH));
+            if (newWinH == currentWinH || newWinH <= 0) return;
+            int top = Math.Clamp(wr.Top, workArea.Y, workArea.Y + workArea.Height - newWinH);
+            SetWindowPos(_hwnd, IntPtr.Zero, wr.Left, top, curWinW, newWinH, SwpNoZOrder | SwpNoActivate);
             if (recenter)
             {
                 WindowManagerHelper.CenterWindowOnScreen(_appWindow, curWinW, newWinH);
@@ -683,14 +694,26 @@ public sealed partial class RemoteSessionWindow : Window
 
     private sealed record ScaleOption(string Label, int Percent, int TargetW, int TargetH);
 
+    private static (int Width, int Height) ScaledVideoSize(int width, int height, double scale) =>
+        (Math.Max(2, (int)Math.Round(width * scale) & ~1), Math.Max(2, (int)Math.Round(height * scale) & ~1));
+
+    private static (int Width, int Height) FitVideoSize(int nativeW, int nativeH, int limitW, int limitH)
+    {
+        if (limitW <= 0 || limitH <= 0) return (nativeW, nativeH);
+        if (nativeW != nativeH && (limitW < limitH) != (nativeW < nativeH))
+            (limitW, limitH) = (limitH, limitW);
+        return ScaledVideoSize(nativeW, nativeH,
+            Math.Min(1, Math.Min((double)limitW / nativeW, (double)limitH / nativeH)));
+    }
+
     private void RebuildScaleOptions(int nativeW, int nativeH)
     {
         bool prev = _isUpdatingUi;
         _isUpdatingUi = true;
         try
         {
-            nativeW = Math.Max(640, nativeW);
-            nativeH = Math.Max(360, nativeH);
+            nativeW = nativeW > 0 ? nativeW : 1920;
+            nativeH = nativeH > 0 ? nativeH : 1080;
             _lastScaleNativeW = nativeW;
             _lastScaleNativeH = nativeH;
             HostNativeResMenuItem.Text = LocalizationService.Format("Session_NativeResFmt", nativeW, nativeH);
@@ -703,8 +726,7 @@ public sealed partial class RemoteSessionWindow : Window
             int[] percents = [85, 75, 60, 50, 35];
             foreach (int pct in percents)
             {
-                int sw = Math.Max(320, ((int)Math.Round(nativeW * pct / 100.0)) & ~1);
-                int sh = Math.Max(180, ((int)Math.Round(nativeH * pct / 100.0)) & ~1);
+                var (sw, sh) = ScaledVideoSize(nativeW, nativeH, pct / 100.0);
                 if (sw < nativeW && sh < nativeH)
                 {
                     opts.Add(new(LocalizationService.Format("Session_ScalePercentFmt", pct, sw, sh), pct, sw, sh));
@@ -712,32 +734,21 @@ public sealed partial class RemoteSessionWindow : Window
             }
 
             (int rw, int rh)[] presets = [(2560, 1440), (1920, 1080), (1600, 900), (1280, 720)];
-            foreach (var (rw, rh) in presets)
+            foreach (var (longSide, shortSide) in presets)
             {
-                if (rw < nativeW && rh < nativeH)
+                var (rw, rh) = nativeW < nativeH ? (shortSide, longSide) : (longSide, shortSide);
+                var (fw, fh) = FitVideoSize(nativeW, nativeH, rw, rh);
+                if (fw < nativeW && fh < nativeH &&
+                    !opts.Any(o => o.TargetW == fw && o.TargetH == fh))
                 {
-                    double boxScale = Math.Min((double)rw / nativeW, (double)rh / nativeH);
-                    int fw = Math.Max(320, ((int)Math.Round(nativeW * boxScale)) & ~1);
-                    int fh = Math.Max(180, ((int)Math.Round(nativeH * boxScale)) & ~1);
-                    if (!opts.Any(o => o.TargetW == fw && o.TargetH == fh))
-                    {
-                        opts.Add(new(LocalizationService.Format("Session_ScaleBoxFmt", rw, rh, fw, fh), 0, fw, fh));
-                    }
+                    opts.Add(new(LocalizationService.Format("Session_ScaleBoxFmt", rw, rh, fw, fh), 0, fw, fh));
                 }
             }
 
             int selectedIdx = 0;
             if (_targetCustomWidth > 0 && _targetCustomHeight > 0)
             {
-                int fitW = nativeW;
-                int fitH = nativeH;
-                if (nativeW > _targetCustomWidth || nativeH > _targetCustomHeight)
-                {
-                    double boxScale = Math.Min((double)_targetCustomWidth / nativeW,
-                        (double)_targetCustomHeight / nativeH);
-                    fitW = Math.Max(320, ((int)Math.Round(nativeW * boxScale)) & ~1);
-                    fitH = Math.Max(180, ((int)Math.Round(nativeH * boxScale)) & ~1);
-                }
+                var (fitW, fitH) = FitVideoSize(nativeW, nativeH, _targetCustomWidth, _targetCustomHeight);
 
                 int matchIdx = -1;
                 for (int i = 0; i < opts.Count; i++)
@@ -829,13 +840,13 @@ public sealed partial class RemoteSessionWindow : Window
     {
         if (_clientHandle == IntPtr.Zero) return;
 
-        int nativeW = _hostStatus.NativeWidth > 0 ? _hostStatus.NativeWidth : Math.Max(1920, _latestStats.NativeWidth);
+        int nativeW = _hostStatus.NativeWidth > 0 ? _hostStatus.NativeWidth :
+            _latestStats.NativeWidth > 0 ? _latestStats.NativeWidth : 1920;
         int nativeH = _hostStatus.NativeHeight > 0
             ? _hostStatus.NativeHeight
-            : Math.Max(1080, _latestStats.NativeHeight);
+            : _latestStats.NativeHeight > 0 ? _latestStats.NativeHeight : 1080;
         bool useNative = _targetCustomWidth <= 0 || _targetCustomHeight <= 0;
-        int effW = useNative ? nativeW : Math.Min(_targetCustomWidth, nativeW);
-        int effH = useNative ? nativeH : Math.Min(_targetCustomHeight, nativeH);
+        var (effW, effH) = FitVideoSize(nativeW, nativeH, _targetCustomWidth, _targetCustomHeight);
         int sendW = useNative ? 0 : effW;
         int sendH = useNative ? 0 : effH;
 

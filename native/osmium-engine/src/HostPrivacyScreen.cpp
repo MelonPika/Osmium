@@ -181,8 +181,15 @@ namespace osmium
         Hide();
     }
 
+    bool HostPrivacyScreen::IsSupported()
+    {
+        // Older builds treat WDA_EXCLUDEFROMCAPTURE as WDA_MONITOR.
+        return IsWindowsBuildAtLeast(19041);
+    }
+
     bool HostPrivacyScreen::Show(std::wstring wallpaperPath, const std::atomic<bool>* sessionEnded)
     {
+        if (!IsSupported()) return false;
         if (sessionEnded && sessionEnded->load()) return false;
         if (IsActive()) return true;
         Hide();

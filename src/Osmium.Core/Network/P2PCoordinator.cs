@@ -69,6 +69,8 @@ public sealed class HostSystemDisplayDto
     [JsonPropertyName("scales")] public int[] Scales { get; set; } = [];
     [JsonPropertyName("refreshRate")] public int RefreshRate { get; set; }
     [JsonPropertyName("refreshRates")] public int[] RefreshRates { get; set; } = [];
+    [JsonPropertyName("orientation")] public int Orientation { get; set; } = -1;
+    [JsonPropertyName("orientations")] public int[] Orientations { get; set; } = [];
     [JsonPropertyName("hdrSupported")] public bool HdrSupported { get; set; }
     [JsonPropertyName("hdrEnabled")] public bool HdrEnabled { get; set; }
 }
@@ -495,6 +497,7 @@ public sealed partial class P2PCoordinator : IDisposable
     }
 
     public Func<string, string, int, CancellationToken, Task<bool>>? ConfirmPortMappingAsync { get; set; }
+    public Func<string, CancellationToken, Task<bool>>? ConfirmShellAsync { get; set; }
 
     public Func<RemoteSessionLaunchArgs, Task>? LaunchRemoteSessionAsync
     {

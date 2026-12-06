@@ -80,8 +80,11 @@ public sealed partial class P2PCoordinator : IDisposable
             if (NativeMethods.Osmium_GetVirtualDisplayDriverStatus(out int inst, out int ready, out int count) != 0)
             {
                 installed = inst != 0;
-                activeCount = count;
-                return ready != 0;
+                if (WindowsCompatibility.SupportsVirtualDisplay)
+                {
+                    activeCount = count;
+                    return ready != 0;
+                }
             }
         }
         catch
@@ -93,6 +96,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
     public async Task<bool> EnsureVirtualDisplayDriverInstalledAsync()
     {
+        if (!WindowsCompatibility.SupportsVirtualDisplay) return false;
         if (IsVirtualDisplayDriverReady(out _, out _)) return true;
 
         await _vddInstallGate.WaitAsync().ConfigureAwait(false);

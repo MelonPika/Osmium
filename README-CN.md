@@ -15,7 +15,7 @@
 - [Web网页端](https://web.osmium.fufu.skin) - [OsmiumWeb开源仓库](https://github.com/OsmiumRemote/OsmiumWeb)
 
 - [English](./README.md)
-- [Linux x86_64 与 ARM64 构建和使用说明](./mac/linux/README.md)
+- [Linux x86_64 与 ARM64 构建和使用说明](./linux/README.md)
 
 ---
 
@@ -34,7 +34,7 @@
 
 ## 基于的技术栈
 
-- Windows桌面端：.NET 8、WinUI 3
+- Windows桌面端：.NET 10、WinUI 3
 - 原生引擎：C++、Direct3D 11/DXGI、FFmpeg、Opus、SDL3
 - Android移动端：Flutter、C++、MediaCodec
 - Web网页端：WebRTC、WebCodecs、AudioWorklet
@@ -45,6 +45,12 @@
 - 在账号页面通过邮箱、第三方账号、扫码或登录密钥登录以同步设备列表，或在被控端开启允许远程控制
 - 在设备列表选择在线主机，或直接输入目标设备ID发起连接
 - 连接后可在会话顶部控制栏随时调整分辨率、帧率、编码格式、鼠标模式、音频与隐私屏
+
+### 远程 Shell 协助
+
+在 Windows 主控端建立加密远程协助后，打开控制中心，在工具菜单选择 **Shell 协助**。Windows、macOS 或 Linux 被控机的 OpenSSH 服务需能接受来自本机的 `127.0.0.1:22` 连接。被控端确认协助后，再用其 SSH 账号的密码或私钥登录。首次连接请和被控端核对 SSH 主机指纹。
+
+终端支持复制、粘贴、窗口缩放与全屏终端程序。`Ctrl+Shift+C` 复制，`Ctrl+Shift+V` 粘贴，`Ctrl+C` 传给被控端。可用独立密码加密保存凭据。登录 Osmium 账号后可选择上传加密存档，每个账号最多 100 条。遗忘加密密码时，可在设置的 **Shell 登录凭据** 中删除对应存档，再重新保存。
 
 ## 注意事项
 

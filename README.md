@@ -15,7 +15,7 @@
 - [Web Client](https://web.osmiumremote.org) - [OsmiumWeb Repository](https://github.com/OsmiumRemote/OsmiumWeb) - [OsmiumServer](https://github.com/OsmiumRemote/OsmiumServer)
 
 - [简体中文](./README-CN.md)
-- [Linux x86_64 and ARM64 builds](./mac/linux/README.md)
+- [Linux x86_64 and ARM64 builds](./linux/README.md)
 
 ---
 
@@ -34,7 +34,7 @@
 
 ## Built With
 
-- Windows Desktop: .NET 8, WinUI 3
+- Windows Desktop: .NET 10, WinUI 3
 - Native Engine: C++, Direct3D 11 / DXGI, FFmpeg, Opus, SDL3
 - Android Mobile: Flutter, C++, MediaCodec
 - Harmony NEXT Client: ArkTS,ArkUI
@@ -46,6 +46,12 @@
 - Sign in on the **Account** page with email, OAuth, QR code, or a login key to sync your device list, or enable remote access on the host
 - Select an online host from your device list or enter its Device ID to connect
 - Adjust resolution, frame rate, codec, mouse mode, audio, or privacy screen from the in-session control bar
+
+### Remote shell assistance
+
+In an encrypted session on the Windows controller, open the control center and choose **Shell assistance** under Tools. The Windows, macOS, or Linux host must have its OpenSSH service listening locally on TCP port 22. After the host approves the request, sign in with the host's SSH username and password or private key. Verify the host fingerprint on the first connection.
+
+Use `Ctrl+Shift+C` to copy and `Ctrl+Shift+V` to paste. The terminal sends `Ctrl+C` to the remote shell and supports resizing and full-screen terminal programs. A separate passphrase protects saved credentials. Signed-in users can sync up to 100 encrypted entries. If you forget the passphrase, delete the entry in **Settings → Shell credentials** and save it again.
 
 ## Notes
 

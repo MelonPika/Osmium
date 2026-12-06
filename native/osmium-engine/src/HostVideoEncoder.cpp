@@ -482,10 +482,13 @@ namespace osmium
 
         m_SrcWidth = srcWidth;
         m_SrcHeight = srcHeight;
-        m_OutWidth = (outWidth > 0 ? outWidth : srcWidth) & ~1;
-        m_OutHeight = (outHeight > 0 ? outHeight : srcHeight) & ~1;
-        m_OutWidth = std::max(256, m_OutWidth);
-        m_OutHeight = std::max(144, m_OutHeight);
+        const int width = std::max(2, (outWidth > 0 ? outWidth : srcWidth) & ~1);
+        const int height = std::max(2, (outHeight > 0 ? outHeight : srcHeight) & ~1);
+        const bool portrait = srcWidth < srcHeight;
+        const double scale = std::max({1.0, (portrait ? 144.0 : 256.0) / width,
+            (portrait ? 256.0 : 144.0) / height});
+        m_OutWidth = static_cast<int>(std::ceil(width * scale / 2)) * 2;
+        m_OutHeight = static_cast<int>(std::ceil(height * scale / 2)) * 2;
         m_Pts = 0;
         m_IsWanRoute = isWanRoute;
         m_LastErrorCode.clear();

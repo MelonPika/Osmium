@@ -152,6 +152,28 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             return rotation == DXGI_MODE_ROTATION_ROTATE90 || rotation == DXGI_MODE_ROTATION_ROTATE270;
         }
 
+        bool ReadDesktopMode(const wchar_t* name, DEVMODEW& mode)
+        {
+            mode = {};
+            mode.dmSize = sizeof(mode);
+            return name && *name && EnumDisplaySettingsExW(name, ENUM_CURRENT_SETTINGS, &mode, 0) &&
+                   mode.dmPelsWidth > 0 && mode.dmPelsHeight > 0;
+        }
+
+        RECT DesktopBounds(const DEVMODEW& mode)
+        {
+            return {mode.dmPosition.x, mode.dmPosition.y,
+                    mode.dmPosition.x + static_cast<LONG>(mode.dmPelsWidth),
+                    mode.dmPosition.y + static_cast<LONG>(mode.dmPelsHeight)};
+        }
+
+        bool DesktopModeChanged(const DEVMODEW& previous, const DEVMODEW& current)
+        {
+            return previous.dmPelsWidth != current.dmPelsWidth || previous.dmPelsHeight != current.dmPelsHeight ||
+                   previous.dmPosition.x != current.dmPosition.x || previous.dmPosition.y != current.dmPosition.y ||
+                   previous.dmDisplayOrientation != current.dmDisplayOrientation;
+        }
+
         // Composites any Win32 cursor (opaque, 32-bit alpha, monochrome mask, or XOR I-beam)
         // directly on GPU with zero GPU->CPU readback using the exact dual-background identity:
         //   out = B + dst * (W - B)
@@ -338,19 +360,20 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                 if (FAILED(output->GetDesc(&desc)) || !desc.AttachedToDesktop) continue;
 
                 DEVMODEW dm{};
-                dm.dmSize = sizeof(dm);
+                const bool hasDesktopMode = ReadDesktopMode(desc.DeviceName, dm);
+                const RECT bounds = hasDesktopMode ? DesktopBounds(dm) : desc.DesktopCoordinates;
                 int hz = 60;
-                if (EnumDisplaySettingsW(desc.DeviceName, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency > 0)
+                if (hasDesktopMode && dm.dmDisplayFrequency > 0)
                 {
                     hz = static_cast<int>(dm.dmDisplayFrequency);
                 }
 
                 OsmiumDisplayInfo info{};
                 info.index = globalIndex++;
-                info.left = desc.DesktopCoordinates.left;
-                info.top = desc.DesktopCoordinates.top;
-                info.width = desc.DesktopCoordinates.right - desc.DesktopCoordinates.left;
-                info.height = desc.DesktopCoordinates.bottom - desc.DesktopCoordinates.top;
+                info.left = bounds.left;
+                info.top = bounds.top;
+                info.width = bounds.right - bounds.left;
+                info.height = bounds.bottom - bounds.top;
                 info.refreshRate = hz;
                 info.isPrimary = (info.left == 0 && info.top == 0) ? 1 : 0;
 
@@ -375,6 +398,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         Shutdown();
         m_DisplayIndex = displayIndex;
         m_TargetDeviceName = targetDeviceName;
+        m_DeviceName.clear();
         SetCaptureCursor(captureCursor);
 
         const bool forceGdi = (GetAdvancedTuning().hostCaptureMode.load(std::memory_order_relaxed) == 1);
@@ -428,6 +452,8 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             m_DuplicationFrameHeld = false;
         }
         m_Duplication.Reset();
+        m_DuplicationDisplayMode = {};
+        m_HasLastFrame = false;
         m_StagingTex.Reset();
         m_StagingFmt = DXGI_FORMAT_UNKNOWN;
         m_Nv12 = {};
@@ -804,19 +830,13 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
     bool HostCapture::RefreshMonitorBoundsForGdi()
     {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        if (!m_TargetDeviceName.empty())
+        const auto& deviceName = m_TargetDeviceName.empty() ? m_DeviceName : m_TargetDeviceName;
+        if (!deviceName.empty())
         {
             DEVMODEW dm{};
-            dm.dmSize = sizeof(dm);
-            if (EnumDisplaySettingsExW(m_TargetDeviceName.c_str(), ENUM_CURRENT_SETTINGS, &dm, 0) &&
-                dm.dmPelsWidth > 0 && dm.dmPelsHeight > 0)
+            if (ReadDesktopMode(deviceName.c_str(), dm))
             {
-                m_DesktopRect = {
-                    dm.dmPosition.x,
-                    dm.dmPosition.y,
-                    dm.dmPosition.x + static_cast<LONG>(dm.dmPelsWidth),
-                    dm.dmPosition.y + static_cast<LONG>(dm.dmPelsHeight)
-                };
+                m_DesktopRect = DesktopBounds(dm);
                 m_Width = static_cast<int>(dm.dmPelsWidth);
                 m_Height = static_cast<int>(dm.dmPelsHeight);
                 m_RefreshRateHz = (dm.dmDisplayFrequency >= 24 && dm.dmDisplayFrequency <= 500)
@@ -824,7 +844,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                                       : 0;
                 return true;
             }
-            return false;
+            if (!m_TargetDeviceName.empty()) return false;
         }
         auto displays = EnumerateDisplays();
         for (const auto& d : displays)
@@ -1253,8 +1273,22 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             return false;
         }
 
-        m_DesktopRect = targetDesc.DesktopCoordinates;
-        m_DuplicationRotation = targetDesc.Rotation;
+        DXGI_OUTDUPL_DESC duplicationDesc{};
+        m_Duplication->GetDesc(&duplicationDesc);
+        m_DuplicationRotation = duplicationDesc.Rotation == DXGI_MODE_ROTATION_UNSPECIFIED
+            ? targetDesc.Rotation : duplicationDesc.Rotation;
+        const bool hasDesktopMode = ReadDesktopMode(m_DeviceName.c_str(), m_DuplicationDisplayMode);
+        if (hasDesktopMode && m_DuplicationRotation <= DXGI_MODE_ROTATION_IDENTITY &&
+            (m_DuplicationDisplayMode.dmFields & DM_DISPLAYORIENTATION) &&
+            m_DuplicationDisplayMode.dmDisplayOrientation >= DMDO_90 &&
+            m_DuplicationDisplayMode.dmDisplayOrientation <= DMDO_270)
+        {
+            m_DuplicationRotation = static_cast<DXGI_MODE_ROTATION>(
+                m_DuplicationDisplayMode.dmDisplayOrientation + DXGI_MODE_ROTATION_IDENTITY);
+        }
+        m_LastDisplayModeCheckMs = NowMillis();
+        m_DesktopRect = hasDesktopMode ? DesktopBounds(m_DuplicationDisplayMode) : targetDesc.DesktopCoordinates;
+        if (!hasDesktopMode) m_DuplicationDisplayMode = {};
         m_Width = std::max<int>(1, m_DesktopRect.right - m_DesktopRect.left);
         m_Height = std::max<int>(1, m_DesktopRect.bottom - m_DesktopRect.top);
 
@@ -1997,6 +2031,17 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             return captureGdi(true);
         }
 
+        if (m_Duplication && nowMs - m_LastDisplayModeCheckMs >= 500)
+        {
+            m_LastDisplayModeCheckMs = nowMs;
+            DEVMODEW mode{};
+            if (ReadDesktopMode(m_DeviceName.c_str(), mode) && DesktopModeChanged(m_DuplicationDisplayMode, mode))
+            {
+                m_LastDuplRetryMs = nowMs;
+                if (!InitDuplication()) return captureGdi(true);
+            }
+        }
+
         if (!m_Duplication)
         {
             if (nowMs - m_LastDuplRetryMs >= 250)
@@ -2271,6 +2316,11 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             const bool swapAxes = RotationSwapsAxes(m_DuplicationRotation);
             const UINT desktopWidth = swapAxes ? acqDesc.Height : acqDesc.Width;
             const UINT desktopHeight = swapAxes ? acqDesc.Width : acqDesc.Height;
+            if (m_DuplicationDisplayMode.dmPelsWidth > 0 &&
+                (desktopWidth != m_DuplicationDisplayMode.dmPelsWidth || desktopHeight != m_DuplicationDisplayMode.dmPelsHeight))
+            {
+                return captureGdi(true);
+            }
             if (desktopWidth > 0 && desktopHeight > 0 &&
                 (desktopWidth != static_cast<UINT>(m_Width) || desktopHeight != static_cast<UINT>(m_Height)))
             {

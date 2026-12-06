@@ -654,6 +654,9 @@ public static class NativeMethods
     public static extern void Osmium_ClientSetViewPan(IntPtr clientHandle, float panX, float panY);
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Osmium_ClientSetViewRotation(IntPtr clientHandle, int quarterTurns);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Osmium_ClientSwitchDisplay(IntPtr clientHandle, int displayIndex);
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]

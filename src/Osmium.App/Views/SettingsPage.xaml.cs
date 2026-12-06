@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Navigation;
 using Osmium.App.Helpers;
 using Osmium.App.Services;
+using Osmium.Core.Interop;
 using Osmium.Core.Models;
 using Osmium.Core.Network;
 
@@ -170,7 +171,7 @@ public sealed partial class SettingsPage : Page
         HostLockWindowDuringRemoteSwitch.IsEnabled = !locked;
         InstallSystemServiceBtn.IsEnabled = !locked;
         InstallDriversBtn.IsEnabled = !locked;
-        InstallVddDriverBtn.IsEnabled = !locked;
+        InstallVddDriverBtn.IsEnabled = !locked && WindowsCompatibility.SupportsVirtualDisplay;
         if (locked)
         {
             UninstallSystemServiceBtn.IsEnabled = false;
@@ -455,7 +456,11 @@ public sealed partial class SettingsPage : Page
         HostAllowInputSwitch.IsOn = s.HostAllowInputControl;
         HostCaptureCursorSwitch.IsOn = s.HostCaptureCursor;
         HostAllowPrivacyScreenSwitch.IsOn = s.HostAllowPrivacyScreen;
-        HostAllowPrivacyScreenSwitch.IsEnabled = !locked && s.HostAllowInputControl;
+        HostAllowPrivacyScreenSwitch.IsEnabled = !locked && s.HostAllowInputControl &&
+                                                  WindowsCompatibility.SupportsPrivacyScreen;
+        var privacyVisibility = WindowsCompatibility.SupportsPrivacyScreen ? Visibility.Visible : Visibility.Collapsed;
+        HostPrivacyScreenDivider.Visibility = RowHostAllowPrivacyScreen.Visibility = privacyVisibility;
+        HostPrivacyWallpaperDivider.Visibility = RowHostPrivacyWallpaper.Visibility = privacyVisibility;
         RefreshPrivacyWallpaperButtons();
         HostAllowDriverMgmtSwitch.IsOn = s.HostAllowRemoteDriverMgmt;
         HostRequireDriverConfirmSwitch.IsOn = s.HostRequireDriverConfirm;
@@ -591,6 +596,10 @@ public sealed partial class SettingsPage : Page
 
         SecLocalLogsTitle.Text = LocalizationService.GetString("Set_SecLocalLogs");
         RowLocalLogs.Title = LocalizationService.GetString("Set_LocalLogsTitle");
+        bool shellChinese = LocalizationService.ActiveLanguage == "zh-CN";
+        RowShellCredentials.Title = shellChinese ? "Shell 登录凭据" : "Shell credentials";
+        RowShellCredentials.Description = shellChinese ? "删除本机或云端保存的凭据" : "Delete saved credentials from this device or the cloud";
+        ManageShellCredentialsButton.Content = shellChinese ? "管理" : "Manage";
         RowLocalLogs.Description = LocalizationService.GetString("Set_LocalLogsDesc");
         OpenLogDirBtn.Content = LocalizationService.GetString("Set_OpenLogDirBtn");
         ClearLogsBtn.Content = LocalizationService.GetString("Set_ClearLogsBtn");
@@ -896,7 +905,7 @@ public sealed partial class SettingsPage : Page
         s.HostAllowInputControl = HostAllowInputSwitch.IsOn;
         s.HostCaptureCursor = HostCaptureCursorSwitch.IsOn;
         s.HostAllowPrivacyScreen = HostAllowPrivacyScreenSwitch.IsOn;
-        HostAllowPrivacyScreenSwitch.IsEnabled = s.HostAllowInputControl;
+        HostAllowPrivacyScreenSwitch.IsEnabled = s.HostAllowInputControl && WindowsCompatibility.SupportsPrivacyScreen;
         s.HostAllowRemoteDriverMgmt = HostAllowDriverMgmtSwitch.IsOn;
         s.HostRequireDriverConfirm = HostRequireDriverConfirmSwitch.IsOn;
         s.HostAllowFileTransfer = HostAllowFileTransferSwitch.IsOn;

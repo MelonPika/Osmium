@@ -1,6 +1,7 @@
 #include "VirtualDisplayManager.h"
 #include "DriverSetupHelper.h"
 #include "HostCapture.h"
+#include "OsmiumCommon.h"
 #include "../../osmium-vdd/OsmiumVddShared.h"
 
 #include <setupapi.h>
@@ -14,6 +15,9 @@ namespace osmium
 {
     namespace
     {
+        // The bundled driver targets IddCx 1.4, introduced in Windows 10 1903.
+        constexpr DWORD kVirtualDisplayMinimumBuild = 18362;
+
         bool LuidsEqual(LUID a, LUID b)
         {
             return a.LowPart == b.LowPart && a.HighPart == b.HighPart;
@@ -286,6 +290,7 @@ namespace osmium
     bool VirtualDisplayManager::IsDriverReady(uint32_t* outActiveCount)
     {
         if (outActiveCount) *outActiveCount = 0;
+        if (!IsWindowsBuildAtLeast(kVirtualDisplayMinimumBuild)) return false;
 
         HANDLE hDev = OpenDeviceHandle();
         if (hDev == INVALID_HANDLE_VALUE)
@@ -315,6 +320,8 @@ namespace osmium
 
     bool VirtualDisplayManager::EnsureDriverInstalled()
     {
+        if (!IsWindowsBuildAtLeast(kVirtualDisplayMinimumBuild)) return false;
+
         if (IsDriverReady())
         {
             return true;
@@ -511,6 +518,7 @@ namespace osmium
         OsmiumVirtualDisplayInfo& outInfo)
     {
         memset(&outInfo, 0, sizeof(outInfo));
+        if (!IsWindowsBuildAtLeast(kVirtualDisplayMinimumBuild)) return false;
 
         width = std::clamp(width, 320, 7680) & ~1;
         height = std::clamp(height, 320, 4320) & ~1;

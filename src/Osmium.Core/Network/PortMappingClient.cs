@@ -12,13 +12,14 @@ public sealed record PortMappingRule(
 
 public sealed class PortMappingClient : IDisposable
 {
-    private sealed class Mapping(PortMappingRule rule, uint id, CancellationToken lifetime)
+    private sealed class Mapping(PortMappingRule rule, uint id, CancellationToken lifetime, CancellationToken caller, bool shell)
     {
         internal readonly PortMappingRule Rule = rule;
         internal readonly uint Id = id;
         internal readonly TcpListener Listener = new(IPAddress.Loopback, rule.LocalPort);
-        internal readonly CancellationTokenSource Stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+        internal readonly CancellationTokenSource Stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime, caller);
         internal readonly TaskCompletionSource<int> Approval = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly bool Shell = shell;
         internal volatile bool Listening;
     }
 
@@ -58,8 +59,23 @@ public sealed class PortMappingClient : IDisposable
         if (rule.LocalPort is < 1 or > 65535 || rule.TargetPort is < 1 or > 65535 ||
             !IsTargetAddress(rule.TargetAddress))
             return "请输入有效的地址和端口。";
+        return await StartAsync(rule, shell: false, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    public async Task<(Guid Id, int Port, string? Error)> StartShellAsync(CancellationToken caller)
+    {
+        var rule = new PortMappingRule(Guid.NewGuid(), "", "", 0, "127.0.0.1", 22);
+        string? error = await StartAsync(rule, shell: true, caller).ConfigureAwait(false);
+        if (error != null) return (rule.Id, 0, error);
+        if (_mappings.TryGetValue(rule.Id, out var mapping) && mapping.Listener.LocalEndpoint is IPEndPoint endpoint && endpoint.Port != 0)
+            return (rule.Id, endpoint.Port, null);
+        return (rule.Id, 0, "远程会话已结束。");
+    }
+
+    private async Task<string?> StartAsync(PortMappingRule rule, bool shell, CancellationToken caller)
+    {
         if (_stop.IsCancellationRequested) return "远程会话已结束。";
-        var mapping = new Mapping(rule, NextId(), _stop.Token);
+        var mapping = new Mapping(rule, NextId(), _stop.Token, caller, shell);
         CancellationToken cancellation = mapping.Stop.Token;
         if (!_mappings.TryAdd(rule.Id, mapping))
         {
@@ -73,12 +89,15 @@ public sealed class PortMappingClient : IDisposable
             var target = new byte[2 + address.Length];
             BinaryPrimitives.WriteUInt16LittleEndian(target, (ushort)rule.TargetPort);
             address.CopyTo(target, 2);
-            if (!await SendAsync(Command.Allow, mapping.Id, target, cancellation).ConfigureAwait(false))
-                return "对端不支持端口映射，或当前传输通道不可用。";
+            var command = shell ? Command.AllowShell : Command.Allow;
+            if (!await SendAsync(command, mapping.Id, shell ? ReadOnlyMemory<byte>.Empty : target, cancellation).ConfigureAwait(false))
+                return shell ? "对端不支持 Shell 协助，或传输通道不可用。" : "对端不支持端口映射，或当前传输通道不可用。";
 
             int approval = await mapping.Approval.Task.WaitAsync(TimeSpan.FromSeconds(60), cancellation)
                 .ConfigureAwait(false);
-            if (approval != 0) return approval == 1 ? "被控端拒绝了此映射。" : "被控端暂时无法启用此映射。";
+            if (approval != 0)
+                return shell ? (approval == 1 ? "被控端拒绝了 Shell 协助。" : "被控端暂时无法接受 Shell 协助。") :
+                    (approval == 1 ? "被控端拒绝了此映射。" : "被控端暂时无法启用此映射。");
             cancellation.ThrowIfCancellationRequested();
             mapping.Listener.Start(16);
             mapping.Listening = true;
@@ -142,6 +161,11 @@ public sealed class PortMappingClient : IDisposable
                 uint id = NextId();
                 var connection = new Connection(mapping, socket);
                 _connections[id] = connection;
+                if (mapping.Shell)
+                {
+                    await RunConnectionAsync(id, connection, cancellation).ConfigureAwait(false);
+                    return;
+                }
                 _ = RunConnectionAsync(id, connection, cancellation);
             }
         }
@@ -253,7 +277,7 @@ public sealed class PortMappingClient : IDisposable
 
 internal static class PortMappingWire
 {
-    internal enum Command : byte { Allow = 1, Allowed, Stop, Open, Opened, Data, End, Reset }
+    internal enum Command : byte { Allow = 1, Allowed, Stop, Open, Opened, Data, End, Reset, AllowShell }
 
     internal static Task<bool> SendAsync(AuxTransferChannel channel, Command command, uint id,
         ReadOnlyMemory<byte> payload, CancellationToken cancellation)

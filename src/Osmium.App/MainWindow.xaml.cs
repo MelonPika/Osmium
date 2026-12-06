@@ -48,8 +48,12 @@ public sealed partial class MainWindow : Window
             RootShellGrid.Background = (Brush)Application.Current.Resources["ApplicationPageBackgroundThemeBrush"];
         }
 
-        ExtendsContentIntoTitleBar = true;
-        SetTitleBar(AppTitleBar);
+        ImmersiveWindowHelper.SetCustomTitleBar(this, AppTitleBar);
+        if (!ExtendsContentIntoTitleBar)
+        {
+            AppTitleBar.Visibility = Visibility.Collapsed;
+            TitleBarRow.Height = new GridLength(0);
+        }
         ImmersiveWindowHelper.EnsureTopInsetFixAttached(this);
 
         Activated += (_, args) =>
@@ -81,6 +85,7 @@ public sealed partial class MainWindow : Window
         App.Engine.Coordinator.ConfirmIncomingConnectionAsync = ConfirmIncomingConnectionOnUiAsync;
         App.Engine.Coordinator.ConfirmDriverActionAsync = ConfirmDriverActionOnUiAsync;
         App.Engine.Coordinator.ConfirmPortMappingAsync = ConfirmPortMappingOnUiAsync;
+        App.Engine.Coordinator.ConfirmShellAsync = ConfirmShellOnUiAsync;
         App.Engine.Coordinator.HostSessionStarted += info =>
             DispatcherQueue.TryEnqueue(() => OnHostSessionStarted(info));
         App.Engine.Coordinator.HostSessionEnded += _ => DispatcherQueue.TryEnqueue(OnHostSessionEnded);
@@ -662,8 +667,7 @@ public sealed partial class MainWindow : Window
                 op.SetBorderAndTitleBar(true, true);
             }
 
-            ExtendsContentIntoTitleBar = true;
-            SetTitleBar(AppTitleBar);
+            ImmersiveWindowHelper.SetCustomTitleBar(this, AppTitleBar);
             ImmersiveWindowHelper.ApplyImmersiveFrame(this, IsDarkThemeActive);
         }
         catch
@@ -671,7 +675,7 @@ public sealed partial class MainWindow : Window
         }
 
         RemoteLockOverlay.Visibility = Visibility.Collapsed;
-        AppTitleBar.Visibility = Visibility.Visible;
+        AppTitleBar.Visibility = ExtendsContentIntoTitleBar ? Visibility.Visible : Visibility.Collapsed;
         NavView.Visibility = Visibility.Visible;
         BtnRemoteLockDisconnect.IsEnabled = true;
     }

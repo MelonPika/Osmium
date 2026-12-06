@@ -1069,7 +1069,8 @@ public sealed partial class RemoteSessionWindow : Window
         {
             CaptureWindowPlacement();
             _isFullscreen = true;
-            SetTitleBar(null);
+            if (ExtendsContentIntoTitleBar)
+                SetTitleBar(null);
             _appWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
             TopBarRow.Height = new GridLength(0);
             Grid.SetRow(AppTitleBar, 1);
@@ -1096,7 +1097,7 @@ public sealed partial class RemoteSessionWindow : Window
             Grid.SetRow(AppTitleBar, 0);
             AppTitleBar.VerticalAlignment = VerticalAlignment.Stretch;
             AppTitleBar.Visibility = Visibility.Visible;
-            SetTitleBar(AppTitleBar);
+            ImmersiveWindowHelper.SetCustomTitleBar(this, AppTitleBar);
         }
 
         ApplyTitleBarChromeTheme();
@@ -1178,6 +1179,8 @@ public sealed partial class RemoteSessionWindow : Window
 
     private void SessionMenuFlyout_Opened(object? sender, object e)
     {
+        ShellAssistanceMenuItem.IsEnabled = PortMapping != null;
+        ShellAssistanceMenuItem.Text = LocalizationService.ActiveLanguage == "zh-CN" ? "Shell 协助" : "Shell assistance";
         SettingsFlyout_Opened(sender, e);
         RefreshLocalMicList();
         UpdateOutputVolumeMenuState();

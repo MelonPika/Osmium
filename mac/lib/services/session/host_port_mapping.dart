@@ -6,18 +6,31 @@ import 'dart:typed_data';
 import 'aux_channel.dart';
 
 class HostPortMapping {
-  HostPortMapping(this._channel, this._approve) {
+  HostPortMapping(
+    this._channel,
+    this._approve, {
+    this.approveShell,
+  }) {
     _channel.portPacketReceived = _receive;
   }
 
-  static const _allow = 1, _allowed = 2, _stop = 3, _open = 4, _opened = 5,
-      _data = 6, _end = 7, _reset = 8;
+  static const _allow = 1,
+      _allowed = 2,
+      _stop = 3,
+      _open = 4,
+      _opened = 5,
+      _data = 6,
+      _end = 7,
+      _reset = 8,
+      _allowShell = 9;
 
   final AuxTransferChannel _channel;
   final Future<bool> Function(String address, int port) _approve;
+  final Future<bool> Function()? approveShell;
   final Map<int, (String, int)> _rules = {};
   final Map<int, _MappedConnection> _connections = {};
   int? _pendingRule;
+  int? _shellRule;
   bool _approvalVisible = false;
   bool _closed = false;
 
@@ -33,7 +46,9 @@ class HostPortMapping {
         final target = utf8.decode(packet.sublist(7), allowMalformed: true);
         if (port == 0 || !_validAddress(target)) {
           unawaited(_result(_allowed, id, 2));
-        } else if (_approvalVisible || _rules.length >= 32) {
+        } else if (_approvalVisible ||
+            _rules.containsKey(id) ||
+            _rules.length >= 32) {
           unawaited(_result(_allowed, id, 2));
         } else {
           _pendingRule = id;
@@ -41,8 +56,21 @@ class HostPortMapping {
           unawaited(_authorize(id, target, port));
         }
         return true;
+      case _allowShell when packet.length == 5:
+        if (approveShell == null ||
+            _approvalVisible ||
+            _shellRule != null ||
+            _rules.containsKey(id)) {
+          unawaited(_result(_allowed, id, 2));
+        } else {
+          _pendingRule = id;
+          _approvalVisible = true;
+          unawaited(_authorize(id, '127.0.0.1', 22, shell: true));
+        }
+        return true;
       case _stop when packet.length == 5:
         if (_pendingRule == id) _pendingRule = null;
+        if (_shellRule == id) _shellRule = null;
         _rules.remove(id);
         for (final entry in _connections.entries.toList()) {
           if (entry.value.rule == id) _close(entry.key);
@@ -57,6 +85,7 @@ class HostPortMapping {
         } else {
           final connection = _MappedConnection(rule);
           _connections[id] = connection;
+          if (_shellRule == rule) _rules.remove(rule);
           unawaited(_connect(id, connection, target));
         }
         return true;
@@ -104,10 +133,17 @@ class HostPortMapping {
       InternetAddress.tryParse(address) != null ||
       RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$').hasMatch(address);
 
-  Future<void> _authorize(int id, String address, int port) async {
+  Future<void> _authorize(
+    int id,
+    String address,
+    int port, {
+    bool shell = false,
+  }) async {
     var allowed = false;
     try {
-      allowed = await _approve(address, port);
+      allowed = shell
+          ? await approveShell!().timeout(const Duration(seconds: 55), onTimeout: () => false)
+          : await _approve(address, port);
     } on Exception {
       allowed = false;
     } finally {
@@ -115,8 +151,14 @@ class HostPortMapping {
     }
     if (_closed || _pendingRule != id) return;
     _pendingRule = null;
-    if (allowed) _rules[id] = (address, port);
-    if (!await _result(_allowed, id, allowed ? 0 : 1)) _rules.remove(id);
+    if (allowed) {
+      _rules[id] = (address, port);
+      if (shell) _shellRule = id;
+    }
+    if (!await _result(_allowed, id, allowed ? 0 : 1)) {
+      _rules.remove(id);
+      if (_shellRule == id) _shellRule = null;
+    }
   }
 
   Future<void> _connect(
@@ -142,8 +184,15 @@ class HostPortMapping {
       await for (final bytes in socket) {
         for (var offset = 0; offset < bytes.length;) {
           final remaining = bytes.length - offset;
-          final count = remaining.clamp(0, AuxTransferChannel.maxPortPacketBytes - 5);
-          if (!await _send(_data, id, Uint8List.sublistView(bytes, offset, offset + count))) {
+          final count = remaining.clamp(
+            0,
+            AuxTransferChannel.maxPortPacketBytes - 5,
+          );
+          if (!await _send(
+            _data,
+            id,
+            Uint8List.sublistView(bytes, offset, offset + count),
+          )) {
             if (_connections[id] == connection) {
               _close(id);
               await _send(_reset, id);

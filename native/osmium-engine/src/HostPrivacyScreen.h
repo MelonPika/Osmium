@@ -11,6 +11,7 @@ namespace osmium
     public:
         ~HostPrivacyScreen();
 
+        static bool IsSupported();
         bool Show(std::wstring wallpaperPath, const std::atomic<bool>* sessionEnded = nullptr);
         void Hide();
         bool IsActive() const { return m_Active.load(); }

@@ -36,8 +36,8 @@ We welcome contributions in many forms:
 ### Prerequisites
 
 - Windows 10 (19041+) or Windows 11 (x64).
-- [.NET 8.0 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) or later.
-- Visual Studio 2022 (or later) with the **Desktop development with C++** and **.NET desktop development** workloads.
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) or later.
+- Visual Studio 2026 (18.0+) with the **Desktop development with C++** and **.NET desktop development** workloads.
 - The [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 - FFmpeg n9.0 shared runtime DLLs (`avcodec-63.dll`, `avutil-61.dll`, `swscale-10.dll`, `swresample-7.dll`) placed in `native\deps\ffmpeg\bin\`.
 

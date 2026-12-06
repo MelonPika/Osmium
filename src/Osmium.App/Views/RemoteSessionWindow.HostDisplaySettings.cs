@@ -8,7 +8,7 @@ namespace Osmium.App.Views;
 
 public sealed partial class RemoteSessionWindow
 {
-    private enum HostDisplaySetting { Scale = 1, RefreshRate = 2, Hdr = 3 }
+    private enum HostDisplaySetting { Scale = 1, RefreshRate = 2, Hdr = 3, Orientation = 4 }
 
     private HostSystemDisplayDto? _systemDisplay;
 
@@ -22,6 +22,8 @@ public sealed partial class RemoteSessionWindow
         HostScaleMenu.Text = LocalizationService.GetString("Session_HostDisplayScale");
         HostRefreshRateMenu.Text = LocalizationService.GetString("Session_HostDisplayRefreshRate");
         HostSystemHdrItem.Text = LocalizationService.GetString("Session_HostDisplayHdr");
+        HostOrientationMenu.Text = LocalizationService.GetString("Session_HostDisplayOrientation");
+        if (_systemDisplay is { } display) BuildHostOrientationOptions(display);
     }
 
     private void UpdateHostDisplaySettings(HostSystemDisplayDto display)
@@ -30,18 +32,27 @@ public sealed partial class RemoteSessionWindow
             previous.Index == display.Index && previous.Scale == display.Scale &&
             previous.RefreshRate == display.RefreshRate && previous.HdrSupported == display.HdrSupported &&
             previous.HdrEnabled == display.HdrEnabled && previous.Scales.SequenceEqual(display.Scales) &&
-            previous.RefreshRates.SequenceEqual(display.RefreshRates)) return;
+            previous.RefreshRates.SequenceEqual(display.RefreshRates) &&
+            previous.Orientation == display.Orientation && previous.Orientations.SequenceEqual(display.Orientations)) return;
 
         _systemDisplay = display;
-        BuildHostDisplayOptions(HostScaleMenu, display.Scales, display.Scale, "%", HostDisplaySetting.Scale);
-        BuildHostDisplayOptions(HostRefreshRateMenu, display.RefreshRates, display.RefreshRate, " Hz",
+        BuildHostDisplayOptions(HostScaleMenu, display.Scales, display.Scale, value => $"{value}%", HostDisplaySetting.Scale);
+        BuildHostDisplayOptions(HostRefreshRateMenu, display.RefreshRates, display.RefreshRate, value => $"{value} Hz",
             HostDisplaySetting.RefreshRate);
+        BuildHostOrientationOptions(display);
         HostSystemHdrItem.Visibility = display.HdrSupported ? Visibility.Visible : Visibility.Collapsed;
         HostSystemHdrItem.IsChecked = display.HdrEnabled;
         SyncHostDisplaySettingsMenu();
     }
 
-    private void BuildHostDisplayOptions(MenuFlyoutSubItem menu, int[] options, int selected, string suffix,
+    private void BuildHostOrientationOptions(HostSystemDisplayDto display)
+    {
+        int[] options = display.Orientations.Where(value => value is >= 0 and <= 3).Distinct().ToArray();
+        BuildHostDisplayOptions(HostOrientationMenu, options.Length > 1 ? options : [], display.Orientation,
+            value => RotationLabel((4 - value) % 4), HostDisplaySetting.Orientation);
+    }
+
+    private void BuildHostDisplayOptions(MenuFlyoutSubItem menu, int[] options, int selected, Func<int, string> label,
         HostDisplaySetting setting)
     {
         menu.Items.Clear();
@@ -50,7 +61,7 @@ public sealed partial class RemoteSessionWindow
         {
             var item = new RadioMenuFlyoutItem
             {
-                Text = $"{option}{suffix}",
+                Text = label(option),
                 GroupName = setting.ToString(),
                 Tag = option,
                 IsChecked = option == selected
@@ -68,7 +79,8 @@ public sealed partial class RemoteSessionWindow
     private void SyncHostDisplaySettingsMenu()
     {
         var visibility = _systemDisplay is { Token: not 0 } display &&
-            (display.Scales.Length != 0 || display.RefreshRates.Length != 0 || display.HdrSupported)
+            (display.Scales.Length != 0 || display.RefreshRates.Length != 0 ||
+             HostOrientationMenu.Visibility == Visibility.Visible || display.HdrSupported)
             ? Visibility.Visible : Visibility.Collapsed;
         MenuSubHostDisplay.Visibility = visibility;
         HostDisplaySettingsSeparator.Visibility = visibility;

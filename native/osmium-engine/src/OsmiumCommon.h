@@ -21,6 +21,24 @@
 
 namespace osmium
 {
+    inline bool IsWindowsBuildAtLeast(DWORD minimumBuild)
+    {
+        static const DWORD windowsBuild = []() -> DWORD
+        {
+            using RtlGetVersionFn = LONG(WINAPI*)(OSVERSIONINFOW*);
+            const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+            if (!ntdll) return 0;
+
+            const auto getVersion = reinterpret_cast<RtlGetVersionFn>(GetProcAddress(ntdll, "RtlGetVersion"));
+            OSVERSIONINFOW version{};
+            version.dwOSVersionInfoSize = sizeof(version);
+            if (!getVersion || getVersion(&version) != 0) return 0;
+            return version.dwBuildNumber;
+        }();
+
+        return windowsBuild >= minimumBuild;
+    }
+
     inline uint64_t NowMicros()
     {
         using namespace std::chrono;

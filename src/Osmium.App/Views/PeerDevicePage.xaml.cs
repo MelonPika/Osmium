@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Navigation;
 using Osmium.App.Helpers;
 using Osmium.App.Services;
+using Osmium.Core.Interop;
 using Osmium.Core.Models;
 using Osmium.Core.Network;
 using Windows.ApplicationModel.DataTransfer;
@@ -300,7 +301,8 @@ public sealed partial class PeerDevicePage : Page
         bool isMobilePeer = !dev.IsComputerDevice;
         bool isMacPeer = !string.IsNullOrWhiteSpace(dev.OsVersion) &&
                          dev.OsVersion.Contains("mac", StringComparison.OrdinalIgnoreCase);
-        bool canActAsExtDisplay = isMobilePeer || isMacPeer;
+        bool canActAsExtDisplay = WindowsCompatibility.SupportsVirtualDisplay && (isMobilePeer || isMacPeer);
+        bool showExtDisplayDock = canActAsExtDisplay && isMobilePeer;
 
         ColDockConnect.Width = isMobilePeer ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
         DockConnectBtn.Visibility = isMobilePeer ? Visibility.Collapsed : Visibility.Visible;
@@ -310,9 +312,9 @@ public sealed partial class PeerDevicePage : Page
         MenuConnectItem.Visibility = isMobilePeer ? Visibility.Collapsed : Visibility.Visible;
         MenuViewOnlyItem.Visibility = isMobilePeer ? Visibility.Collapsed : Visibility.Visible;
 
-        ColDockExtDisplay.Width = isMobilePeer ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-        DockExtendedDisplayBtn.Visibility = isMobilePeer ? Visibility.Visible : Visibility.Collapsed;
-        DockExtDisplayDivider.Visibility = isMobilePeer ? Visibility.Visible : Visibility.Collapsed;
+        ColDockExtDisplay.Width = showExtDisplayDock ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        DockExtendedDisplayBtn.Visibility = showExtDisplayDock ? Visibility.Visible : Visibility.Collapsed;
+        DockExtDisplayDivider.Visibility = showExtDisplayDock ? Visibility.Visible : Visibility.Collapsed;
         MenuExtendedDisplayItem.Visibility = canActAsExtDisplay ? Visibility.Visible : Visibility.Collapsed;
 
         string extActionText = activeExt != null

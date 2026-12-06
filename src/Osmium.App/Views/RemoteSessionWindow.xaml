@@ -348,8 +348,10 @@
                                 <MenuFlyoutSubItem x:Name="MenuSubHostDisplay" Visibility="Collapsed">
                                     <MenuFlyoutSubItem x:Name="HostScaleMenu" />
                                     <MenuFlyoutSubItem x:Name="HostRefreshRateMenu" />
+                                    <MenuFlyoutSubItem x:Name="HostOrientationMenu" />
                                     <ToggleMenuFlyoutItem x:Name="HostSystemHdrItem" Click="HostSystemHdr_Click" />
                                 </MenuFlyoutSubItem>
+                                <MenuFlyoutSubItem x:Name="ViewRotationMenu" IsEnabled="False" />
                             </MenuFlyoutSubItem>
 
                             <MenuFlyoutSubItem x:Name="MenuSubAspect">
@@ -453,6 +455,8 @@
                                                 Click="SendCtrlAltDel_Click" />
                                 <MenuFlyoutItem x:Name="TaskManagerMenuItem"
                                                 Click="OpenTaskManager_Click" />
+                                <MenuFlyoutItem x:Name="ShellAssistanceMenuItem" Text="Shell 协助"
+                                                Click="OpenShellAssistance_Click" />
                                 <MenuFlyoutItem x:Name="PrivacyScreenMenuItem"
                                                 Visibility="Collapsed"
                                                 Click="PrivacyScreenMenuItem_Click" />

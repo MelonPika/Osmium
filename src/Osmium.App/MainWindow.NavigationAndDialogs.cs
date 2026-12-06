@@ -92,7 +92,13 @@ public sealed partial class MainWindow : Window
         return tcs.Task;
     }
 
-    private Task<bool> ConfirmPortMappingOnUiAsync(string peer, string address, int port, CancellationToken cancellation)
+    private Task<bool> ConfirmShellOnUiAsync(string peer, CancellationToken cancellation) =>
+        ConfirmPortMappingOnUiAsync(peer, "127.0.0.1", 22, cancellation, shell: true);
+
+    private Task<bool> ConfirmPortMappingOnUiAsync(string peer, string address, int port, CancellationToken cancellation) =>
+        ConfirmPortMappingOnUiAsync(peer, address, port, cancellation, shell: false);
+
+    private Task<bool> ConfirmPortMappingOnUiAsync(string peer, string address, int port, CancellationToken cancellation, bool shell)
     {
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!DispatcherQueue.TryEnqueue(async () =>
@@ -107,14 +113,19 @@ public sealed partial class MainWindow : Window
                     if (_isHiddenInTray) RestoreFromTray();
                     string target = address.Contains(':') ? $"[{address}]:{port}" : $"{address}:{port}";
                     bool chinese = LocalizationService.ActiveLanguage == "zh-CN";
+                    string title = shell ? (chinese ? "允许远程 Shell 协助？" : "Allow remote shell assistance?") :
+                        (chinese ? "允许端口映射？" : "Allow port mapping?");
+                    string message = shell
+                        ? (chinese ? $"设备 {peer} 请求打开本机 SSH 终端。通过本机 SSH 身份验证后，对方可执行命令。"
+                            : $"{peer} requests a shell on this computer. This grants command access after local SSH authentication.")
+                        : (chinese ? $"设备 {peer} 请求通过本机访问 {target}。"
+                            : $"{peer} is requesting access to {target} through this computer.");
                     var dialog = new ContentDialog
                     {
                         XamlRoot = Content.XamlRoot,
                         RequestedTheme = RootShellGrid.RequestedTheme,
-                        Title = chinese ? "允许端口映射？" : "Allow port mapping?",
-                        Content = chinese
-                            ? $"设备「{peer}」请求通过本机访问 {target}。"
-                            : $"{peer} is requesting access to {target} through this computer.",
+                        Title = title,
+                        Content = message,
                         PrimaryButtonText = LocalizationService.GetString("Dialog_Allow"),
                         CloseButtonText = LocalizationService.GetString("Dialog_Deny"),
                         DefaultButton = ContentDialogButton.Close
@@ -125,6 +136,7 @@ public sealed partial class MainWindow : Window
                         DispatcherQueue.TryEnqueue(() => dialog.Hide());
                     });
                     if (cancellation.IsCancellationRequested) return;
+                    if (shell) _trayIcon?.ShowNotification(title, message);
                     var result = await dialog.ShowAsync();
                     answer.TrySetResult(result == ContentDialogResult.Primary);
                 }

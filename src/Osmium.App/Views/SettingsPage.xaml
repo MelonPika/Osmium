@@ -215,6 +215,10 @@
                             </StackPanel>
                         </Border>
 
+                        <controls:SettingsRowCard x:Name="RowShellCredentials" Glyph="&#xE8D7;">
+                            <Button x:Name="ManageShellCredentialsButton" CornerRadius="6" Click="ManageShellCredentials_Click" />
+                        </controls:SettingsRowCard>
+
                         <TextBlock x:Name="SecLocalLogsTitle"
                                    Style="{StaticResource OsmiumSectionHeaderStyle}"
                                    Margin="0,8,0,0" />
@@ -395,7 +399,8 @@
                                                       Toggled="HostPermissionSwitch_Toggled" />
                                     </controls:SettingsRowCard>
 
-                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+                                    <Border x:Name="HostPrivacyScreenDivider"
+                                            Style="{StaticResource OsmiumHorizontalDividerStyle}" />
 
                                     <controls:SettingsRowCard x:Name="RowHostAllowPrivacyScreen" IsGrouped="True"
                                                               Glyph="&#xE48D;">
@@ -404,7 +409,8 @@
                                                       Toggled="HostPermissionSwitch_Toggled" />
                                     </controls:SettingsRowCard>
 
-                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+                                    <Border x:Name="HostPrivacyWallpaperDivider"
+                                            Style="{StaticResource OsmiumHorizontalDividerStyle}" />
 
                                     <controls:SettingsRowCard x:Name="RowHostPrivacyWallpaper" IsGrouped="True"
                                                               ShowIcon="False">
@@ -439,7 +445,8 @@
                                         </StackPanel>
                                     </controls:SettingsRowCard>
 
-                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+                                    <Border x:Name="HostVddDriverDivider"
+                                            Style="{StaticResource OsmiumHorizontalDividerStyle}" />
 
                                     <controls:SettingsRowCard x:Name="RowHostVddDriver" IsGrouped="True" Glyph="&#xEABB;">
                                         <StackPanel Orientation="Horizontal" Spacing="8">

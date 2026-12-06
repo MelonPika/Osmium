@@ -741,6 +741,12 @@
   <data name="Session_HostDisplaySettings" xml:space="preserve"><value>Remote Windows display settings</value></data>
   <data name="Session_HostDisplayScale" xml:space="preserve"><value>System display scale</value></data>
   <data name="Session_HostDisplayRefreshRate" xml:space="preserve"><value>Display refresh rate</value></data>
+  <data name="Session_HostDisplayOrientation" xml:space="preserve"><value>Host display orientation</value></data>
+  <data name="Session_ViewRotation" xml:space="preserve"><value>Rotate local view only</value></data>
+  <data name="Session_RotateDefault" xml:space="preserve"><value>Default orientation</value></data>
+  <data name="Session_RotateClockwise" xml:space="preserve"><value>90° clockwise</value></data>
+  <data name="Session_RotateHalfTurn" xml:space="preserve"><value>180° rotation</value></data>
+  <data name="Session_RotateCounterclockwise" xml:space="preserve"><value>90° counterclockwise</value></data>
   <data name="Session_HostDisplayHdr" xml:space="preserve"><value>System HDR</value></data>
   <data name="Session_HostDisplayUpdated" xml:space="preserve"><value>Updated remote display settings</value></data>
   <data name="Session_HostDisplayFailed" xml:space="preserve"><value>Could not change the remote display settings</value></data>

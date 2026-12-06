@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Osmium.App.Services;
+using Osmium.Core.Interop;
 using Osmium.Core.Models;
 using Osmium.Core.Network;
 
@@ -15,6 +16,11 @@ public sealed partial class RemoteHomePage : Page
     private void UpdateExtendedDisplaysCard()
     {
         if (ExtendedDisplaysCard == null) return;
+        if (!WindowsCompatibility.SupportsVirtualDisplay)
+        {
+            ExtendedDisplaysCard.Visibility = Visibility.Collapsed;
+            return;
+        }
 
         ExtDisplayCardTitle.Text = LocalizationService.GetString("ExtDisplay_Title");
         ExtDisplayAddBtn.Content = LocalizationService.GetString("ExtDisplay_AddBtn");

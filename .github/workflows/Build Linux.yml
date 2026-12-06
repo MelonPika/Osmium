@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - 'linux/**'
       - 'mac/**'
       - 'mobile/android/app/src/main/cpp/**'
       - 'mobile/third_party/**'
@@ -53,16 +54,17 @@ jobs:
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
 
       - name: Build and test desktop
-        working-directory: mac
         run: |
-          flutter pub get --enforce-lockfile
-          flutter test --no-pub
-          flutter build linux --release --no-pub
+          bash linux/flutter.sh pub get --enforce-lockfile
+          if [[ -d mac/test ]]; then
+            bash linux/flutter.sh test --no-pub
+          fi
+          bash linux/flutter.sh build linux --release --no-pub
 
       - name: Test the Linux host and controller
         run: |
           build="$RUNNER_TEMP/osmium-linux-test"
-          cmake -S mac/linux/engine -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake -S linux/engine -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build "$build" --target osmium_linux_session_test --parallel
           XDG_SESSION_TYPE=x11 xvfb-run -a -s '-screen 0 800x600x24' "$build/osmium_linux_session_test"
 
@@ -71,7 +73,7 @@ jobs:
           ARCH: ${{ matrix.arch }}
           MACHINE: ${{ matrix.machine }}
         run: |
-          bundle="mac/build/linux/$ARCH/release/bundle"
+          bundle="linux/build/flutter-project/build/linux/$ARCH/release/bundle"
           for binary in "$bundle/osmium" "$bundle/lib/libapp.so" "$bundle/lib/libosmium_linux_engine.so"; do
             readelf -h "$binary" | grep -F "$MACHINE"
           done

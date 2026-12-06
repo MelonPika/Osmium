@@ -432,7 +432,7 @@ public sealed partial class RemoteSessionWindow : Window
         if (_appWindow == null || AppTitleBar.XamlRoot == null) return;
         try
         {
-            if (_isFullscreen)
+            if (_isFullscreen || !ExtendsContentIntoTitleBar)
             {
                 AppTitleBar.Padding = new Thickness(12, 0, 12, 0);
                 TitleBarBottomDivider.Margin = new Thickness(-12, 0, -12, 0);
@@ -457,6 +457,7 @@ public sealed partial class RemoteSessionWindow : Window
         try
         {
             UpdateTitleBarCaptionMetrics();
+            if (!ExtendsContentIntoTitleBar) return;
             AppTitleBar.UpdateLayout();
 
             var nonClient = InputNonClientPointerSource.GetForWindowId(_appWindow.Id);
@@ -867,13 +868,6 @@ public sealed partial class RemoteSessionWindow : Window
         double localY = clientY - st;
         int srcW = _cachedStreamWidth;
         int srcH = _cachedStreamHeight;
-        if (srcW <= 0 || srcH <= 0)
-        {
-            nx = Math.Clamp((float)(localX / sw), 0f, 1f);
-            ny = Math.Clamp((float)(localY / sh), 0f, 1f);
-            return true;
-        }
-
         Rect vp = ComputeVideoViewportRect(sw, sh, srcW, srcH, 1.0);
         (nx, ny) = MapToVideo(localX, localY, vp);
         return true;
@@ -922,6 +916,7 @@ public sealed partial class RemoteSessionWindow : Window
                 _pendingRelX = 0.0;
                 _pendingRelY = 0.0;
                 _lastMouseSendTicks = nowTicks;
+                (dx, dy) = RotateCoordinates(dx, dy, (4 - _viewQuarterTurns) % 4, extent: 0);
                 NativeMethods.Osmium_ClientSendMouseMove(handle, 0, dx, dy);
             }
         }

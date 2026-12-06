@@ -74,8 +74,9 @@ public sealed partial class RemoteSessionWindow
         }
 
         Rect vp = CurrentVideoViewportDip();
-        double x = vp.X + _softwareCursorNormX * vp.Width;
-        double y = vp.Y + _softwareCursorNormY * vp.Height;
+        var (viewX, viewY) = RotateCoordinates(_softwareCursorNormX, _softwareCursorNormY, _viewQuarterTurns);
+        double x = vp.X + viewX * vp.Width;
+        double y = vp.Y + viewY * vp.Height;
         Canvas.SetLeft(_softwareCursorPath, x);
         Canvas.SetTop(_softwareCursorPath, y);
 

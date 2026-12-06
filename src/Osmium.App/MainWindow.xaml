@@ -7,7 +7,7 @@
 
     <Grid x:Name="RootShellGrid">
         <Grid.RowDefinitions>
-            <RowDefinition Height="44" />
+            <RowDefinition x:Name="TitleBarRow" Height="44" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 

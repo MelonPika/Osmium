@@ -217,7 +217,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
 
       - name: Build Osmium.App
         shell: pwsh
@@ -230,7 +230,7 @@ jobs:
           $rootBin = "src\Osmium.App\bin\$($env:TARGET_PLATFORM)\$($env:BUILD_CONFIGURATION)"
           $dir = Get-ChildItem -Path $rootBin -Recurse -Directory |
                  Where-Object {
-                     $_.FullName -match "net8.0-windows" -and
+                     $_.FullName -match "net10\.0-windows" -and
                      $_.FullName -match [regex]::Escape($env:TARGET_RID) -and
                      (Test-Path (Join-Path $_.FullName "Osmium.exe"))
                  } |
@@ -306,7 +306,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: app-build-${{ matrix.rid }}
-          path: src/Osmium.App/bin/${{ matrix.rid == 'win-arm64' && 'ARM64' || 'x64' }}/${{ env.BUILD_CONFIGURATION }}/net8.0-windows10.0.26100.0/${{ matrix.rid }}
+          path: src/Osmium.App/bin/${{ matrix.rid == 'win-arm64' && 'ARM64' || 'x64' }}/${{ env.BUILD_CONFIGURATION }}/net10.0-windows10.0.26100.0/${{ matrix.rid }}
 
       - name: Ensure Inno Setup is installed
         shell: pwsh

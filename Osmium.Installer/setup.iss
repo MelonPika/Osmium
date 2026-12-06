@@ -4,13 +4,11 @@
 #if TargetArch == "arm64"
   #define TargetPlatform "ARM64"
   #define TargetRid "win-arm64"
-  #define AllowedArch "arm64"
   #define Install64Arch "arm64"
   #define OutputArchSuffix "_arm64"
 #else
   #define TargetPlatform "x64"
   #define TargetRid "win-x64"
-  #define AllowedArch "x64compatible"
   #define Install64Arch "x64compatible"
   #define OutputArchSuffix ""
 #endif
@@ -20,8 +18,9 @@
 #define AppPublisher  "Osmium"
 #define AppExe        "Osmium.exe"
 #define AppId         "{{D84B93F2-6C1E-4A95-8B27-5E3C1094F6A2}"
+#define MinimumWindowsBuild 17763
 #ifndef SrcDir
-  #define SrcDir      "..\src\Osmium.App\bin\" + TargetPlatform + "\Release\net8.0-windows10.0.26100.0\" + TargetRid
+  #define SrcDir      "..\src\Osmium.App\bin\" + TargetPlatform + "\Release\net10.0-windows10.0.26100.0\" + TargetRid
 #endif
 #define IconFile      "..\assets\osmium.ico"
 #define FontName      "Microsoft YaHei UI"
@@ -47,10 +46,10 @@ DisableDirPage=auto
 DisableReadyPage=no
 ShowLanguageDialog=no
 
-ArchitecturesAllowed={#AllowedArch}
 ArchitecturesInstallIn64BitMode={#Install64Arch}
 PrivilegesRequired=admin
-MinVersion=10.0.19041
+; Allow Setup to start on older Windows so InitializeSetup can explain why Osmium cannot be installed.
+MinVersion=6.1sp1
 
 ; Always leave a log in %TEMP% ("Setup Log *.txt") so a failed install can be diagnosed.
 SetupLogging=yes
@@ -75,7 +74,23 @@ AllowNoIcons=yes
 Name: "chs"; MessagesFile: "ChineseSimplified.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
+[Messages]
+chs.WindowsVersionNotSupported=当前Windows无法运行此安装程序。Osmium至少需要Windows 10 1809（内部版本{#MinimumWindowsBuild}），并且需要与系统架构匹配的64位安装包。
+en.WindowsVersionNotSupported=This copy of Setup cannot run on your Windows system. Osmium requires Windows 10 version 1809 (build {#MinimumWindowsBuild}) or later and a 64-bit installer compatible with your system architecture.
+
 [CustomMessages]
+chs.WindowsBuildTooOld=当前Windows版本为%1。Osmium至少需要Windows 10 1809（内部版本{#MinimumWindowsBuild}）。%n%n请升级Windows后重新运行安装程序。按Win+R，输入winver可查看当前版本。
+en.WindowsBuildTooOld=Your Windows version is %1. Osmium requires Windows 10 version 1809 (build {#MinimumWindowsBuild}) or later.%n%nUpdate Windows and run Setup again. Press Win+R and enter winver to check your version.
+chs.UnknownArchitecture=未知
+en.UnknownArchitecture=Unknown
+#if TargetArch == "arm64"
+chs.WrongArchitecture=当前Windows架构为%1，此安装包需要ARM64版Windows。%n%n如果当前系统是x64，请下载Windows x64安装包。32位Windows无法安装Osmium。
+en.WrongArchitecture=Your Windows architecture is %1. This installer requires Windows on ARM64.%n%nFor x64 Windows, download the Windows x64 installer. Osmium requires a 64-bit edition of Windows.
+#else
+chs.WrongArchitecture=当前Windows架构为%1，无法运行此x64安装包。%n%n如果当前系统是ARM64，请下载Windows ARM64安装包。32位Windows无法安装Osmium。
+en.WrongArchitecture=Your Windows architecture is %1 and cannot run this x64 installer.%n%nFor ARM64 Windows, download the Windows ARM64 installer. Osmium requires a 64-bit edition of Windows.
+#endif
+
 chs.DownloadingWebView2=正在获取必要组件(Microsoft Edge WebView2运行时)...
 chs.InstallingWebView2=正在部署必要组件(Microsoft Edge WebView2运行时)，请稍候...
 chs.InstallFailedWebView2=必要组件(Microsoft Edge WebView2运行时)部署未成功。请稍后手动安装环境，主程序将继续安装。
@@ -144,6 +159,45 @@ var
   GDesktopIconExists: Boolean;
   GAutoStartTaskInitialized: Boolean;
   DownloadPage: TDownloadWizardPage;
+
+function GetWindowsArchitectureName: string;
+begin
+  case ProcessorArchitecture of
+    paX86: Result := 'x86';
+    paX64: Result := 'x64';
+    paArm32: Result := 'ARM32';
+    paArm64: Result := 'ARM64';
+  else
+    Result := CustomMessage('UnknownArchitecture');
+  end;
+end;
+
+function InitializeSetup: Boolean;
+var
+  Version: TWindowsVersion;
+  MessageText: string;
+begin
+  GetWindowsVersionEx(Version);
+  if (Version.Major < 10) or
+     ((Version.Major = 10) and (Version.Minor = 0) and (Version.Build < {#MinimumWindowsBuild})) then
+    MessageText := FmtMessage(CustomMessage('WindowsBuildTooOld'), [
+      Format('%d.%d.%d', [Version.Major, Version.Minor, Version.Build])])
+#if TargetArch == "arm64"
+  else if not IsArm64 then
+#else
+  else if not IsX64Compatible then
+#endif
+    MessageText := FmtMessage(CustomMessage('WrongArchitecture'), [GetWindowsArchitectureName])
+  else
+    MessageText := '';
+
+  Result := MessageText = '';
+  if not Result then
+  begin
+    Log(MessageText);
+    SuppressibleMsgBox(MessageText, mbCriticalError, MB_OK, IDOK);
+  end;
+end;
 
 function GetWebView2Version(var Version: string): Boolean;
 var

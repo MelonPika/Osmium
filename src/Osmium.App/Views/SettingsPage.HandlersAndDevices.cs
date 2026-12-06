@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Navigation;
 using Osmium.App.Helpers;
 using Osmium.App.Services;
+using Osmium.Core.Interop;
 using Osmium.Core.Models;
 using Osmium.Core.Network;
 using Osmium.Core.Services;
@@ -824,6 +825,9 @@ public sealed partial class SettingsPage : Page
             UninstallDriversBtn.IsEnabled = ready && !locked;
 
             bool vddReady = App.Engine.Coordinator.IsVirtualDisplayDriverReady(out bool vddInstalled, out _);
+            bool supportsVdd = WindowsCompatibility.SupportsVirtualDisplay;
+            HostVddDriverDivider.Visibility = RowHostVddDriver.Visibility =
+                supportsVdd || vddInstalled ? Visibility.Visible : Visibility.Collapsed;
             RowHostVddDriver.Description = vddReady
                 ? LocalizationService.GetString("Host_VddDriverReady")
                 : LocalizationService.GetString("Host_VddDriverMissing");
@@ -831,7 +835,7 @@ public sealed partial class SettingsPage : Page
                 ? LocalizationService.GetString("Host_DriversReinstallBtn")
                 : LocalizationService.GetString("Host_DriversInstallBtn");
             UninstallVddDriverBtn.Content = LocalizationService.GetString("Host_DriversUninstallBtn");
-            InstallVddDriverBtn.IsEnabled = !locked;
+            InstallVddDriverBtn.IsEnabled = !locked && supportsVdd;
             UninstallVddDriverBtn.IsEnabled = (vddReady || vddInstalled) && !locked;
         }
         catch

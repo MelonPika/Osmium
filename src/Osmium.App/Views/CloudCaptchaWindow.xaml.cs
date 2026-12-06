@@ -29,8 +29,12 @@ public sealed partial class CloudCaptchaWindow : Window
         _tryConsumePollAsync = tryConsumePollAsync;
 
         InitializeComponent();
-        ExtendsContentIntoTitleBar = true;
-        SetTitleBar(AppTitleBar);
+        ImmersiveWindowHelper.SetCustomTitleBar(this, AppTitleBar);
+        if (!ExtendsContentIntoTitleBar)
+        {
+            AppTitleBar.Visibility = Visibility.Collapsed;
+            TitleBarRow.Height = new GridLength(0);
+        }
         ApplyLocalization();
         ConfigureWindow();
         ApplyTheme();

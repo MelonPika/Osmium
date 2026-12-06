@@ -8,9 +8,9 @@ if [[ $# -lt 1 || $# -gt 2 ]]; then
   exit 2
 fi
 
-repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 bundle=$(realpath -- "$1")
-output=$(realpath -m -- "${2:-"$repo/mac/build/deliverables"}")
+output=$(realpath -m -- "${2:-"$repo/linux/build/deliverables"}")
 package=osmium-remote
 
 if [[ ! -x "$bundle/osmium" || ! -f "$bundle/data/icudtl.dat" ||
@@ -55,7 +55,7 @@ install -Dm644 "$repo/assets/osmium_logo.png" \
 install -Dm644 "$repo/LICENSE" "$stage/usr/share/doc/$package/copyright"
 install -Dm644 "$repo/native/deps/opus/COPYING" "$stage/usr/share/doc/$package/Opus.txt"
 install -Dm644 "$repo/mobile/third_party/mbedtls/LICENSE" "$stage/usr/share/doc/$package/MbedTLS.txt"
-install -Dm644 "$repo/mac/linux/com.osmium.desktop.desktop" \
+install -Dm644 "$repo/linux/com.osmium.desktop.desktop" \
   "$stage/usr/share/applications/com.osmium.desktop.desktop"
 
 cat >debian/control <<CONTROL

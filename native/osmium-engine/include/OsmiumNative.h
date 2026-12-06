@@ -402,6 +402,7 @@ OSMIUM_API void Osmium_ClientSetDisplayMode(void* clientHandle, int32_t mode);
 /// Pan for the original-resolution mode; values are clamped to [-1, 1] and
 /// describe how far the hidden overflow is scrolled (0 = centred).
 OSMIUM_API void Osmium_ClientSetViewPan(void* clientHandle, float panX, float panY);
+OSMIUM_API void Osmium_ClientSetViewRotation(void* clientHandle, int32_t quarterTurns);
 OSMIUM_API void Osmium_ClientSwitchDisplay(void* clientHandle, int32_t displayIndex);
 OSMIUM_API void Osmium_ClientSetHostDisplaySetting(void* clientHandle, uint32_t displayToken,
                                                   int32_t displayIndex, int32_t setting, int32_t value);

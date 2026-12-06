@@ -56,6 +56,8 @@ cbuffer CbQuad : register(b0) {
     uint quadMode;
     float sdrRefNits;
     float2 tiles;
+    uint quarterTurns;
+    uint3 padding;
 };
 Texture2D tex0 : register(t0);
 SamplerState samp0 : register(s0);
@@ -115,7 +117,11 @@ float3 RollOffHighlights(float3 lin) {
 }
 
 float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
-    float3 raw = tex0.Sample(samp0, tiles.x > 0 ? frac(uv * tiles) : uv).rgb;
+    uv = tiles.x > 0 ? frac(uv * tiles) : uv;
+    if (quarterTurns == 1) uv = float2(uv.y, 1 - uv.x);
+    if (quarterTurns == 2) uv = 1 - uv;
+    if (quarterTurns == 3) uv = float2(1 - uv.y, uv.x);
+    float3 raw = tex0.Sample(samp0, uv).rgb;
     if (quadMode == 1) {
         return float4(saturate(raw), 1.0);
     }
@@ -149,7 +155,7 @@ cbuffer CbYuv : register(b0) {
     float yScale;
     float uvOffset;
     float uvScale;
-    float pad0;
+    uint quarterTurns;
     float2 uvMinY;
     float2 uvMaxY;
     float2 uvMinC;
@@ -216,7 +222,11 @@ float3 RollOffHighlights(float3 lin) {
 }
 
 float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
-    float2 uvScaled = (tiles.x > 0 ? frac(uv * tiles) : uv) * uvScaleFrac;
+    uv = tiles.x > 0 ? frac(uv * tiles) : uv;
+    if (quarterTurns == 1) uv = float2(uv.y, 1 - uv.x);
+    if (quarterTurns == 2) uv = 1 - uv;
+    if (quarterTurns == 3) uv = float2(1 - uv.y, uv.x);
+    float2 uvScaled = uv * uvScaleFrac;
     float yRaw = texY.Sample(samp0, float3(clamp(uvScaled, uvMinY, uvMaxY), 0.0)).r;
     float2 cbcrRaw = texUV.Sample(samp0, float3(clamp(uvScaled, uvMinC, uvMaxC), 0.0)).rg;
 
@@ -264,7 +274,9 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         {
             uint32_t quadMode;
             float sdrRefNits;
-            float pad[2];
+            float tiles[2];
+            uint32_t quarterTurns;
+            uint32_t padding[3];
         };
 
         struct CbYuvData
@@ -276,13 +288,13 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             float yScale;
             float uvOffset;
             float uvScale;
-            float pad0;
+            uint32_t quarterTurns;
             float uvMinY[2];
             float uvMaxY[2];
             float uvMinC[2];
             float uvMaxC[2];
             float uvScaleFrac[2];
-            float pad1[2];
+            float tiles[2];
         };
         static_assert((sizeof(CbYuvData) % 16) == 0, "CbYuvData must be 16-byte aligned");
 
@@ -1912,7 +1924,8 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         ID3D11ShaderResourceView* uvSrvPtr = views->second.uvSrv.Get();
         if (!ySrvPtr || !uvSrvPtr) return false;
 
-        const D3D11_VIEWPORT vp = ComputeVideoViewport(frameW, frameH);
+        const int quarterTurns = m_ViewQuarterTurns.load(std::memory_order_relaxed);
+        const D3D11_VIEWPORT vp = ComputeVideoViewport(frameW, frameH, quarterTurns);
 
         // Skip full-backbuffer ClearRenderTargetView when the quad already covers every pixel.
         const bool hasLetterbox =
@@ -1967,7 +1980,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
                 cb->uvOffset = 128.0f / 255.0f;
                 cb->uvScale = 255.0f / 224.0f;
             }
-            cb->pad0 = 0.0f;
+            cb->quarterTurns = static_cast<uint32_t>(quarterTurns);
             cb->uvMinY[0] = 0.5f / texW;
             cb->uvMinY[1] = 0.5f / texH;
             cb->uvMaxY[0] = (contentW - 0.5f) / texW;
@@ -1979,8 +1992,9 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             cb->uvScaleFrac[0] = contentW / texW;
             cb->uvScaleFrac[1] = contentH / texH;
             const bool tiled = m_DisplayMode.load(std::memory_order_relaxed) == 5;
-            cb->pad1[0] = tiled ? vp.Width / frameW : 0.0f;
-            cb->pad1[1] = tiled ? vp.Height / frameH : 0.0f;
+            const bool swapAxes = (quarterTurns & 1) != 0;
+            cb->tiles[0] = tiled ? vp.Width / (swapAxes ? frameH : frameW) : 0.0f;
+            cb->tiles[1] = tiled ? vp.Height / (swapAxes ? frameW : frameH) : 0.0f;
             m_Context->Unmap(m_YuvCb.Get(), 0);
         }
 
@@ -2050,7 +2064,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         if (!m_VideoDevice || !m_VideoContext) return false;
 
         const bool useGpuTonemap = srcHdr && !m_SwapChainIsHdr && m_VS && m_PS && m_Sampler;
-        const bool useQuad = useGpuTonemap ||
+        const bool useQuad = useGpuTonemap || m_ViewQuarterTurns.load(std::memory_order_relaxed) != 0 ||
             (m_DisplayMode.load(std::memory_order_relaxed) != 0 && m_VS && m_PS && m_Sampler);
         const bool vpOutHdr = useQuad ? srcHdr : m_SwapChainIsHdr;
 
@@ -2319,8 +2333,9 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         return RenderQuadSrvLocked(m_BgraSrv.Get(), fw, fh, srcHdr, syncInterval, stats);
     }
 
-    D3D11_VIEWPORT ClientVideoDecoder::ComputeVideoViewport(int frameW, int frameH) const
+    D3D11_VIEWPORT ClientVideoDecoder::ComputeVideoViewport(int frameW, int frameH, int quarterTurns) const
     {
+        if ((quarterTurns & 1) != 0) std::swap(frameW, frameH);
         const float winW = static_cast<float>(std::max(1, m_WindowWidth));
         const float winH = static_cast<float>(std::max(1, m_WindowHeight));
         const float srcW = static_cast<float>(std::max(1, frameW));
@@ -2369,7 +2384,8 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         else if (srcHdr && !m_SwapChainIsHdr) quadMode = 2U;
         else if (!srcHdr && m_SwapChainIsHdr) quadMode = 3U;
 
-        const D3D11_VIEWPORT vp = ComputeVideoViewport(fw, fh);
+        const int quarterTurns = m_ViewQuarterTurns.load(std::memory_order_relaxed);
+        const D3D11_VIEWPORT vp = ComputeVideoViewport(fw, fh, quarterTurns);
         if (m_QuadCb)
         {
             D3D11_MAPPED_SUBRESOURCE cbMap{};
@@ -2379,8 +2395,10 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
                 cb->quadMode = quadMode;
                 cb->sdrRefNits = std::clamp(m_ClientSdrWhiteScale * 80.0f, 80.0f, 480.0f);
                 const bool tiled = m_DisplayMode.load(std::memory_order_relaxed) == 5;
-                cb->pad[0] = tiled ? vp.Width / fw : 0.0f;
-                cb->pad[1] = tiled ? vp.Height / fh : 0.0f;
+                const bool swapAxes = (quarterTurns & 1) != 0;
+                cb->tiles[0] = tiled ? vp.Width / (swapAxes ? fh : fw) : 0.0f;
+                cb->tiles[1] = tiled ? vp.Height / (swapAxes ? fw : fh) : 0.0f;
+                cb->quarterTurns = static_cast<uint32_t>(quarterTurns);
                 m_Context->Unmap(m_QuadCb.Get(), 0);
             }
         }

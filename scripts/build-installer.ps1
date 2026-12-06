@@ -123,7 +123,7 @@ else {
 }
 
 $nativeBinDir = Join-Path $repoRoot "native\bin\$targetPlatform\$Configuration"
-$appOutDir = Join-Path $repoRoot "src\Osmium.App\bin\$targetPlatform\$Configuration\net8.0-windows10.0.26100.0\$targetRid"
+$appOutDir = Join-Path $repoRoot "src\Osmium.App\bin\$targetPlatform\$Configuration\net10.0-windows10.0.26100.0\$targetRid"
 $installerDir = Join-Path $repoRoot "Osmium.Installer\installer"
 
 function Write-Step {
@@ -401,7 +401,7 @@ if (-not $vsDir) {
 $msbuild = Join-Path $vsDir "MSBuild\Current\Bin\MSBuild.exe"
 if (-not (Test-Path $msbuild)) { Fail "MSBuild.exe was not found under '$vsDir'." }
 $dotnet = Find-DotnetExe
-if (-not $dotnet) { Fail "The .NET SDK ('dotnet') was not found. Install .NET 8 SDK or newer." }
+if (-not $dotnet) { Fail "The .NET SDK ('dotnet') was not found. Install .NET 10 SDK or newer." }
 $iscc = Find-IsccExe
 if (-not $iscc) { Fail "Inno Setup 6 was not found. Install it with: winget install JRSoftware.InnoSetup" }
 

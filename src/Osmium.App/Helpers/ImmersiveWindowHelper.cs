@@ -113,6 +113,13 @@ public static class ImmersiveWindowHelper
             ? SetWindowLongPtr64(hWnd, nIndex, dwNewLong)
             : new IntPtr(SetWindowLong32(hWnd, nIndex, dwNewLong.ToInt32()));
 
+    public static void SetCustomTitleBar(Window window, UIElement titleBar)
+    {
+        window.ExtendsContentIntoTitleBar = AppWindowTitleBar.IsCustomizationSupported();
+        if (window.ExtendsContentIntoTitleBar)
+            window.SetTitleBar(titleBar);
+    }
+
     public static void ApplyImmersiveFrame(Window window, bool isDarkTheme, bool transparentBorder = true)
     {
         if (window == null) return;

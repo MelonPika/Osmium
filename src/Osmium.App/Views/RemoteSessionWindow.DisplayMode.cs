@@ -14,6 +14,7 @@ namespace Osmium.App.Views;
 public sealed partial class RemoteSessionWindow
 {
     private RemoteDisplayMode _displayMode = RemoteDisplayMode.Fit;
+    private volatile int _viewQuarterTurns;
     private float _viewPanX;
     private float _viewPanY;
     private bool _isPanningView;
@@ -52,6 +53,7 @@ public sealed partial class RemoteSessionWindow
         double sh = Math.Max(1.0, surfaceH);
         if (srcW <= 0 || srcH <= 0) return new Rect(0, 0, sw, sh);
         if (scale <= 0.0) scale = 1.0;
+        if ((_viewQuarterTurns & 1) != 0) (srcW, srcH) = (srcH, srcW);
 
         if (_displayMode == RemoteDisplayMode.Stretch) return new Rect(0, 0, sw, sh);
         double sourceW = srcW / scale, sourceH = srcH / scale;
@@ -73,10 +75,20 @@ public sealed partial class RemoteSessionWindow
     {
         double u = (x - viewport.X) / Math.Max(1, viewport.Width);
         double v = (y - viewport.Y) / Math.Max(1, viewport.Height);
-        return _displayMode == RemoteDisplayMode.Tile
+        var (viewX, viewY) = _displayMode == RemoteDisplayMode.Tile
             ? ((float)(u - Math.Floor(u)), (float)(v - Math.Floor(v)))
             : ((float)Math.Clamp(u, 0, 1), (float)Math.Clamp(v, 0, 1));
+        return RotateCoordinates(viewX, viewY, (4 - _viewQuarterTurns) % 4);
     }
+
+    private static (float X, float Y) RotateCoordinates(float x, float y, int quarterTurns, float extent = 1f) =>
+        quarterTurns switch
+        {
+            1 => (extent - y, x),
+            2 => (extent - x, extent - y),
+            3 => (y, extent - x),
+            _ => (x, y)
+        };
 
     /// <summary>Viewport in DIP, matching what the renderer draws.</summary>
     private Rect CurrentVideoViewportDip()
@@ -89,7 +101,7 @@ public sealed partial class RemoteSessionWindow
         return ComputeVideoViewportRect(vw, vh, srcW, srcH, scale);
     }
 
-    private void PushDisplayModeToNative()
+    private void PushDisplayModeToNative(bool syncRotation = false)
     {
         IntPtr handle = _clientHandle;
         if (handle == IntPtr.Zero) return;
@@ -101,6 +113,56 @@ public sealed partial class RemoteSessionWindow
         catch
         {
         }
+        if (syncRotation) ApplyNativeViewRotation(handle, _viewQuarterTurns);
+    }
+
+    private bool ApplyNativeViewRotation(IntPtr handle, int quarterTurns)
+    {
+        try
+        {
+            NativeMethods.Osmium_ClientSetViewRotation(handle, quarterTurns);
+            ViewRotationMenu.IsEnabled = true;
+            return true;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            _viewQuarterTurns = 0;
+            ViewRotationMenu.IsEnabled = false;
+            return false;
+        }
+    }
+
+    private static string RotationLabel(int quarterTurns) => LocalizationService.GetString(quarterTurns switch
+    {
+        1 => "Session_RotateClockwise",
+        2 => "Session_RotateHalfTurn",
+        3 => "Session_RotateCounterclockwise",
+        _ => "Session_RotateDefault"
+    });
+
+    private void SetViewRotation(int quarterTurns)
+    {
+        if (_clientHandle == IntPtr.Zero || _remoteSessionEnded || _isClosed ||
+            !ApplyNativeViewRotation(_clientHandle, quarterTurns)) return;
+
+        lock (_mousePacerLock)
+        {
+            _pendingRelX = 0;
+            _pendingRelY = 0;
+            _hasPendingAbsMove = false;
+            _viewQuarterTurns = quarterTurns;
+        }
+        _viewPanX = 0;
+        _viewPanY = 0;
+        EndViewPan();
+        PushDisplayModeToNative();
+        foreach (var item in ViewRotationMenu.Items.OfType<RadioMenuFlyoutItem>())
+            item.IsChecked = Equals(item.Tag, quarterTurns);
+        UpdateCachedVideoSurfaceBounds();
+        UpdateSoftwareCursorVisual();
+        int width = _cachedStreamWidth;
+        int height = _cachedStreamHeight;
+        TryAdaptWindowSizeToHostAspect(width, height, recenter: false, markAdapted: true);
     }
 
     private void SetDisplayMode(RemoteDisplayMode mode, bool persist)
@@ -165,6 +227,21 @@ public sealed partial class RemoteSessionWindow
         AspectFillMenuItem.Text = LocalizationService.GetString("Session_AspectFill");
         AspectExpandMenuItem.Text = LocalizationService.GetString("Session_AspectExpand");
         AspectTileMenuItem.Text = LocalizationService.GetString("Session_AspectTile");
+        ViewRotationMenu.Text = LocalizationService.GetString("Session_ViewRotation");
+        ViewRotationMenu.Items.Clear();
+        for (int value = 0; value < 4; ++value)
+        {
+            int quarterTurns = value;
+            var item = new RadioMenuFlyoutItem
+            {
+                Text = RotationLabel(quarterTurns),
+                GroupName = "ViewRotation",
+                Tag = quarterTurns,
+                IsChecked = quarterTurns == _viewQuarterTurns
+            };
+            item.Click += (_, _) => SetViewRotation(quarterTurns);
+            ViewRotationMenu.Items.Add(item);
+        }
         UpdateDisplayModeMenuChecks();
     }
 

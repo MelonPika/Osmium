@@ -73,6 +73,7 @@ class _MacShellState extends ConsumerState<MacShell>
     });
     _host.confirmIncoming = _confirmIncoming;
     _host.confirmPortMapping = _confirmPortMapping;
+    _host.confirmShell = _confirmShell;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       await app.initialize();
@@ -94,6 +95,7 @@ class _MacShellState extends ConsumerState<MacShell>
     if (_host.confirmPortMapping == _confirmPortMapping) {
       _host.confirmPortMapping = null;
     }
+    if (_host.confirmShell == _confirmShell) _host.confirmShell = null;
     super.dispose();
   }
 
@@ -283,6 +285,21 @@ class _MacShellState extends ConsumerState<MacShell>
       title: '允许端口映射？',
       message: '设备「$device」请求通过本机访问 $target。',
       confirmLabel: '允许映射',
+      cancelLabel: '拒绝',
+    );
+  }
+
+  Future<bool> _confirmShell(IncomingConnectEvent request) async {
+    await ref.read(platformBridgeProvider).showMainWindow();
+    if (!mounted) return false;
+    final device = request.clientName.isNotEmpty
+        ? request.clientName
+        : DeviceIdentity.formatDeviceId(request.clientId);
+    return showOsmiumConfirm(
+      context,
+      title: '允许远程 Shell 协助？',
+      message: '设备 $device 请求打开本机 SSH 终端。通过本机 SSH 身份验证后，对方可执行命令。',
+      confirmLabel: '允许',
       cancelLabel: '拒绝',
     );
   }

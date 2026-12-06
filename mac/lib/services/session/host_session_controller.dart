@@ -215,6 +215,7 @@ class HostSessionController extends ChangeNotifier {
   Future<bool> Function(IncomingConnectEvent request)? confirmIncoming;
   Future<bool> Function(IncomingConnectEvent request, String address, int port)?
   confirmPortMapping;
+  Future<bool> Function(IncomingConnectEvent request)? confirmShell;
   String? get sessionId => _attempt?.request.sessionId;
   bool get streaming => _attempt?.streaming == true;
   bool get windowLocked => _attempt?.lockWindow == true;
@@ -1005,11 +1006,21 @@ class HostSessionController extends ChangeNotifier {
           );
         }
         if (request.encrypted) {
-          attempt.portMapping = HostPortMapping(aux, (address, port) async {
-            final confirm = confirmPortMapping;
-            if (confirm == null || !attempt.active) return false;
-            return await confirm(request, address, port) && attempt.active;
-          });
+          attempt.portMapping = HostPortMapping(
+            aux,
+            (address, port) async {
+              final confirm = confirmPortMapping;
+              if (confirm == null || !attempt.active) return false;
+              return await confirm(request, address, port) && attempt.active;
+            },
+            approveShell: !viewOnly && (Platform.isLinux || Platform.isMacOS)
+                ? () async {
+                    final confirm = confirmShell;
+                    if (confirm == null || !attempt.active) return false;
+                    return await confirm(request) && attempt.active;
+                  }
+                : null,
+          );
         }
         aux.sendFeatureConfig(
           sharedClipboard: settings.hostAllowClipboard,
