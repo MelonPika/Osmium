@@ -1,5 +1,6 @@
 import { C, TextStyles } from '../common/Theme';
 import { AppIcon } from '../common/Icons';
+import { T } from '../common/I18n';
 import { DeviceIdentity } from '../services/DeviceIdentity';
 
 @Component
@@ -14,6 +15,18 @@ export struct DeviceCard {
   @Prop tags: string[] = [];
   @Prop canWake: boolean = true;
   @Prop isDark: boolean = false;
+  // When the parent renders a grouped HarmonyOS list, the row drops its own
+  // surface so the container owns the single rounded card and dividers.
+  @Prop grouped: boolean = false;
+  @StorageLink('lang') lang: string = 'zh-Hans';
+
+  private tr(key: string): string {
+    return T.tl(key, this.lang);
+  }
+
+  private trf(key: string, a: string, b: string = '', c: string = ''): string {
+    return T.fl(key, this.lang, a, b, c);
+  }
   onConnect: () => void = () => {
   };
   onMore: () => void = () => {
@@ -25,9 +38,9 @@ export struct DeviceCard {
 
   private statusText(): string {
     if (this.beingControlled) {
-      return '正在被控制';
+      return this.tr('正在被控制');
     }
-    return this.online ? '在线' : this.lastActive;
+    return this.online ? this.tr('在线') : this.lastActive;
   }
 
   private statusColor(): ResourceColor {
@@ -98,10 +111,18 @@ export struct DeviceCard {
       .onClick(() => this.onMore())
     }
     .width('100%')
-    .padding({ left: 14, right: 10, top: 14, bottom: 14 })
-    .borderRadius(20)
-    .backgroundColor(C.card(this.isDark))
-    .shadow({ radius: 12, color: C.shadowColor(this.isDark), offsetX: 0, offsetY: 3 })
+    .padding({
+      left: this.grouped ? 16 : 14,
+      right: this.grouped ? 12 : 10,
+      top: 12,
+      bottom: 12
+    })
+    .borderRadius(this.grouped ? 0 : 16)
+    .backgroundColor(this.grouped ? Color.Transparent : C.card(this.isDark))
+    .border({
+      width: this.grouped ? 0 : 0.5,
+      color: this.grouped ? Color.Transparent : C.line(this.isDark)
+    })
     .onClick(() => this.onConnect())
     .gesture(LongPressGesture({ repeat: false }).onAction(() => this.onMore()))
   }
@@ -120,19 +141,19 @@ export struct QuickAppTile {
   };
 
   build() {
-    Column({ space: 6 }) {
+    Column({ space: 7 }) {
       Stack() {
         AppIcon({
           name: this.icon,
-          iconSize: 24,
-          color: this.online ? C.text(this.isDark) : C.text3(this.isDark),
+          iconSize: 26,
+          color: this.online ? C.brand : C.text3(this.isDark),
           strokeWidth: 1.7
         })
       }
-      .width(46)
-      .height(46)
-      .borderRadius(14)
-      .backgroundColor(C.fill(this.isDark))
+      .width(56)
+      .height(56)
+      .borderRadius(16)
+      .backgroundColor(this.online ? C.brandSoft(this.isDark) : C.fill(this.isDark))
 
       Text(this.name)
         .fontSize(TextStyles.body2)
@@ -158,9 +179,7 @@ export struct QuickAppTile {
       .justifyContent(FlexAlign.Center)
     }
     .width('100%')
-    .padding({ top: 14, bottom: 10, left: 6, right: 6 })
-    .borderRadius(20)
-    .backgroundColor(C.card(this.isDark))
+    .padding({ top: 6, bottom: 8, left: 4, right: 4 })
     .onClick(() => {
       if (this.online) {
         this.onLaunch();
@@ -174,6 +193,16 @@ export struct HistoryRow {
   @Prop name: string = '';
   @Prop deviceId: string = '';
   @Prop isDark: boolean = false;
+  @Prop grouped: boolean = false;
+  @StorageLink('lang') lang: string = 'zh-Hans';
+
+  private tr(key: string): string {
+    return T.tl(key, this.lang);
+  }
+
+  private trf(key: string, a: string, b: string = '', c: string = ''): string {
+    return T.fl(key, this.lang, a, b, c);
+  }
   onTap: () => void = () => {
   };
   onRemove: () => void = () => {
@@ -190,7 +219,7 @@ export struct HistoryRow {
       .backgroundColor(C.fill(this.isDark))
 
       Column({ space: 2 }) {
-        Text(this.name.length > 0 ? this.name : '远程设备')
+        Text(this.name.length > 0 ? this.name : this.tr('远程设备'))
           .fontSize(TextStyles.body2)
           .fontWeight(FontWeight.Medium)
           .fontColor(C.text(this.isDark))
@@ -213,9 +242,18 @@ export struct HistoryRow {
       .onClick(() => this.onRemove())
     }
     .width('100%')
-    .padding({ left: 14, right: 10, top: 12, bottom: 12 })
-    .borderRadius(20)
-    .backgroundColor(C.card(this.isDark))
+    .padding({
+      left: this.grouped ? 16 : 14,
+      right: this.grouped ? 12 : 10,
+      top: 12,
+      bottom: 12
+    })
+    .borderRadius(this.grouped ? 0 : 16)
+    .backgroundColor(this.grouped ? Color.Transparent : C.card(this.isDark))
+    .border({
+      width: this.grouped ? 0 : 0.5,
+      color: this.grouped ? Color.Transparent : C.line(this.isDark)
+    })
     .onClick(() => this.onTap())
   }
 }

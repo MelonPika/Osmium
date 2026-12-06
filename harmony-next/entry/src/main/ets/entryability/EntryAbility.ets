@@ -3,6 +3,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { Store } from '../services/Store';
 import { ThemeManager } from '../services/ThemeManager';
+import { Layout } from '../common/Layout';
 
 const DOMAIN = 0x0F1E;
 
@@ -26,10 +27,12 @@ export default class EntryAbility extends UIAbility {
     const mainWindow = windowStage.getMainWindowSync();
     mainWindow.setWindowLayoutFullScreen(true).catch(() => {
     });
-    // The phone shell is portrait; the session page switches to landscape
-    // on its own and restores portrait when it closes.
-    mainWindow.setPreferredOrientation(window.Orientation.PORTRAIT).catch(() => {
-    });
+    // Phones keep the portrait shell; tablets and 2in1 devices follow the
+    // window shape so split-screen and resizable PC windows stay usable.
+    if (Layout.isPhone()) {
+      mainWindow.setPreferredOrientation(window.Orientation.PORTRAIT).catch(() => {
+      });
+    }
     const dark = ThemeManager.resolve(Store.getString('themeMode', 'system'), this.context);
     mainWindow.setWindowSystemBarProperties({
       statusBarColor: '#00000000',

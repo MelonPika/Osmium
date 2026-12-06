@@ -485,7 +485,7 @@ export class SessionController {
     }
     const signal = this.signal;
     if (signal === null) {
-      this.fail('信令连接已断开');
+      this.fail('信令连接已断开，请重试');
       return;
     }
     if (!signal.sendConnectAuth(this.sessionId, this.config.deviceId,

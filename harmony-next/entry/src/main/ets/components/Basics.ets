@@ -1,5 +1,6 @@
 import { C, TextStyles } from '../common/Theme';
 import { AppIcon } from '../common/Icons';
+import { T } from '../common/I18n';
 
 @Component
 export struct Avatar {
@@ -7,6 +8,7 @@ export struct Avatar {
   @Prop avatarSize: number = 44;
   @Prop from: ResourceColor = C.brand;
   @Prop to: ResourceColor = C.brandLight;
+  @Prop fg: ResourceColor = Color.White;
   @Prop ring: boolean = false;
   // Draws the standard account glyph instead of a letter. Used for the
   // signed-in profile so the header reads as an avatar, not a close button.
@@ -18,14 +20,14 @@ export struct Avatar {
         AppIcon({
           name: 'user',
           iconSize: this.avatarSize * 0.46,
-          color: Color.White,
+          color: this.fg,
           strokeWidth: 1.9
         })
       } else {
         Text(this.label)
           .fontSize(this.avatarSize * 0.38)
           .fontWeight(FontWeight.Medium)
-          .fontColor(Color.White)
+          .fontColor(this.fg)
       }
     }
     .width(this.avatarSize)
@@ -41,19 +43,28 @@ export struct SectionHeader {
   @Prop title: string = '';
   @Prop action: string = '';
   @Prop isDark: boolean = false;
+  @StorageLink('lang') lang: string = 'zh-Hans';
+
+  private tr(key: string): string {
+    return T.tl(key, this.lang);
+  }
+
+  private trf(key: string, a: string, b: string = '', c: string = ''): string {
+    return T.fl(key, this.lang, a, b, c);
+  }
   onAction: () => void = () => {
   };
 
   build() {
     Row() {
-      Text(this.title)
+      Text(this.tr(this.title))
         .fontSize(17)
         .fontWeight(FontWeight.Medium)
         .fontColor(C.text(this.isDark))
       Blank()
       if (this.action.length > 0) {
         Row({ space: 2 }) {
-          Text(this.action)
+          Text(this.tr(this.action))
             .fontSize(TextStyles.body2)
             .fontColor(C.brand)
           AppIcon({ name: 'chevronRight', iconSize: 14, color: C.brand, strokeWidth: 2 })
@@ -75,6 +86,15 @@ export struct Pill {
   @Prop bg: ResourceColor = '#EAF1FE';
   @Prop icon: string = '';
   @Prop dot: boolean = false;
+  @StorageLink('lang') lang: string = 'zh-Hans';
+
+  private tr(key: string): string {
+    return T.tl(key, this.lang);
+  }
+
+  private trf(key: string, a: string, b: string = '', c: string = ''): string {
+    return T.fl(key, this.lang, a, b, c);
+  }
 
   build() {
     Row({ space: 4 }) {
@@ -87,7 +107,7 @@ export struct Pill {
       if (this.icon.length > 0) {
         AppIcon({ name: this.icon, iconSize: 11, color: this.fg, strokeWidth: 2 })
       }
-      Text(this.text)
+      Text(this.tr(this.text))
         .fontSize(TextStyles.tiny)
         .fontWeight(FontWeight.Medium)
         .fontColor(this.fg)
@@ -130,6 +150,16 @@ export struct GradientButton {
   @Prop buttonHeight: number = 48;
   @Prop isEnabled: boolean = true;
   @Prop loading: boolean = false;
+  @Prop isDark: boolean = false;
+  @StorageLink('lang') lang: string = 'zh-Hans';
+
+  private tr(key: string): string {
+    return T.tl(key, this.lang);
+  }
+
+  private trf(key: string, a: string, b: string = '', c: string = ''): string {
+    return T.fl(key, this.lang, a, b, c);
+  }
   onTap: () => void = () => {
   };
 
@@ -143,17 +173,18 @@ export struct GradientButton {
       } else if (this.icon.length > 0) {
         AppIcon({ name: this.icon, iconSize: 19, color: Color.White, strokeWidth: 2 })
       }
-      Text(this.loading ? '请稍候' : this.label)
+      Text(this.tr(this.loading ? '请稍候' : this.label))
         .fontSize(TextStyles.body)
         .fontWeight(FontWeight.Medium)
-        .fontColor(Color.White)
+        .fontColor(this.isEnabled && !this.loading ? Color.White : C.text3(this.isDark))
     }
     .justifyContent(FlexAlign.Center)
     .width('100%')
     .height(this.buttonHeight)
     .borderRadius(this.buttonHeight / 2)
-    .backgroundColor(this.from)
-    .opacity(this.isEnabled && !this.loading ? 1 : 0.4)
+    .backgroundColor(this.isEnabled && !this.loading
+      ? this.from
+      : (this.isDark ? '#2C2C2E' : '#E8EAED'))
     .onClick(() => {
       if (this.isEnabled && !this.loading) {
         this.onTap();
@@ -170,6 +201,15 @@ export struct EmptyState {
   @Prop action: string = '';
   @Prop accent: string = '';
   @Prop isDark: boolean = false;
+  @StorageLink('lang') lang: string = 'zh-Hans';
+
+  private tr(key: string): string {
+    return T.tl(key, this.lang);
+  }
+
+  private trf(key: string, a: string, b: string = '', c: string = ''): string {
+    return T.fl(key, this.lang, a, b, c);
+  }
   onAction: () => void = () => {
   };
 
@@ -188,14 +228,14 @@ export struct EmptyState {
       .borderRadius(32)
       .backgroundColor(C.fill(this.isDark))
 
-      Text(this.title)
+      Text(this.tr(this.title))
         .fontSize(TextStyles.body)
         .fontWeight(FontWeight.Medium)
         .fontColor(C.text(this.isDark))
         .margin({ top: 16 })
 
       if (this.subtitle.length > 0) {
-        Text(this.subtitle)
+        Text(this.tr(this.subtitle))
           .fontSize(TextStyles.body2)
           .fontColor(C.text3(this.isDark))
           .textAlign(TextAlign.Center)
@@ -206,12 +246,12 @@ export struct EmptyState {
       }
 
       if (this.action.length > 0) {
-        Text(this.action)
+        Text(this.tr(this.action))
           .fontSize(TextStyles.body2)
           .fontWeight(FontWeight.Medium)
           .fontColor(C.brand)
           .padding({ left: 18, right: 18, top: 9, bottom: 9 })
-          .backgroundColor(C.brandSoft(this.isDark))
+          .backgroundColor(C.fill(this.isDark))
           .borderRadius(C.radiusFull)
           .margin({ top: 20 })
           .onClick(() => this.onAction())
@@ -228,6 +268,15 @@ export struct StatBlock {
   @Prop label: string = '';
   @Prop accent: ResourceColor = '#182431';
   @Prop isDark: boolean = false;
+  @StorageLink('lang') lang: string = 'zh-Hans';
+
+  private tr(key: string): string {
+    return T.tl(key, this.lang);
+  }
+
+  private trf(key: string, a: string, b: string = '', c: string = ''): string {
+    return T.fl(key, this.lang, a, b, c);
+  }
 
   build() {
     Column({ space: 2 }) {
@@ -235,7 +284,7 @@ export struct StatBlock {
         .fontSize(22)
         .fontWeight(FontWeight.Medium)
         .fontColor(this.accent)
-      Text(this.label)
+      Text(this.tr(this.label))
         .fontSize(TextStyles.tiny)
         .fontColor(C.text3(this.isDark))
     }
@@ -265,6 +314,15 @@ export struct ToggleRow {
   @Prop isOn: boolean = false;
   @Prop isDark: boolean = false;
   @Prop showDivider: boolean = true;
+  @StorageLink('lang') lang: string = 'zh-Hans';
+
+  private tr(key: string): string {
+    return T.tl(key, this.lang);
+  }
+
+  private trf(key: string, a: string, b: string = '', c: string = ''): string {
+    return T.fl(key, this.lang, a, b, c);
+  }
   onToggle: (value: boolean) => void = () => {
   };
 
@@ -280,11 +338,11 @@ export struct ToggleRow {
         .backgroundColor(C.fill(this.isDark))
 
         Column({ space: 2 }) {
-          Text(this.title)
+          Text(this.tr(this.title))
             .fontSize(TextStyles.body)
             .fontColor(C.text(this.isDark))
           if (this.subtitle.length > 0) {
-            Text(this.subtitle)
+            Text(this.tr(this.subtitle))
               .fontSize(TextStyles.caption)
               .fontColor(C.text3(this.isDark))
               .maxLines(2)
@@ -321,6 +379,15 @@ export struct ValueRow {
   @Prop isDark: boolean = false;
   @Prop showDivider: boolean = true;
   @Prop danger: boolean = false;
+  @StorageLink('lang') lang: string = 'zh-Hans';
+
+  private tr(key: string): string {
+    return T.tl(key, this.lang);
+  }
+
+  private trf(key: string, a: string, b: string = '', c: string = ''): string {
+    return T.fl(key, this.lang, a, b, c);
+  }
   onTap: () => void = () => {
   };
   build() {
@@ -339,13 +406,15 @@ export struct ValueRow {
         .borderRadius(10)
         .backgroundColor(this.danger ? C.redSoft(this.isDark) : C.fill(this.isDark))
 
-        Text(this.title)
+        Text(this.tr(this.title))
           .fontSize(TextStyles.body)
           .fontColor(this.danger ? C.red : C.text(this.isDark))
           .layoutWeight(1)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
 
         if (this.value.length > 0) {
-          Text(this.value)
+          Text(this.tr(this.value))
             .fontSize(TextStyles.body2)
             .fontColor(C.text3(this.isDark))
             .maxLines(1)
@@ -382,6 +451,15 @@ export struct SliderRow {
   @Prop step: number = 1;
   @Prop accent: ResourceColor = C.brand;
   @Prop isDark: boolean = false;
+  @StorageLink('lang') lang: string = 'zh-Hans';
+
+  private tr(key: string): string {
+    return T.tl(key, this.lang);
+  }
+
+  private trf(key: string, a: string, b: string = '', c: string = ''): string {
+    return T.fl(key, this.lang, a, b, c);
+  }
   onValue: (value: number) => void = () => {
   };
 
@@ -396,12 +474,12 @@ export struct SliderRow {
         .borderRadius(10)
         .backgroundColor(C.fill(this.isDark))
 
-        Text(this.title)
+        Text(this.tr(this.title))
           .fontSize(TextStyles.body2)
           .fontColor(C.text(this.isDark))
           .layoutWeight(1)
 
-        Text(this.valueText)
+        Text(this.tr(this.valueText))
           .fontSize(TextStyles.body2)
           .fontWeight(FontWeight.Medium)
           .fontColor(this.accent)

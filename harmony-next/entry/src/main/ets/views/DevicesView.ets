@@ -1,5 +1,7 @@
 import { C, TextStyles } from '../common/Theme';
 import { AppIcon } from '../common/Icons';
+import { Layout } from '../common/Layout';
+import { T } from '../common/I18n';
 import { Device } from '../models/Models';
 import { DeviceCard } from '../components/Cards';
 import { Avatar, EmptyState, IconButton, SectionHeader } from '../components/Basics';
@@ -8,6 +10,7 @@ import { Avatar, EmptyState, IconButton, SectionHeader } from '../components/Bas
 export struct DevicesView {
   @Link isDark: boolean;
   @Link devices: Device[];
+  @Prop vpWidth: number = 360;
   @Prop userName: string = '访客';
   @Prop avatarText: string = 'O';
   @Prop loading: boolean = false;
@@ -31,19 +34,28 @@ export struct DevicesView {
 
   @State query: string = '';
   @State filter: number = 0;
+  @StorageLink('lang') lang: string = 'zh-Hans';
+
+  private tr(key: string): string {
+    return T.tl(key, this.lang);
+  }
+
+  private trf(key: string, a: string, b: string = '', c: string = ''): string {
+    return T.fl(key, this.lang, a, b, c);
+  }
 
   private greeting(): string {
     const hour = new Date().getHours();
     if (hour < 6) {
-      return '夜深了';
+      return this.tr('夜深了');
     }
     if (hour < 12) {
-      return '早上好';
+      return this.tr('早上好');
     }
     if (hour < 18) {
-      return '下午好';
+      return this.tr('下午好');
     }
-    return '晚上好';
+    return this.tr('晚上好');
   }
 
   private onlineCount(): number {
@@ -92,22 +104,28 @@ export struct DevicesView {
   @Builder
   quickAction(icon: string, label: string, action: () => void) {
     Column({ space: 6 }) {
-      AppIcon({ name: icon, iconSize: 20, color: C.brand, strokeWidth: 1.8 })
-      Text(label)
+      Stack() {
+        AppIcon({ name: icon, iconSize: 18, color: C.brand, strokeWidth: 1.8 })
+      }
+      .width(34)
+      .height(34)
+      .borderRadius(11)
+      .backgroundColor(C.brandSoft(this.isDark))
+
+      Text(this.tr(label))
         .fontSize(TextStyles.caption)
         .fontColor(C.text2(this.isDark))
         .maxLines(1)
     }
     .layoutWeight(1)
     .padding({ top: 10, bottom: 10 })
-    .borderRadius(12)
     .onClick(action)
   }
 
   @Builder
   filterTab(index: number, label: string) {
     Row({ space: 4 }) {
-      Text(label)
+      Text(this.tr(label))
         .fontSize(TextStyles.body2)
         .fontWeight(this.filter === index ? FontWeight.Medium : FontWeight.Normal)
         .fontColor(this.filter === index ? C.text(this.isDark) : C.text2(this.isDark))
@@ -119,8 +137,10 @@ export struct DevicesView {
     .layoutWeight(1)
     .height(30)
     .borderRadius(15)
-    .backgroundColor(this.filter === index ? C.card(this.isDark) : Color.Transparent)
-    .shadow(this.filter === index
+    .backgroundColor(this.filter === index
+      ? (this.isDark ? '#3A3A3C' : C.card(this.isDark))
+      : Color.Transparent)
+    .shadow(this.filter === index && !this.isDark
       ? { radius: 6, color: C.shadowColor(this.isDark), offsetX: 0, offsetY: 1 }
       : { radius: 0, color: Color.Transparent })
     .onClick(() => {
@@ -131,12 +151,13 @@ export struct DevicesView {
   build() {
     Column() {
       Scroll() {
-        Column() {
+        Row() {
+          Column() {
           Row({ space: 10 }) {
             Column({ space: 3 }) {
-              Text('设备')
+              Text(this.tr('设备'))
                 .fontSize(30)
-                .fontWeight(FontWeight.Medium)
+                .fontWeight(FontWeight.Bold)
                 .fontColor(C.text(this.isDark))
               Text(this.greeting() + '，' + this.userName)
                 .fontSize(TextStyles.body2)
@@ -150,39 +171,32 @@ export struct DevicesView {
             IconButton({
               icon: 'plus',
               buttonSize: 40,
-              fg: Color.White,
-              bg: C.brand,
+              fg: C.text(this.isDark),
+              bg: C.fill(this.isDark),
               onTap: () => this.onAdd()
             })
             Stack() {
-              Avatar({ label: this.avatarText, avatarSize: 40, useIcon: true })
+              Avatar({
+                label: this.avatarText,
+                avatarSize: 40,
+                useIcon: true,
+                from: C.fill(this.isDark),
+                fg: C.text2(this.isDark)
+              })
             }
             .width(40)
             .height(40)
             .onClick(() => this.onAccount())
           }
           .width('100%')
-          .padding({ top: 6, bottom: 14 })
+          .padding({ top: 6, bottom: 10 })
 
-          Row({ space: 7 }) {
+          Row({ space: 6 }) {
             Circle()
-              .width(6)
-              .height(6)
+              .width(5)
+              .height(5)
               .fill(C.green)
-            Text(this.onlineCount().toString() + ' 台设备在线')
-              .fontSize(TextStyles.caption)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(C.text2(this.isDark))
-            Text('·')
-              .fontSize(TextStyles.caption)
-              .fontColor(C.text4(this.isDark))
-            Text('P2P 直连')
-              .fontSize(TextStyles.caption)
-              .fontColor(C.text3(this.isDark))
-            Text('·')
-              .fontSize(TextStyles.caption)
-              .fontColor(C.text4(this.isDark))
-            Text('端到端加密')
+            Text(this.trf('{0} 台设备在线', this.onlineCount().toString()))
               .fontSize(TextStyles.caption)
               .fontColor(C.text3(this.isDark))
           }
@@ -191,7 +205,7 @@ export struct DevicesView {
 
           Row({ space: 8 }) {
             AppIcon({ name: 'search', iconSize: 17, color: C.text3(this.isDark), strokeWidth: 1.9 })
-            TextInput({ placeholder: '搜索设备名称或设备码', text: this.query })
+            TextInput({ placeholder: this.tr('搜索设备名称或设备码'), text: this.query })
               .placeholderColor(C.text3(this.isDark))
               .fontColor(C.text(this.isDark))
               .fontSize(TextStyles.body2)
@@ -258,15 +272,14 @@ export struct DevicesView {
           }
           .width('100%')
           .margin({ top: 12 })
-          .borderRadius(18)
+          .borderRadius(16)
           .backgroundColor(C.card(this.isDark))
+          .border({ width: 0.5, color: C.line(this.isDark) })
 
           Row() {
             SectionHeader({
               title: '我的设备',
-              action: '添加',
-              isDark: this.isDark,
-              onAction: () => this.onAdd()
+              isDark: this.isDark
             })
           }
           .width('100%')
@@ -275,7 +288,7 @@ export struct DevicesView {
           if (this.error.length > 0 && this.devices.length > 0) {
             Row({ space: 8 }) {
               AppIcon({ name: 'alert', iconSize: 15, color: C.orange, strokeWidth: 2 })
-              Text(this.error)
+              Text(this.tr(this.error))
                 .fontSize(TextStyles.caption)
                 .fontColor(C.orange)
                 .layoutWeight(1)
@@ -293,7 +306,7 @@ export struct DevicesView {
                 .width(30)
                 .height(30)
                 .color(C.brand)
-              Text('正在同步设备')
+              Text(this.tr('正在同步设备'))
                 .fontSize(TextStyles.caption)
                 .fontColor(C.text3(this.isDark))
             }
@@ -327,9 +340,12 @@ export struct DevicesView {
                 }
               }
             })
-          } else {
-            Column({ space: 10 }) {
-              ForEach(this.filtered(), (device: Device) => {
+          } else if (Layout.isCompact(this.vpWidth)) {
+            // Phone: one grouped HarmonyOS list instead of a stack of floating
+            // cards. The container owns the surface; rows are separated by
+            // hairline dividers aligned to the text column.
+            Column() {
+              ForEach(this.filtered(), (device: Device, index: number) => {
                 DeviceCard({
                   name: device.displayName(),
                   os: device.osVersion,
@@ -337,13 +353,49 @@ export struct DevicesView {
                   online: device.isOnline,
                   beingControlled: device.isBeingControlled,
                   isComputer: device.isComputer(),
-                  lastActive: device.lastActiveText(),
+                  lastActive: device.lastActiveText(this.lang),
                   tags: device.tags,
                   canWake: device.isOnline || device.allowRemotePower,
                   isDark: this.isDark,
+                  grouped: true,
                   onConnect: () => this.onConnect(device),
                   onMore: () => this.onMore(device)
                 })
+                if (index < this.filtered().length - 1) {
+                  Divider()
+                    .strokeWidth(0.5)
+                    .color(C.line(this.isDark))
+                    .margin({ left: 74, right: 16 })
+                }
+              }, (device: Device) => device.deviceId + '|' + device.displayName() + '|' + device.isOnline + '|' +
+                device.isBeingControlled)
+            }
+            .width('100%')
+            .borderRadius(16)
+            .backgroundColor(C.card(this.isDark))
+            .border({ width: 0.5, color: C.line(this.isDark) })
+            .clip(true)
+          } else {
+            Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Start }) {
+              ForEach(this.filtered(), (device: Device) => {
+                Column() {
+                  DeviceCard({
+                    name: device.displayName(),
+                    os: device.osVersion,
+                    deviceId: device.deviceId,
+                    online: device.isOnline,
+                    beingControlled: device.isBeingControlled,
+                    isComputer: device.isComputer(),
+                    lastActive: device.lastActiveText(this.lang),
+                    tags: device.tags,
+                    canWake: device.isOnline || device.allowRemotePower,
+                    isDark: this.isDark,
+                    onConnect: () => this.onConnect(device),
+                    onMore: () => this.onMore(device)
+                  })
+                }
+                .width(Layout.deviceCardWidth(this.vpWidth))
+                .margin({ bottom: 10 })
               }, (device: Device) => device.deviceId + '|' + device.displayName() + '|' + device.isOnline + '|' +
                 device.isBeingControlled)
             }
@@ -353,9 +405,13 @@ export struct DevicesView {
           Column()
             .width('100%')
             .height(118)
+          }
+          .width('100%')
+          .constraintSize({ maxWidth: Layout.contentMax(this.vpWidth) })
+          .padding({ left: C.pagePadding, right: C.pagePadding })
         }
         .width('100%')
-        .padding({ left: C.pagePadding, right: C.pagePadding })
+        .justifyContent(FlexAlign.Center)
       }
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring)

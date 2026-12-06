@@ -1,6 +1,8 @@
 import { promptAction, router } from '@kit.ArkUI';
-import { C } from '../common/Theme';
+import { C, TextStyles } from '../common/Theme';
 import { AppIcon } from '../common/Icons';
+import { Layout } from '../common/Layout';
+import { T } from '../common/I18n';
 import { SessionParams } from '../models/Models';
 import { DeviceIdentity } from '../services/DeviceIdentity';
 import { GradientButton, IconButton } from '../components/Basics';
@@ -9,8 +11,18 @@ import { GradientButton, IconButton } from '../components/Basics';
 @Component
 struct AddDevicePage {
   @StorageLink('isDark') isDark: boolean = false;
+  @StorageLink('lang') lang: string = 'zh-Hans';
+
+  private tr(key: string): string {
+    return T.tl(key, this.lang);
+  }
+
+  private trf(key: string, a: string, b: string = '', c: string = ''): string {
+    return T.fl(key, this.lang, a, b, c);
+  }
   @State code: string = '';
   @State name: string = '';
+  @State pageWidth: number = 360;
 
   private pretty(raw: string): string {
     const digits = DeviceIdentity.normalize(raw);
@@ -30,12 +42,12 @@ struct AddDevicePage {
 
   private submit(): void {
     if (!this.ready()) {
-      promptAction.showToast({ message: '请输入 9 位设备码' });
+      promptAction.showToast({ message: this.tr('请输入 9 位设备码') });
       return;
     }
     const params = new SessionParams();
     params.deviceId = this.code;
-    params.deviceName = this.name.trim().length > 0 ? this.name.trim() : '远程设备';
+    params.deviceName = this.name.trim().length > 0 ? this.name.trim() : this.tr('远程设备');
     params.accessCode = '';
     params.sameAccount = true;
     router.replaceUrl({ url: 'pages/SessionPage', params: params });
@@ -46,20 +58,20 @@ struct AddDevicePage {
     Column({ space: 6 }) {
       Stack() {
         Text(index)
-          .fontSize(13)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(active ? Color.White : C.text3(this.isDark))
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(active ? C.brand : C.text3(this.isDark))
       }
-      .width(30)
-      .height(30)
-      .borderRadius(10)
-      .backgroundColor(active ? C.brand : (this.isDark ? '#1B2130' : '#EEF2F9'))
+      .width(26)
+      .height(26)
+      .borderRadius(13)
+      .backgroundColor(active ? C.brandSoft(this.isDark) : C.fill(this.isDark))
 
-      Text(title)
+      Text(this.tr(title))
         .fontSize(12)
         .fontWeight(FontWeight.Medium)
         .fontColor(C.text(this.isDark))
-      Text(subtitle)
+      Text(this.tr(subtitle))
         .fontSize(10)
         .fontColor(C.text3(this.isDark))
         .textAlign(TextAlign.Center)
@@ -75,11 +87,11 @@ struct AddDevicePage {
           icon: 'arrowLeft',
           buttonSize: 40,
           fg: C.text(this.isDark),
-          bg: C.card(this.isDark),
+          bg: C.fill(this.isDark),
           onTap: () => router.back()
         })
         Blank()
-        Text('添加设备')
+        Text(this.tr('添加设备'))
           .fontSize(17)
           .fontWeight(FontWeight.Medium)
           .fontColor(C.text(this.isDark))
@@ -89,31 +101,24 @@ struct AddDevicePage {
           .height(40)
       }
       .width('100%')
-      .padding({ left: C.pagePadding, right: C.pagePadding, top: 34, bottom: 8 })
+      .padding({ left: C.pagePadding, right: C.pagePadding, top: Layout.topInset(this.pageWidth), bottom: 8 })
 
       Scroll() {
-        Column() {
-          Column({ space: 10 }) {
-            Stack() {
-              AppIcon({ name: 'monitor', iconSize: 30, color: Color.White, strokeWidth: 1.6 })
-            }
-            .width(64)
-            .height(64)
-            .borderRadius(21)
-            .backgroundColor(C.brand)
-            .shadow({ radius: 8, color: '#14000000', offsetX: 0, offsetY: 2 })
-
-            Text('绑定一台新设备')
-              .fontSize(23)
+        Row() {
+          Column() {
+          Column({ space: 6 }) {
+            Text(this.tr('绑定一台新设备'))
+              .fontSize(24)
               .fontWeight(FontWeight.Bold)
               .fontColor(C.text(this.isDark))
 
-            Text('在电脑端登录同一账号，即可自动发现设备')
-              .fontSize(12)
-              .fontColor(C.text3(this.isDark))
+            Text(this.tr('在电脑端登录同一账号，即可自动发现设备'))
+              .fontSize(TextStyles.body2)
+              .fontColor(C.text2(this.isDark))
           }
           .width('100%')
-          .padding({ top: 18, bottom: 22 })
+          .alignItems(HorizontalAlign.Start)
+          .padding({ top: 10, bottom: 16 })
 
           Row({ space: 6 }) {
             this.step('1', '安装主机端', 'Windows / macOS / Linux', true)
@@ -122,17 +127,17 @@ struct AddDevicePage {
           }
           .width('100%')
           .padding({ top: 16, bottom: 16 })
-          .borderRadius(20)
+          .borderRadius(16)
           .backgroundColor(C.card(this.isDark))
-          .border({ width: 0.7, color: C.line(this.isDark) })
+          .border({ width: 0.5, color: C.line(this.isDark) })
 
           Column({ space: 14 }) {
             Row() {
-              Text('设备码')
+              Text(this.tr('设备码'))
                 .fontSize(12)
                 .fontColor(C.text3(this.isDark))
               Blank()
-              Text('9 位数字')
+              Text(this.tr('9 位数字'))
                 .fontSize(11)
                 .fontColor(C.text3(this.isDark))
             }
@@ -145,8 +150,8 @@ struct AddDevicePage {
               .fontWeight(FontWeight.Bold)
               .letterSpacing(3)
               .textAlign(TextAlign.Center)
-              .backgroundColor(this.isDark ? '#0F1522' : '#F4F7FC')
-              .borderRadius(16)
+              .backgroundColor(C.fill(this.isDark))
+              .borderRadius(12)
               .height(64)
               .width('100%')
               .maxLength(11)
@@ -155,17 +160,17 @@ struct AddDevicePage {
                 this.code = digits.length > 9 ? digits.substring(0, 9) : digits;
               })
 
-            Text('设备名称（可选）')
+            Text(this.tr('设备名称（可选）'))
               .fontSize(12)
               .fontColor(C.text3(this.isDark))
               .width('100%')
 
-            TextInput({ placeholder: '例如：书房主机', text: this.name })
+            TextInput({ placeholder: this.tr('例如：书房主机'), text: this.name })
               .placeholderColor(C.text3(this.isDark))
               .fontColor(C.text(this.isDark))
               .fontSize(15)
-              .backgroundColor(this.isDark ? '#0F1522' : '#F4F7FC')
-              .borderRadius(14)
+              .backgroundColor(C.fill(this.isDark))
+              .borderRadius(12)
               .height(50)
               .width('100%')
               .onChange((value: string) => {
@@ -173,34 +178,35 @@ struct AddDevicePage {
               })
 
             GradientButton({
-              label: this.ready() ? '连接并添加' : '输入 9 位设备码',
+              label: this.ready() ? this.tr('连接并添加') : this.tr('输入 9 位设备码'),
               icon: 'link',
               isEnabled: this.ready(),
+              isDark: this.isDark,
               onTap: () => this.submit()
             })
           }
           .width('100%')
-          .padding(18)
-          .borderRadius(24)
+          .padding(16)
+          .borderRadius(16)
           .backgroundColor(C.card(this.isDark))
-          .border({ width: 0.7, color: C.line(this.isDark) })
+          .border({ width: 0.5, color: C.line(this.isDark) })
           .margin({ top: 14 })
 
           Row({ space: 12 }) {
             Stack() {
-              AppIcon({ name: 'qr', iconSize: 22, color: C.purple, strokeWidth: 1.9 })
+              AppIcon({ name: 'qr', iconSize: 22, color: C.brand, strokeWidth: 1.9 })
             }
-            .width(46)
-            .height(46)
-            .borderRadius(15)
-            .backgroundColor(C.purpleSoft(this.isDark))
+            .width(44)
+            .height(44)
+            .borderRadius(12)
+            .backgroundColor(C.brandSoft(this.isDark))
 
             Column({ space: 3 }) {
-              Text('扫码添加设备')
+              Text(this.tr('扫码添加设备'))
                 .fontSize(14)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(C.text(this.isDark))
-              Text('扫描电脑端显示的二维码')
+              Text(this.tr('扫描电脑端显示的二维码'))
                 .fontSize(11)
                 .fontColor(C.text3(this.isDark))
             }
@@ -211,15 +217,15 @@ struct AddDevicePage {
           }
           .width('100%')
           .padding(14)
-          .borderRadius(18)
+          .borderRadius(16)
           .backgroundColor(C.card(this.isDark))
-          .border({ width: 0.7, color: C.line(this.isDark) })
+          .border({ width: 0.5, color: C.line(this.isDark) })
           .margin({ top: 12 })
           .onClick(() => router.pushUrl({ url: 'pages/QrScanPage' }))
 
           Row({ space: 8 }) {
             AppIcon({ name: 'info', iconSize: 14, color: C.text3(this.isDark), strokeWidth: 2 })
-            Text('设备码可在电脑端 Osmium 主界面的「远程访问」中找到。绑定后可在任何地方安全连接。')
+            Text(this.tr('设备码可在电脑端 Osmium 主界面的「远程访问」中找到。绑定后可在任何地方安全连接。'))
               .fontSize(11.5)
               .fontColor(C.text3(this.isDark))
               .lineHeight(18)
@@ -227,16 +233,20 @@ struct AddDevicePage {
           }
           .width('100%')
           .padding(14)
-          .borderRadius(16)
-          .backgroundColor(this.isDark ? '#141A26' : '#F7F9FD')
+          .borderRadius(12)
+          .backgroundColor(C.fill(this.isDark))
           .margin({ top: 16 })
 
           Column()
             .width('100%')
             .height(40)
+          }
+          .width('100%')
+          .constraintSize({ maxWidth: Layout.formMax(this.pageWidth) })
+          .padding({ left: C.pagePadding, right: C.pagePadding, top: 8 })
         }
         .width('100%')
-        .padding({ left: C.pagePadding, right: C.pagePadding, top: 8 })
+        .justifyContent(FlexAlign.Center)
       }
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring)
@@ -246,5 +256,8 @@ struct AddDevicePage {
     .width('100%')
     .height('100%')
     .backgroundColor(C.bg(this.isDark))
+    .onAreaChange((oldArea: Area, newArea: Area) => {
+      this.pageWidth = Number(newArea.width);
+    })
   }
 }

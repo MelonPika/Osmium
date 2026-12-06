@@ -49,6 +49,16 @@ class HttpOutcome {
 }
 
 export class OsmiumApi {
+  // When the server rate-limits the token refresh endpoint, hammering it on
+  // every reload only extends the ban. Keep a short local cooldown instead and
+  // report the real reason so the UI does not claim the login expired.
+  private static refreshBlockedUntil: number = 0;
+  private static lastRefreshError: string = '';
+
+  static lastRefreshFailure(): string {
+    return OsmiumApi.lastRefreshError;
+  }
+
   static baseUrl(): string {
     return BASE_URL;
   }
@@ -340,11 +350,16 @@ export class OsmiumApi {
   }
 
   static async refreshLtoken(session: AccountSession, force: boolean): Promise<boolean> {
+    OsmiumApi.lastRefreshError = '';
     if (session.isDemo || session.stoken.length === 0) {
       return false;
     }
     if (!force && session.isLtokenValid()) {
       return true;
+    }
+    if (Date.now() < OsmiumApi.refreshBlockedUntil) {
+      OsmiumApi.lastRefreshError = '请求过于频繁，请稍后再试';
+      return false;
     }
     const res = await OsmiumApi.request(
       BASE_URL + '/api/auth/ltoken',
@@ -353,6 +368,14 @@ export class OsmiumApi {
       OsmiumApi.stokenHeaders(session)
     );
     if (!res.reachable) {
+      OsmiumApi.lastRefreshError = '网络连接中断';
+      return false;
+    }
+    if (res.code === 429) {
+      // The server usually asks for ~7 minutes; a 2 minute local backoff is
+      // enough to stop the refresh storm without freezing the whole session.
+      OsmiumApi.refreshBlockedUntil = Date.now() + 120000;
+      OsmiumApi.lastRefreshError = '请求过于频繁，请稍后再试';
       return false;
     }
     const envelope = OsmiumApi.envelope(res.body);
@@ -369,9 +392,15 @@ export class OsmiumApi {
     }
     if (data.ltoken_expires_in !== undefined) {
       session.ltokenExpiresAt = now + data.ltoken_expires_in;
+    } else {
+      // Some server builds omit expires_in; assume one day so the local check
+      // does not immediately force another refresh on the next screen.
+      session.ltokenExpiresAt = now + 86400;
     }
     if (data.stoken_expires_in !== undefined) {
       session.stokenExpiresAt = now + data.stoken_expires_in;
+    } else if (session.stokenExpiresAt <= now) {
+      session.stokenExpiresAt = now + 86400;
     }
     if (session.ltoken.length > 0) {
       Store.saveSession(session);
@@ -390,6 +419,12 @@ export class OsmiumApi {
         res = await OsmiumApi.send(path, method, body, session);
       }
     }
+    // A 2xx proves the server still accepts this ltoken. Heal a stale local
+    // expiry so the connect flow does not try to refresh on every launch.
+    if (res.reachable && res.code >= 200 && res.code < 300 && !session.isLtokenValid()) {
+      session.ltokenExpiresAt = Math.floor(Date.now() / 1000) + 86400;
+      Store.saveSession(session);
+    }
     return res;
   }
 
@@ -401,12 +436,12 @@ export class OsmiumApi {
       outcome.message = '演示设备';
       return outcome;
     }
-    if (!session.isLtokenValid()) {
-      const refreshed = await OsmiumApi.refreshLtoken(session, false);
-      if (!refreshed) {
-        outcome.message = '登录状态已过期，请重新登录';
-        return outcome;
-      }
+    // Do not pre-emptively refresh based on the locally stored expiry: the
+    // refresh endpoint is rate limited, and the server is the authority on
+    // whether an ltoken is still good. A real 401 triggers a refresh below.
+    if (session.ltoken.length === 0) {
+      outcome.message = '登录状态已过期，请重新登录';
+      return outcome;
     }
     const res = await OsmiumApi.authedSend('/api/account/devices', http.RequestMethod.GET, '', session);
     outcome.rateLimited = res.code === 429;
@@ -452,12 +487,9 @@ export class OsmiumApi {
       outcome.apps = QuickApp.demoList();
       return outcome;
     }
-    if (!session.isLtokenValid()) {
-      const refreshed = await OsmiumApi.refreshLtoken(session, false);
-      if (!refreshed) {
-        outcome.message = '登录状态已过期，请重新登录';
-        return outcome;
-      }
+    if (session.ltoken.length === 0) {
+      outcome.message = '登录状态已过期，请重新登录';
+      return outcome;
     }
     const res = await OsmiumApi.authedSend('/api/account/quick-launch/apps', http.RequestMethod.GET, '', session);
     outcome.rateLimited = res.code === 429;

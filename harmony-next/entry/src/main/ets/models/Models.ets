@@ -1,3 +1,5 @@
+import { T } from '../common/I18n';
+
 export interface DeviceJson {
   device_id?: string;
   deviceId?: string;
@@ -143,7 +145,11 @@ export class AccountSession {
   isDemo: boolean = false;
 
   isLtokenValid(): boolean {
-    return this.ltoken.length > 0 && this.ltokenExpiresAt > Math.floor(Date.now() / 1000) + 30;
+    // A missing expiry means the session was stored by an older build (or the
+    // refresh endpoint omitted expires_in). Treat the token as usable and let
+    // the server reject it with 401 instead of refreshing on every screen.
+    return this.ltoken.length > 0 &&
+      (this.ltokenExpiresAt === 0 || this.ltokenExpiresAt > Math.floor(Date.now() / 1000) + 30);
   }
 
   isStokenValid(): boolean {
@@ -230,7 +236,7 @@ export class Device {
     if (this.deviceId.length > 0) {
       return this.deviceId;
     }
-    return '未命名设备';
+    return T.t('未命名设备');
   }
 
   isComputer(): boolean {
@@ -238,41 +244,44 @@ export class Device {
     return !(lower.includes('android') || lower.includes('ios') || lower.includes('harmonyos'));
   }
 
-  statusText(): string {
+  statusText(lang: string = ''): string {
+    const l = lang.length > 0 ? lang : T.current();
     if (this.isBeingControlled) {
-      return '正在被控制';
+      return T.tl('正在被控制', l);
     }
-    return this.isOnline ? '在线' : '离线';
+    return this.isOnline ? T.tl('在线', l) : T.tl('离线', l);
   }
 
-  lastActiveText(): string {
+  lastActiveText(lang: string = ''): string {
+    const l = lang.length > 0 ? lang : T.current();
     if (this.isOnline) {
-      return '刚刚活跃';
+      return T.tl('刚刚活跃', l);
     }
     if (this.lastActiveAt <= 0) {
-      return '很久未连接';
+      return T.tl('很久未连接', l);
     }
     const diff = Math.floor(Date.now() / 1000) - this.lastActiveAt;
     if (diff < 60) {
-      return '刚刚';
+      return T.tl('刚刚', l);
     }
     if (diff < 3600) {
-      return Math.floor(diff / 60).toString() + ' 分钟前';
+      return T.fl('{0} 分钟前', l, Math.floor(diff / 60).toString());
     }
     if (diff < 86400) {
-      return Math.floor(diff / 3600).toString() + ' 小时前';
+      return T.fl('{0} 小时前', l, Math.floor(diff / 3600).toString());
     }
-    return Math.floor(diff / 86400).toString() + ' 天前';
+    return T.fl('{0} 天前', l, Math.floor(diff / 86400).toString());
   }
 
-  tagText(): string {
+  tagText(lang: string = ''): string {
+    const l = lang.length > 0 ? lang : T.current();
     if (!this.isOnline) {
-      return '离线';
+      return T.tl('离线', l);
     }
     if (this.tags.length > 0) {
       return this.tags.join(' · ');
     }
-    return this.isComputer() ? 'Windows · 远程桌面' : '移动设备';
+    return this.isComputer() ? T.tl('Windows · 远程桌面', l) : T.tl('移动设备', l);
   }
 
   static fromJson(json: DeviceJson): Device {
@@ -346,7 +355,7 @@ export class Device {
       tags.push('P2P');
     }
     if (this.allowQuickLaunch) {
-      tags.push('快启');
+      tags.push(T.t('快启'));
     }
     if (this.isComputer()) {
       tags.push('4K');

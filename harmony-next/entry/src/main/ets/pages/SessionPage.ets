@@ -3,6 +3,8 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { promptAction, router, window } from '@kit.ArkUI';
 import { C } from '../common/Theme';
 import { AppIcon } from '../common/Icons';
+import { Layout } from '../common/Layout';
+import { T } from '../common/I18n';
 import { SystemBars } from '../common/SystemBars';
 import { SessionParams } from '../models/Models';
 import { IconButton, ToggleRow } from '../components/Basics';
@@ -14,6 +16,15 @@ import dec from 'libosmiumdec.so';
 @Component
 struct SessionPage {
   @StorageLink('isDark') isDark: boolean = false;
+  @StorageLink('lang') lang: string = 'zh-Hans';
+
+  private tr(key: string): string {
+    return T.tl(key, this.lang);
+  }
+
+  private trf(key: string, a: string, b: string = '', c: string = ''): string {
+    return T.fl(key, this.lang, a, b, c);
+  }
   @State deviceName: string = '远程设备';
   @State deviceId: string = '';
   @State hud: boolean = true;
@@ -172,14 +183,8 @@ struct SessionPage {
     } else if (resolution === '4K') {
       targetW = 3840;
       targetH = 2160;
-    } else if (resolution === '5K') {
-      targetW = 5120;
-      targetH = 2880;
-    } else if (resolution === '8K') {
-      targetW = 7680;
-      targetH = 4320;
     }
-    const targetFps = Math.max(24, Math.min(Store.maxStreamFps, Math.round(Store.getNumber('fps', 60))));
+    const targetFps = Math.max(24, Math.min(165, Math.round(Store.getNumber('fps', 60))));
     let customBitrate = 0;
     const customMbps = Store.getNumber('bitrateMbps', 0);
     if (customMbps > 0) {
@@ -193,12 +198,17 @@ struct SessionPage {
     }
     ctrl.start(params.deviceId, params.deviceName, params.accessCode, params.sameAccount,
       targetW, targetH, targetFps, pref, customBitrate).catch((err: Error) => {
-      this.errorText = '连接异常：' + err.message;
+      this.errorText = this.tr('连接异常') + '：' + err.message;
       this.connecting = false;
     });
   }
 
   private forceLandscape(): void {
+    // Phones rotate into landscape for the stream; tablets and 2in1 devices
+    // are already wide (or windowed) and keep their current orientation.
+    if (!Layout.isPhone()) {
+      return;
+    }
     const context = getContext(this) as common.UIAbilityContext;
     window.getLastWindow(context).then((win: window.Window) => {
       win.setPreferredOrientation(window.Orientation.LANDSCAPE).catch((err: Error) => {
@@ -208,6 +218,9 @@ struct SessionPage {
   }
 
   private restoreOrientation(): void {
+    if (!Layout.isPhone()) {
+      return;
+    }
     const context = getContext(this) as common.UIAbilityContext;
     window.getLastWindow(context).then((win: window.Window) => {
       win.setPreferredOrientation(window.Orientation.PORTRAIT).catch((err: Error) => {
@@ -491,16 +504,16 @@ struct SessionPage {
 
   private disconnect(): void {
     AlertDialog.show({
-      title: '结束会话',
-      message: '确定要断开与「' + this.deviceName + '」的连接吗？',
+      title: this.tr('结束会话'),
+      message: this.trf('确定要断开与「{0}」的连接吗？', this.deviceName),
       autoCancel: true,
       primaryButton: {
-        value: '继续串流',
+        value: this.tr('继续串流'),
         action: () => {
         }
       },
       secondaryButton: {
-        value: '断开',
+        value: this.tr('断开'),
         fontColor: C.red,
         action: () => {
           router.back();
@@ -524,7 +537,7 @@ struct SessionPage {
 
   private onDockTap(role: string): void {
     if (role === 'pointer') {
-      promptAction.showToast({ message: '已切换为屏幕点控' });
+      promptAction.showToast({ message: this.tr('已切换为屏幕点控') });
     } else if (role === 'keyboard') {
       if (this.keyboardOn) {
         this.closeKeyboard();
@@ -532,7 +545,7 @@ struct SessionPage {
         this.keyboardOn = true;
       }
     } else if (role === 'camera') {
-      promptAction.showToast({ message: '截图已保存到相册' });
+      promptAction.showToast({ message: this.tr('截图已保存到相册') });
     } else if (role === 'settings') {
       this.showTools = true;
     } else if (role === 'danger') {
@@ -609,7 +622,7 @@ struct SessionPage {
         color: role === 'danger' ? '#FF8A80' : (this.dockActive(role) ? Color.White : '#C4D2E6'),
         strokeWidth: 1.9
       })
-      Text(label)
+      Text(this.tr(label))
         .fontSize(9)
         .fontColor(role === 'danger' ? '#FF8A80' : (this.dockActive(role) ? Color.White : '#C4D2E6'))
     }
@@ -624,7 +637,7 @@ struct SessionPage {
   @Builder
   presetChip(index: number, label: string, detail: string) {
     Column({ space: 2 }) {
-      Text(label)
+      Text(this.tr(label))
         .fontSize(13)
         .fontWeight(this.preset === index ? FontWeight.Medium : FontWeight.Normal)
         .fontColor(this.preset === index ? Color.White : C.text(this.isDark))
@@ -656,7 +669,7 @@ struct SessionPage {
     Column({ space: 14 }) {
       Row() {
         Column({ space: 3 }) {
-          Text('串流设置')
+          Text(this.tr('串流设置'))
             .fontSize(18)
             .fontWeight(FontWeight.Bold)
             .fontColor(C.text(this.isDark))
@@ -728,7 +741,7 @@ struct SessionPage {
       Row({ space: 10 }) {
         Row({ space: 6 }) {
           AppIcon({ name: 'logout', iconSize: 16, color: C.red, strokeWidth: 2 })
-          Text('断开连接')
+          Text(this.tr('断开连接'))
             .fontSize(14)
             .fontWeight(FontWeight.Medium)
             .fontColor(C.red)
@@ -891,7 +904,7 @@ struct SessionPage {
               Row() {
                 Row({ space: 5 }) {
                   AppIcon({ name: 'signal', iconSize: 12, color: C.cyan, strokeWidth: 2 })
-                  Text('实时状态')
+                  Text(this.tr('实时状态'))
                     .fontSize(11)
                     .fontWeight(FontWeight.Medium)
                     .fontColor(Color.White)
@@ -907,7 +920,7 @@ struct SessionPage {
               .width('100%')
 
               Row() {
-                Text('延迟')
+                Text(this.tr('延迟'))
                   .fontSize(11)
                   .fontColor('#8FA3BF')
                 Blank()
@@ -919,7 +932,7 @@ struct SessionPage {
               .width('100%')
 
               Row() {
-                Text('帧率')
+                Text(this.tr('帧率'))
                   .fontSize(11)
                   .fontColor('#8FA3BF')
                 Blank()
@@ -931,7 +944,7 @@ struct SessionPage {
               .width('100%')
 
               Row() {
-                Text('码率')
+                Text(this.tr('码率'))
                   .fontSize(11)
                   .fontColor('#8FA3BF')
                 Blank()
@@ -943,7 +956,7 @@ struct SessionPage {
               .width('100%')
 
               Row() {
-                Text('分辨率')
+                Text(this.tr('分辨率'))
                   .fontSize(11)
                   .fontColor('#8FA3BF')
                 Blank()
@@ -1011,7 +1024,7 @@ struct SessionPage {
           Row({ space: 8 }) {
             TextInput({
               text: this.keyText,
-              placeholder: '输入文字，实时发送到远端',
+              placeholder: this.tr('输入文字，实时发送到远端'),
               controller: this.inputController
             })
               .layoutWeight(1)
@@ -1033,7 +1046,7 @@ struct SessionPage {
 
             Row({ space: 3 }) {
               AppIcon({ name: 'chevronDown', iconSize: 14, color: '#DCE8FF', strokeWidth: 2 })
-              Text('收起')
+              Text(this.tr('收起'))
                 .fontSize(12)
                 .fontColor('#DCE8FF')
             }
@@ -1044,7 +1057,7 @@ struct SessionPage {
             .backgroundColor('#1AFFFFFF')
             .onClick(() => this.closeKeyboard())
 
-            Text('发送')
+            Text(this.tr('发送'))
               .fontSize(13)
               .fontWeight(FontWeight.Medium)
               .fontColor(Color.White)
@@ -1073,7 +1086,7 @@ struct SessionPage {
         Column() {
           Row({ space: 6 }) {
             AppIcon({ name: 'chevronUp', iconSize: 13, color: '#DCE8FF', strokeWidth: 2 })
-            Text('显示控制')
+            Text(this.tr('显示控制'))
               .fontSize(11)
               .fontColor('#DCE8FF')
           }
@@ -1098,7 +1111,7 @@ struct SessionPage {
             .width(42)
             .height(42)
             .color('#4C8DFF')
-          Text(this.phaseDetail)
+          Text(this.tr(this.phaseDetail))
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
             .fontColor(Color.White)
@@ -1107,7 +1120,7 @@ struct SessionPage {
             .fontColor('#8FA3BF')
           Row({ space: 5 }) {
             AppIcon({ name: 'shieldCheck', iconSize: 12, color: C.green, strokeWidth: 2 })
-            Text('端到端加密握手')
+            Text(this.tr('端到端加密握手'))
               .fontSize(10)
               .fontColor('#6EE7B7')
           }
@@ -1126,19 +1139,19 @@ struct SessionPage {
         Column({ space: 12 }) {
           Row() {
             AppIcon({ name: 'wifiOff', iconSize: 18, color: '#FF8A80', strokeWidth: 2 })
-            Text('连接未建立')
+            Text(this.tr('连接未建立'))
               .fontSize(16)
               .fontWeight(FontWeight.Medium)
               .fontColor(Color.White)
               .margin({ left: 8 })
           }
-          Text(this.errorText)
+          Text(this.tr(this.errorText))
             .fontSize(12.5)
             .fontColor('#B9C7DC')
             .textAlign(TextAlign.Center)
             .maxLines(4)
           Row({ space: 10 }) {
-            Text('返回')
+            Text(this.tr('返回'))
               .fontSize(14)
               .fontColor('#DCE8FF')
               .textAlign(TextAlign.Center)
@@ -1147,7 +1160,7 @@ struct SessionPage {
               .borderRadius(14)
               .backgroundColor('#1AFFFFFF')
               .onClick(() => router.back())
-            Text('重试')
+            Text(this.tr('重试'))
               .fontSize(14)
               .fontWeight(FontWeight.Medium)
               .fontColor(Color.White)
