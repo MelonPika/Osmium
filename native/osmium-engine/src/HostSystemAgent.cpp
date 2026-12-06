@@ -411,6 +411,21 @@ namespace osmium
             SendInput(1, &in, sizeof(INPUT));
         }
 
+        bool PulseDisplayWakeLocal()
+        {
+            SetThreadExecutionState(ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
+            INPUT inputs[2]{};
+            inputs[0].type = INPUT_MOUSE;
+            inputs[0].mi.dx = 1;
+            inputs[0].mi.dy = 0;
+            inputs[0].mi.dwFlags = MOUSEEVENTF_MOVE;
+            inputs[1].type = INPUT_MOUSE;
+            inputs[1].mi.dx = -1;
+            inputs[1].mi.dy = 0;
+            inputs[1].mi.dwFlags = MOUSEEVENTF_MOVE;
+            return SendInput(2, inputs, sizeof(INPUT)) == 2;
+        }
+
 
         bool QueryDesktopNameOfHandle(HDESK hDesk, wchar_t* outName, size_t nameChars)
         {
@@ -1475,6 +1490,11 @@ namespace osmium
                         clientAlive = WritePipeWithTimeout(pipe, frameBuf.data(), replyLen, 3000);
                     }
                     break;
+                case AgentInputOp::WakeDisplay:
+                    SyncThreadDesktopToInput(&captureDesk, DESKTOP_WRITEOBJECTS);
+                    PulseDisplayWakeLocal();
+                    clientAlive = WritePipeWithTimeout(pipe, "OK", 2, 1000);
+                    break;
                 default:
                     break;
                 }
@@ -1522,6 +1542,102 @@ namespace osmium
         }
         CloseHandle(hPipe);
         return ok && rd >= 2 && strncmp(reply, "OK", 2) == 0;
+    }
+
+    bool HostSystemAgent::WakeDisplay()
+    {
+        const bool localOk = PulseDisplayWakeLocal();
+        const bool locked = IsSessionLocked();
+        const bool secure = IsInputDesktopSecure();
+        bool agentOk = false;
+
+        DWORD sid = 0;
+        if (ProcessIdToSessionId(GetCurrentProcessId(), &sid))
+        {
+            const std::wstring name = GetInputAgentPipeName(sid);
+            auto open = [&]
+            {
+                return CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                                   FILE_FLAG_OVERLAPPED, nullptr);
+            };
+            HANDLE hPipe = open();
+            if (hPipe == INVALID_HANDLE_VALUE && GetLastError() == ERROR_PIPE_BUSY &&
+                WaitNamedPipeW(name.c_str(), 150))
+            {
+                hPipe = open();
+            }
+            if (hPipe == INVALID_HANDLE_VALUE && (locked || secure) && RequestServiceEnsureInputAgent(1500))
+            {
+                hPipe = open();
+            }
+            if (hPipe != INVALID_HANDLE_VALUE)
+            {
+                DWORD mode = PIPE_READMODE_MESSAGE;
+                if (SetNamedPipeHandleState(hPipe, &mode, nullptr, nullptr))
+                {
+                    HANDLE ev = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+                    if (ev)
+                    {
+                        auto transfer = [&](void* buf, DWORD len, bool write, DWORD& outDone) -> bool
+                        {
+                            outDone = 0;
+                            OVERLAPPED ov{};
+                            ov.hEvent = ev;
+                            ResetEvent(ev);
+                            DWORD done = 0;
+                            BOOL ioOk = write
+                                            ? WriteFile(hPipe, buf, len, &done, &ov)
+                                            : ReadFile(hPipe, buf, len, &done, &ov);
+                            if (!ioOk)
+                            {
+                                const DWORD err = GetLastError();
+                                if (err == ERROR_IO_PENDING)
+                                {
+                                    if (WaitForSingleObject(ev, 1000) != WAIT_OBJECT_0)
+                                    {
+                                        CancelIo(hPipe);
+                                        GetOverlappedResult(hPipe, &ov, &done, TRUE);
+                                        return false;
+                                    }
+                                    if (!GetOverlappedResult(hPipe, &ov, &done, FALSE))
+                                    {
+                                        return false;
+                                    }
+                                }
+                                else if (err != ERROR_MORE_DATA ||
+                                         (!GetOverlappedResult(hPipe, &ov, &done, FALSE) &&
+                                          GetLastError() != ERROR_MORE_DATA))
+                                {
+                                    return false;
+                                }
+                            }
+                            outDone = done;
+                            return true;
+                        };
+
+                        AgentInputMsgHeader msg{};
+                        msg.magic = kAgentInputMagic;
+                        msg.op = static_cast<uint8_t>(AgentInputOp::WakeDisplay);
+                        msg.payloadLen = 0;
+                        char reply[8]{};
+                        DWORD wr = 0;
+                        DWORD rd = 0;
+                        if (transfer(&msg, sizeof(msg), true, wr) && wr == sizeof(msg) &&
+                            transfer(reply, sizeof(reply) - 1, false, rd) && rd >= 2 &&
+                            strncmp(reply, "OK", 2) == 0)
+                        {
+                            agentOk = true;
+                        }
+                        CloseHandle(ev);
+                    }
+                }
+                CloseHandle(hPipe);
+            }
+        }
+
+        OSM_LOG_INFO("Host WakeDisplay requested (local=%d, agent=%d, locked=%d, secure=%d)",
+                     localOk ? 1 : 0, agentOk ? 1 : 0, locked ? 1 : 0, secure ? 1 : 0);
+        return localOk || agentOk;
     }
 
     void AgentSecureDesktopCapture::LogCaptureFailure()

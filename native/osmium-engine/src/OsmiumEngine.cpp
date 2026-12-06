@@ -128,6 +128,32 @@ namespace
         bool m_PeriodActive = false;
     };
 
+    class ScopedDisplayKeepAlive
+    {
+    public:
+        explicit ScopedDisplayKeepAlive(bool active) : m_Active(active)
+        {
+            if (m_Active)
+            {
+                SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
+            }
+        }
+
+        ~ScopedDisplayKeepAlive()
+        {
+            if (m_Active)
+            {
+                SetThreadExecutionState(ES_CONTINUOUS);
+            }
+        }
+
+        ScopedDisplayKeepAlive(const ScopedDisplayKeepAlive&) = delete;
+        ScopedDisplayKeepAlive& operator=(const ScopedDisplayKeepAlive&) = delete;
+
+    private:
+        bool m_Active = false;
+    };
+
     bool g_Initialized = false;
     std::atomic<bool> g_ClientStopRequested{false};
     std::atomic<bool> g_ClientOverlayToggleRequested{false};
@@ -1391,7 +1417,8 @@ namespace
         ScopedHighResTimer hiResTimer;
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
         const bool physicalDisplay = !ctx->isExtendedDisplay;
-        if (physicalDisplay) SetThreadExecutionState(ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);
+        ScopedDisplayKeepAlive displayKeepAlive(physicalDisplay);
+        if (physicalDisplay) HostSystemAgent::WakeDisplay();
         ctx->injector.SetVirtualDevices(&ctx->virtualUsb);
         ctx->audio.SetVirtualDevices(&ctx->virtualUsb);
 
@@ -1603,12 +1630,24 @@ namespace
 
         const bool lockedAtStartup = physicalDisplay &&
             (HostSystemAgent::IsSessionLocked() || HostSystemAgent::IsInputDesktopSecure());
-        const uint64_t startupDeadline = NowMillis() + 7000;
+        const uint64_t startupStartMs = NowMillis();
+        const uint64_t startupDeadline = startupStartMs + 7000;
+        const uint64_t wakeDeadline = startupStartMs + 2000;
+        int startupRetryCount = 0;
         while (!ctx->stopFlag.load() && !reconfigurePipeline(true))
         {
             if (ctx->stopFlag.load() || !ctx->transport->IsConnected()) return;
-            if (lockedAtStartup && NowMillis() < startupDeadline)
+            const uint64_t nowMs = NowMillis();
+            const bool allowWakeRetry = physicalDisplay &&
+                (pipelineFailReason == "HOST_CAPTURE_INIT_FAILED") &&
+                nowMs < (lockedAtStartup ? startupDeadline : wakeDeadline);
+            if ((lockedAtStartup && nowMs < startupDeadline) || allowWakeRetry)
             {
+                ++startupRetryCount;
+                if (physicalDisplay && startupRetryCount == 2)
+                {
+                    HostSystemAgent::WakeDisplay();
+                }
                 Sleep(250);
                 continue;
             }
@@ -2276,7 +2315,7 @@ namespace
                 if (desktopChanged)
                 {
                     if (physicalDisplay && curLocked)
-                        SetThreadExecutionState(ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);
+                        HostSystemAgent::WakeDisplay();
                     OSM_LOG_INFO("Host desktop state: sessionLocked=%d secureDesktop=%d",
                                  curLocked ? 1 : 0, curSecure ? 1 : 0);
                     NotifyHostStatusDirty(ctx);
