@@ -64,6 +64,7 @@ class AccountService {
   AccountSessionData? _session;
   Future<AccountApiResult<AccountSessionData>>? _rotateInFlight;
   AccountSessionData? get session => _session;
+  Future<bool> Function(AccountChallengeInfo)? solveReadCaptcha;
   bool get isLoggedIn => _session != null && _session!.isStokenValid;
   String get currentLtoken =>
       (_session != null && _session!.isLtokenValid) ? _session!.ltoken : '';
@@ -313,6 +314,7 @@ class AccountService {
 
   Future<AccountApiResult<Map<String, dynamic>>> pollChallenge({
     required AccountChallengeInfo challenge,
+    required CancelToken cancelToken,
   }) async {
     try {
       final uri = resolveUri(
@@ -321,9 +323,11 @@ class AccountService {
             : '/api/challenge/${challenge.challengeId}',
       );
       final resp = await _dio.getUri<dynamic>(
-        uri,
+        uri.replace(queryParameters: {...uri.queryParameters, 'wait': '1'}),
+        cancelToken: cancelToken,
         options: Options(
           headers: {'X-Challenge-Secret': challenge.challengeSecret},
+          followRedirects: false,
         ),
       );
       final body = resp.data is Map<String, dynamic>
@@ -345,6 +349,9 @@ class AccountService {
 
       final parsed = _parseEnvelope<Map<String, dynamic>>(resp, (m) => m);
       final data = parsed.data;
+      if (cancelToken.isCancelled) {
+        return const AccountApiResult(ok: false, httpStatusCode: 0);
+      }
       if (parsed.ok && data != null && data.containsKey('stoken')) {
         return await _finishSignIn(
           parsed,
@@ -864,6 +871,8 @@ class AccountService {
     Map<String, String>? extraHeaders,
   }) async {
     await ensureAuthenticated();
+    final userId = _session?.userId;
+    final baseUrl = _apiBaseUrl;
     Future<Response<dynamic>> sendOnce() => _dio.request<dynamic>(
       path,
       data: body,
@@ -877,6 +886,14 @@ class AccountService {
     if ((resp.statusCode == 401 || resp.statusCode == 403) && isLoggedIn) {
       final rotated = await rotateLtoken();
       if (rotated.ok) {
+        resp = await sendOnce();
+      }
+    }
+    final solver = solveReadCaptcha;
+    if (method == 'GET' && resp.statusCode == 202 && solver != null) {
+      final challenge = _parseEnvelope<Object?>(resp, null).challenge;
+      if (challenge != null && await solver(challenge) &&
+          userId == _session?.userId && baseUrl == _apiBaseUrl) {
         resp = await sendOnce();
       }
     }
@@ -1927,12 +1944,13 @@ class AccountService {
       final resp = await _sendAuthed('GET', '/api/account/devices');
       final status = resp.statusCode ?? 0;
       final body = resp.data;
-      if (status >= 200 && status < 300 && body is Map<String, dynamic>) {
+      if (status == 200 && body is Map<String, dynamic>) {
         final rawList = (body['data'] is Map<String, dynamic>)
             ? (body['data']['devices'] as List<dynamic>? ?? const [])
             : (body['devices'] as List<dynamic>? ?? const []);
         final devices = rawList
             .whereType<Map<String, dynamic>>()
+            .take(100)
             .map(AccountDeviceDto.fromJson)
             .toList();
         return AccountApiResult(
@@ -1964,7 +1982,7 @@ class AccountService {
       final resp = await _sendAuthed('GET', '/api/account/quick-launch/apps');
       final status = resp.statusCode ?? 0;
       final body = resp.data;
-      if (status >= 200 && status < 300 && body is Map<String, dynamic>) {
+      if (status == 200 && body is Map<String, dynamic>) {
         final rawList = (body['data'] is Map<String, dynamic>)
             ? (body['data']['apps'] as List<dynamic>? ?? const [])
             : (body['apps'] as List<dynamic>? ?? const []);
@@ -2432,10 +2450,15 @@ class AccountService {
 
   Future<AccountApiResult<Map<String, dynamic>>> fetchAccountHistory({
     required bool remote,
-  }) => _accountOperation(
-    'GET',
-    remote ? '/api/account/remote-history' : '/api/account/login-history',
-  );
+    String? cursor,
+  }) {
+    final path = remote ? '/api/account/remote-history' : '/api/account/login-history';
+    final query = cursor == null ? '' : '?cursor=${Uri.encodeQueryComponent(cursor)}';
+    return _accountOperation('GET', '$path$query');
+  }
+
+  Future<AccountApiResult<Map<String, dynamic>>> fetchDevicesPage(int offset) =>
+      _accountOperation('GET', '/api/account/devices?offset=$offset');
 
   Future<AccountApiResult<Map<String, dynamic>>> startTwoFaSetup(
     String password,

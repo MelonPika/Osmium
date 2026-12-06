@@ -16,10 +16,12 @@
 #include "HostCapture.h"
 #include "HostDisplaySettings.h"
 #include "HostPrivacyScreen.h"
+#include "HostSmartMouse.h"
 #include "HostVideoEncoder.h"
 #include "HostAudioCapture.h"
 #include "HostInputInjector.h"
 #include "HostTextFocus.h"
+#include "KeyboardInput.h"
 #include "ClientVideoDecoder.h"
 #include "ClientAudioPlayer.h"
 #include "ClientMicCapture.h"
@@ -298,12 +300,17 @@ namespace
 
         std::mutex cfgMutex;
         int32_t activeDisplayIndex = 0;
+        std::atomic<int32_t> captureDisplayIndex{-1};
         HostVideoSettings requestedVideoSettings;
         HostVideoSettings videoSettings;
         bool lastHostHdr = false;
         int32_t mouseMode = 0;
         bool hideHostCursorInHostMode = true;
-        bool smartEngaged = false;
+        SmartMouseStatus smartMouse;
+        SmartMouseInput smartMouseInput;
+        int32_t smartMouseDisplayIndex = -1;
+        uint64_t smartMouseSequence = 0;
+        uint64_t smartMouseGeneration = 0;
         bool sessionLocked = false;
         bool secureDesktopActive = false;
         std::atomic<bool> desktopInputResetPending{false};
@@ -320,6 +327,9 @@ namespace
         std::wstring privacyWallpaperPath;
 
         std::atomic<bool> allowPrivacyScreen{false};
+        std::atomic<bool> allowVirtualKeyboard{false};
+        std::atomic<bool> virtualKeyboardWanted{false};
+        std::atomic<int32_t> virtualKeyboardStatus{0};
         std::atomic<bool> captureUsesDuplication{false};
         std::atomic<bool> reconfigNeeded{false};
         std::atomic<bool> statusDirty{true};
@@ -478,6 +488,52 @@ namespace
             ctx->reconfigNeeded.store(true);
     }
 
+    void ApplyHostMouseModeLocked(HostSessionContext* ctx);
+
+    bool UpdateHostSmartMouse(HostSessionContext* ctx, HostSmartMouse& sampler, uint64_t& sampledGeneration, uint64_t nowMs)
+    {
+        int32_t displayIndex;
+        uint64_t generation;
+        SmartMouseInput input;
+        bool restricted;
+        {
+            std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+            displayIndex = ctx->activeDisplayIndex;
+            generation = ctx->smartMouseGeneration;
+            input = ctx->smartMouseInput;
+            restricted = ctx->sessionLocked || ctx->secureDesktopActive;
+        }
+
+        if (sampledGeneration != generation)
+        {
+            sampler.Reset();
+            sampledGeneration = generation;
+        }
+
+        SmartMouseStatus status;
+        if (ctx->captureDisplayIndex.load() != displayIndex) displayIndex = -1;
+        if (displayIndex >= 0 && !restricted && !ctx->capture.OnSecureDesktop() &&
+            !HostSystemAgent::IsInputDesktopSecure())
+        {
+            status = sampler.Sample(ctx->injector.GetTargetDisplayRect(), input, nowMs);
+        }
+        else
+        {
+            sampler.Reset();
+        }
+
+        std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+        if (ctx->smartMouseGeneration != generation) return false;
+        if (!restricted && (ctx->sessionLocked || ctx->secureDesktopActive)) status = {};
+        const bool changed = ctx->smartMouseDisplayIndex != displayIndex || ctx->smartMouse.mode != status.mode ||
+            ctx->smartMouse.visibility != status.visibility;
+        ctx->smartMouse = status;
+        ctx->smartMouseDisplayIndex = displayIndex;
+        ++ctx->smartMouseSequence;
+        if (changed) ApplyHostMouseModeLocked(ctx);
+        return changed;
+    }
+
     void PushHostStatusJson(HostSessionContext* ctx)
     {
         if (!ctx || !ctx->transport || ctx->stopFlag.load()) return;
@@ -507,7 +563,9 @@ namespace
         bool hdr = ctx->cachedPqHdr.load(std::memory_order_relaxed);
         bool yuv444 = ctx->cachedYuv444.load(std::memory_order_relaxed);
         int32_t mMode = 0;
-        bool smartEng = false;
+        SmartMouseStatus smartMouse;
+        int32_t smartMouseDisplayIndex = -1;
+        uint64_t smartMouseSequence = 0;
         bool vMouse = ctx->virtualUsb.IsVirtualMouseActive();
         bool vSpk = ctx->virtualUsb.IsVirtualSpeakerActive();
         bool vMic = ctx->virtualUsb.IsVirtualMicActive();
@@ -522,7 +580,9 @@ namespace
             activeIdx = ctx->activeDisplayIndex;
             video = ctx->videoSettings;
             mMode = ctx->mouseMode;
-            smartEng = ctx->smartEngaged;
+            smartMouse = ctx->smartMouse;
+            smartMouseDisplayIndex = ctx->smartMouseDisplayIndex;
+            smartMouseSequence = ctx->smartMouseSequence;
             locked = ctx->sessionLocked;
             secureDesktop = ctx->secureDesktopActive;
             lastAct = ctx->lastActionMsg;
@@ -552,9 +612,8 @@ namespace
             << ",\"hdr\":" << (hdr ? "true" : "false")
             << ",\"yuv444\":" << (yuv444 ? "true" : "false")
             << ",\"mouseMode\":" << mMode
-            << ",\"virtualMouseEngaged\":" << ((mMode == 1 || (mMode == 2 && smartEng)) ? "true" : "false")
+            << ",\"virtualMouseEngaged\":" << (mMode == 1 ? "true" : "false")
             << ",\"virtualMouseHardware\":" << (vMouse ? "true" : "false")
-            << ",\"smartFullscreenEngaged\":" << (smartEng ? "true" : "false")
             << ",\"virtualSpeakerActive\":" << (vSpk ? "true" : "false")
             << ",\"virtualMicActive\":" << (vMic ? "true" : "false")
             << ",\"screenLocked\":" << (locked ? "true" : "false")
@@ -566,8 +625,22 @@ namespace
             << ",\"touchInput\":" << ((!locked && !secureDesktop && HostTouchInjector::IsSupported()) ? "true" : "false")
             << ",\"extendedDisplay\":" << (ctx->isExtendedDisplay ? "true" : "false")
             << ",\"lastAction\":\"" << EscapeJson(lastAct.c_str()) << "\""
-            << ",\"lastActionSeq\":" << lastActSeq
-            << ",\"displays\":[";
+            << ",\"lastActionSeq\":" << lastActSeq;
+
+        oss << ",\"keyboard\":{\"protocol\":1,\"inputAllowed\":" << (ctx->config.allowInputControl ? "true" : "false")
+            << ",\"virtualAllowed\":" << (ctx->allowVirtualKeyboard.load() ? "true" : "false")
+            << ",\"virtualStatus\":" << ctx->virtualKeyboardStatus.load() << '}';
+
+        if (mMode == 2 && ctx->config.allowInputControl && !ctx->isExtendedDisplay)
+        {
+            oss << ",\"smartMouse\":{\"sequence\":" << smartMouseSequence
+                << ",\"displayIndex\":" << smartMouseDisplayIndex
+                << ",\"mode\":" << static_cast<int>(smartMouse.mode)
+                << ",\"visibility\":" << static_cast<int>(smartMouse.visibility);
+            if (smartMouse.x && smartMouse.y) oss << ",\"x\":" << *smartMouse.x << ",\"y\":" << *smartMouse.y;
+            oss << '}';
+        }
+        oss << ",\"displays\":[";
 
         std::vector<OsmiumDisplayInfo> reportedDisplays;
         if (ctx->isExtendedDisplay)
@@ -625,15 +698,20 @@ namespace
     void HostStatusLoop(HostSessionContext* ctx)
     {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         HRESULT hrCom = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         uint64_t lastPushMs = 0;
         bool lastPrivacyActive = false;
+        bool trackSmartMouse = false;
+        HostSmartMouse smartMouse;
+        uint64_t sampledGeneration = 0;
+        uint64_t lastSmartMouseSampleMs = 0;
 
         while (!ctx->stopFlag.load(std::memory_order_acquire))
         {
             {
                 std::unique_lock<std::mutex> lock(ctx->statusMutex);
-                ctx->statusCv.wait_for(lock, std::chrono::milliseconds(500), [ctx]
+                ctx->statusCv.wait_for(lock, std::chrono::milliseconds(trackSmartMouse ? HostSmartMouse::SampleIntervalMs : 500), [ctx]
                 {
                     return ctx->stopFlag.load(std::memory_order_acquire) ||
                         ctx->statusDirty.load(std::memory_order_acquire);
@@ -643,8 +721,19 @@ namespace
 
             ApplyPendingDisplaySetting(ctx);
             const uint64_t nowMs = NowMillis();
+            {
+                std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+                trackSmartMouse = ctx->mouseMode == 2 && ctx->config.allowInputControl && !ctx->isExtendedDisplay;
+            }
+            bool smartMouseChanged = false;
+            if (trackSmartMouse && nowMs - lastSmartMouseSampleMs >= HostSmartMouse::SampleIntervalMs)
+            {
+                lastSmartMouseSampleMs = nowMs;
+                smartMouseChanged = UpdateHostSmartMouse(ctx, smartMouse, sampledGeneration, nowMs);
+            }
             const bool privacyActive = ctx->privacyScreen.IsActive();
             if (ctx->statusDirty.exchange(false, std::memory_order_acq_rel) ||
+                smartMouseChanged ||
                 privacyActive != lastPrivacyActive ||
                 lastPushMs == 0 ||
                 (nowMs - lastPushMs) >= 2000ULL)
@@ -1035,41 +1124,29 @@ namespace
         return classified;
     }
 
+    bool ShouldCaptureHostCursor(const HostSessionContext* ctx)
+    {
+        if (ctx->isExtendedDisplay) return ctx->config.captureCursor != 0;
+        return ctx->sessionLocked || ctx->secureDesktopActive || ctx->mouseMode == 1 ||
+            !ctx->hideHostCursorInHostMode || (ctx->mouseMode == 2 &&
+                ctx->smartMouseDisplayIndex == ctx->activeDisplayIndex && ctx->smartMouse.mode == SmartMouseMode::Confined);
+    }
+
     void ApplyHostMouseModeLocked(HostSessionContext* ctx)
     {
-        if (ctx->isExtendedDisplay)
-        {
-            ctx->virtualMouseRequested = false;
-            ctx->injector.SetVirtualMousePreferred(false);
-            ctx->capture.SetCaptureCursor(ctx->config.captureCursor != 0);
-            return;
-        }
-        const bool restrictedInput = ctx->sessionLocked || ctx->secureDesktopActive;
-        if (ctx->mouseMode == 2)
-        {
-            // Smart mode keeps the controller mouse (#40): a fullscreen app that
-            // grabs the cursor must not switch the session to the host mouse.
-            // The host cursor stays hidden so the client draws its own, and the
-            // virtual HID mouse is never attached - attaching and detaching it
-            // makes Windows play the USB connect/disconnect chime and adds
-            // latency exactly when the cursor is pulled back out.
-            ctx->virtualMouseRequested = false;
-            ctx->injector.SetVirtualMousePreferred(false);
-            const bool hideHostCursor = ctx->smartEngaged || ctx->hideHostCursorInHostMode;
-            ctx->capture.SetCaptureCursor(restrictedInput || !hideHostCursor);
-            return;
-        }
-
-        bool engageVirtual = !restrictedInput && (ctx->mouseMode == 1);
+        const bool engageVirtual = ctx->config.allowInputControl && !ctx->isExtendedDisplay &&
+            !ctx->sessionLocked && !ctx->secureDesktopActive &&
+            (ctx->mouseMode == 1 || (ctx->mouseMode == 2 && ctx->virtualUsb.IsVirtualMouseActive()));
         ctx->virtualMouseRequested = engageVirtual;
         ctx->injector.SetVirtualMousePreferred(engageVirtual);
-
-        bool shouldCaptureCursor = restrictedInput || engageVirtual || !ctx->hideHostCursorInHostMode;
-        ctx->capture.SetCaptureCursor(shouldCaptureCursor);
+        ctx->capture.SetCaptureCursor(ShouldCaptureHostCursor(ctx));
     }
 
     void HostSysActionLoop(HostSessionContext* ctx)
     {
+        enum KeyboardStatus { Off, Preparing, Active, Unavailable };
+        uint64_t keyboardReadyDeadline = 0;
+        bool keyboardAttachAttempted = false;
         while (!ctx->stopFlag.load())
         {
             int32_t action = 0;
@@ -1080,10 +1157,40 @@ namespace
                     return ctx->stopFlag.load() || !ctx->sysActionQueue.empty();
                 });
                 if (ctx->stopFlag.load()) break;
-                if (ctx->sysActionQueue.empty()) continue;
-                action = ctx->sysActionQueue.front();
-                ctx->sysActionQueue.pop_front();
+                if (!ctx->sysActionQueue.empty())
+                {
+                    action = ctx->sysActionQueue.front();
+                    ctx->sysActionQueue.pop_front();
+                }
             }
+
+            int32_t keyboardStatus = Off;
+            if (ctx->virtualKeyboardWanted.load() && ctx->allowVirtualKeyboard.load())
+            {
+                bool restricted;
+                {
+                    std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+                    restricted = ctx->sessionLocked || ctx->secureDesktopActive;
+                }
+                if (!restricted && !keyboardAttachAttempted)
+                {
+                    keyboardAttachAttempted = true;
+                    if (ctx->virtualKeyboardStatus.exchange(Preparing) != Preparing) NotifyHostStatusDirty(ctx);
+                    if (ctx->virtualUsb.StartVirtualKeyboard()) keyboardReadyDeadline = NowMillis() + 3000;
+                }
+                if (ctx->virtualKeyboardWanted.load() && ctx->allowVirtualKeyboard.load())
+                {
+                    keyboardStatus = restricted ? Unavailable : ctx->virtualUsb.HasActiveKeyboardConsumer() ? Active :
+                        NowMillis() < keyboardReadyDeadline ? Preparing : Unavailable;
+                }
+            }
+            else
+            {
+                keyboardAttachAttempted = false;
+                keyboardReadyDeadline = 0;
+            }
+            ctx->injector.SetVirtualKeyboardPreferred(keyboardStatus == Active);
+            if (ctx->virtualKeyboardStatus.exchange(keyboardStatus) != keyboardStatus) NotifyHostStatusDirty(ctx);
 
             if (action == static_cast<int32_t>(proto::SystemActionId::EnablePrivacyScreen) ||
                 action == static_cast<int32_t>(proto::SystemActionId::DisablePrivacyScreen))
@@ -1152,6 +1259,8 @@ namespace
 
                 if (!isInstall)
                 {
+                    ctx->virtualKeyboardWanted.store(false);
+                    ctx->injector.SetVirtualKeyboardPreferred(false);
                     ctx->virtualUsb.StopAll();
                     {
                         std::lock_guard<std::mutex> lock(ctx->cfgMutex);
@@ -1281,6 +1390,8 @@ namespace
     {
         ScopedHighResTimer hiResTimer;
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+        const bool physicalDisplay = !ctx->isExtendedDisplay;
+        if (physicalDisplay) SetThreadExecutionState(ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);
         ctx->injector.SetVirtualDevices(&ctx->virtualUsb);
         ctx->audio.SetVirtualDevices(&ctx->virtualUsb);
 
@@ -1327,11 +1438,12 @@ namespace
                 dispIdx = ctx->activeDisplayIndex;
                 settings = ctx->videoSettings;
                 ApplyHostMouseModeLocked(ctx);
-                capCursor = ctx->virtualMouseRequested || !ctx->hideHostCursorInHostMode;
+                capCursor = ShouldCaptureHostCursor(ctx);
             }
 
             if (forceInitCapture || dispIdx != ctx->capture.GetDisplayIndex())
             {
+                ctx->captureDisplayIndex.store(-1);
                 if (!ctx->capture.Initialize(dispIdx, capCursor, ctx->targetDisplayDeviceName))
                 {
                     if (!ctx->isExtendedDisplay && dispIdx != 0 && ctx->capture.Initialize(0, capCursor))
@@ -1351,6 +1463,7 @@ namespace
                 }
                 ctx->injector.SetTargetDisplayRect(ctx->capture.GetDesktopRect());
                 ctx->textFocus.SetDisplayRect(ctx->capture.GetDesktopRect());
+                ctx->captureDisplayIndex.store(ctx->capture.GetDisplayIndex());
             }
 
             ctx->injector.SetEnabled(ctx->config.allowInputControl != 0);
@@ -1488,8 +1601,17 @@ namespace
             return true;
         };
 
-        if (!reconfigurePipeline(true))
+        const bool lockedAtStartup = physicalDisplay &&
+            (HostSystemAgent::IsSessionLocked() || HostSystemAgent::IsInputDesktopSecure());
+        const uint64_t startupDeadline = NowMillis() + 7000;
+        while (!ctx->stopFlag.load() && !reconfigurePipeline(true))
         {
+            if (ctx->stopFlag.load() || !ctx->transport->IsConnected()) return;
+            if (lockedAtStartup && NowMillis() < startupDeadline)
+            {
+                Sleep(250);
+                continue;
+            }
             const std::string failReason = pipelineFailReason.empty()
                                                ? "HOST_ENCODER_INIT_FAILED"
                                                : pipelineFailReason;
@@ -1503,6 +1625,7 @@ namespace
             }
             return;
         }
+        if (ctx->stopFlag.load()) return;
 
         if (ctx->config.captureAudio)
         {
@@ -2089,13 +2212,9 @@ namespace
             {
                 lastMonitorTickMs = nowMs;
 
-                int32_t mMode = 0;
-                bool curSmart = false;
                 bool hdrRequested = false;
                 {
                     std::lock_guard<std::mutex> lock(ctx->cfgMutex);
-                    mMode = ctx->mouseMode;
-                    curSmart = ctx->smartEngaged;
                     hdrRequested = ctx->videoSettings.hdr;
                 }
 
@@ -2135,18 +2254,6 @@ namespace
                     }
                 }
 
-                if (mMode == 2)
-                {
-                    bool nextSmart = HostSystemAgent::IsSmartFullscreenOrCursorLocked(ctx->capture.GetDesktopRect());
-                    if (nextSmart != curSmart)
-                    {
-                        std::lock_guard<std::mutex> lock(ctx->cfgMutex);
-                        ctx->smartEngaged = nextSmart;
-                        ApplyHostMouseModeLocked(ctx);
-                        NotifyHostStatusDirty(ctx);
-                    }
-                }
-
                 const bool curLocked = HostSystemAgent::IsSessionLocked();
                 // Capture keeps its own (hysteretic) desktop state; treat it as authoritative once
                 // entered so the status pill and the input path do not flip back and forth while
@@ -2168,6 +2275,8 @@ namespace
                 }
                 if (desktopChanged)
                 {
+                    if (physicalDisplay && curLocked)
+                        SetThreadExecutionState(ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);
                     OSM_LOG_INFO("Host desktop state: sessionLocked=%d secureDesktop=%d",
                                  curLocked ? 1 : 0, curSecure ? 1 : 0);
                     NotifyHostStatusDirty(ctx);
@@ -2641,6 +2750,22 @@ namespace
         RumbleFeedback rumbleFeedback[UsbIpVirtualDevices::kMaxVirtualGamepads]{};
         constexpr uint64_t kInputSyncSilenceReleaseMs = 3000;
         uint64_t lastInputSyncMs = lastPeerRxMs;
+        uint16_t lastMouseMotionEpoch = 0;
+        uint64_t lastKeyboardInputMs = 0;
+        uint32_t lastKeyboardRequest = 0;
+        keyboard::ReceiveOrder keyboardOrder;
+        auto drainKeyboard = [&](uint64_t ms)
+        {
+            keyboardOrder.Drain(ms,
+                [&](const proto::InputKeyboardKeyPayload& key)
+                {
+                    ctx->injector.InjectPacket(reinterpret_cast<const uint8_t*>(&key), sizeof(key));
+                },
+                [&](const proto::InputKeyboardStatePayload& state)
+                {
+                    ctx->injector.ReconcileKeyboard(state.held);
+                });
+        };
         bool hasAppliedSync = false;
         proto::InputStateSyncPayload appliedSync{};
         auto isPressAlreadyReleased = [&](proto::AppPacketType type, const std::vector<uint8_t>& pkt) -> bool
@@ -2654,7 +2779,7 @@ namespace
             if (type == proto::AppPacketType::InputMouseButton && pkt.size() >= sizeof(proto::InputMouseButtonPayload))
             {
                 const auto* b = reinterpret_cast<const proto::InputMouseButtonPayload*>(pkt.data());
-                return b->isDown && b->button >= 1 && b->button <= 8 &&
+                return b->isDown && b->button >= 1 && b->button <= proto::kMouseButtonCount &&
                     (appliedSync.mouseButtons & (1U << (b->button - 1))) == 0;
             }
             if (type == proto::AppPacketType::InputKey && pkt.size() >= sizeof(proto::InputKeyPayload))
@@ -2669,7 +2794,19 @@ namespace
         while (!ctx->stopFlag.load())
         {
             if (ctx->desktopInputResetPending.exchange(false))
+            {
+                keyboardOrder.DiscardPending();
                 ctx->injector.ReleaseAllInputs();
+            }
+
+            const uint64_t keyboardNow = NowMillis();
+            if (lastKeyboardInputMs && keyboardNow - lastKeyboardInputMs >= kInputSyncSilenceReleaseMs)
+            {
+                keyboardOrder.DiscardPending();
+                ctx->injector.ReleaseKeyboard();
+                lastKeyboardInputMs = 0;
+            }
+            drainKeyboard(keyboardNow);
 
             if (rumblePeer)
             {
@@ -2749,6 +2886,7 @@ namespace
                 const auto* appHdr = reinterpret_cast<const proto::AppPacketHeader*>(plain.data());
                 auto type = static_cast<proto::AppPacketType>(plain[0]);
                 if (type != proto::AppPacketType::Ping && type != proto::AppPacketType::Pong &&
+                    type != proto::AppPacketType::InputKeyboardKey && type != proto::AppPacketType::InputKeyboardState &&
                     (appHdr->flags & proto::kAppFlagHasActionSeq) != 0 && appHdr->reserved != 0)
                 {
                     if (!ctx->actionDedup.Accept(appHdr->reserved))
@@ -2873,6 +3011,10 @@ namespace
                         if (ctx->activeDisplayIndex != p->displayIndex)
                         {
                             ctx->activeDisplayIndex = p->displayIndex;
+                            ctx->smartMouse = {};
+                            ctx->smartMouseDisplayIndex = -1;
+                            ctx->smartMouseInput.timeMs = 0;
+                            ++ctx->smartMouseGeneration;
                             changed = true;
                         }
                     }
@@ -2924,7 +3066,15 @@ namespace
                     const auto* p = reinterpret_cast<const proto::ControlMouseModePayload*>(plain.data());
                     {
                         std::lock_guard<std::mutex> lock(ctx->cfgMutex);
-                        ctx->mouseMode = std::clamp(p->mouseMode, 0, 2);
+                        const int32_t mode = std::clamp(p->mouseMode, 0, 2);
+                        if (ctx->mouseMode != mode)
+                        {
+                            ctx->smartMouse = {};
+                            ctx->smartMouseDisplayIndex = -1;
+                            ctx->smartMouseInput.timeMs = 0;
+                            ++ctx->smartMouseGeneration;
+                        }
+                        ctx->mouseMode = mode;
                         ctx->hideHostCursorInHostMode = (p->hideHostCursor != 0);
                         ApplyHostMouseModeLocked(ctx);
                     }
@@ -3042,6 +3192,59 @@ namespace
                         appliedSync = *sync;
                         hasAppliedSync = true;
                         ctx->injector.ReconcileHeldInput(sync->mouseButtons, sync->heldKeys);
+                    }
+                }
+                else if (type == proto::AppPacketType::ControlKeyboard && plain.size() == sizeof(proto::ControlKeyboardPayload))
+                {
+                    const auto& request = *reinterpret_cast<const proto::ControlKeyboardPayload*>(plain.data());
+                    if (request.request <= lastKeyboardRequest || request.preferVirtualKeyboard > 1) continue;
+                    lastKeyboardRequest = request.request;
+                    const bool wanted = request.preferVirtualKeyboard && ctx->allowVirtualKeyboard.load();
+                    ctx->virtualKeyboardWanted.store(wanted);
+                    if (!wanted) ctx->injector.SetVirtualKeyboardPreferred(false);
+                    NotifyHostStatusDirty(ctx);
+                }
+                else if (type == proto::AppPacketType::InputKeyboardKey && plain.size() == sizeof(proto::InputKeyboardKeyPayload))
+                {
+                    const auto& key = *reinterpret_cast<const proto::InputKeyboardKeyPayload*>(plain.data());
+                    if (!ctx->config.allowInputControl || !keyboard::IsValid(key)) continue;
+                    if (keyboardOrder.Advance(key.generation)) ctx->injector.ReleaseKeyboard();
+                    if (keyboardOrder.Push(key)) lastKeyboardInputMs = NowMillis();
+                    drainKeyboard(NowMillis());
+                }
+                else if (type == proto::AppPacketType::InputKeyboardState && plain.size() == sizeof(proto::InputKeyboardStatePayload))
+                {
+                    const auto& state = *reinterpret_cast<const proto::InputKeyboardStatePayload*>(plain.data());
+                    if (!ctx->config.allowInputControl) continue;
+                    if (keyboardOrder.Advance(state.generation)) ctx->injector.ReleaseKeyboard();
+                    if (keyboardOrder.Push(state)) lastKeyboardInputMs = NowMillis();
+                    drainKeyboard(NowMillis());
+                }
+                else if (type == proto::AppPacketType::InputMouseMove && plain.size() >= sizeof(proto::InputMouseMovePayload))
+                {
+                    const auto& move = *reinterpret_cast<const proto::InputMouseMovePayload*>(plain.data());
+                    if (move.motionEpoch != 0)
+                    {
+                        const auto distance = static_cast<uint16_t>(move.motionEpoch - lastMouseMotionEpoch);
+                        if (lastMouseMotionEpoch != 0 && distance > 0x7FFF) continue;
+                        lastMouseMotionEpoch = move.motionEpoch;
+                    }
+                    if ((move.motionFlags & proto::kMouseMotionFlagModeChange) ||
+                        !std::isfinite(move.xOrDeltaX) || !std::isfinite(move.yOrDeltaY)) continue;
+
+                    ctx->injector.InjectPacket(plain.data(), plain.size());
+                    if (move.isAbsolute)
+                    {
+                        std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+                        if (ctx->mouseMode == 2 && ctx->config.allowInputControl && !ctx->isExtendedDisplay &&
+                            ctx->activeDisplayIndex == ctx->captureDisplayIndex.load())
+                        {
+                            auto& input = ctx->smartMouseInput;
+                            ++input.sequence;
+                            input.timeMs = NowMillis();
+                            input.x = std::clamp(move.xOrDeltaX, 0.0f, 1.0f);
+                            input.y = std::clamp(move.yOrDeltaY, 0.0f, 1.0f);
+                        }
                     }
                 }
                 else
@@ -3637,6 +3840,17 @@ namespace
         int copiesSent = 0;
     };
 
+    enum class KeyboardCommandKind : uint8_t { Key, LegacyKey, Reset, Preference, Text };
+
+    struct KeyboardCommand
+    {
+        KeyboardCommandKind kind = KeyboardCommandKind::Reset;
+        proto::InputKeyboardKeyPayload key{};
+        proto::InputKeyPayload legacy{};
+        bool preferVirtual = false;
+        std::vector<uint8_t> text;
+    };
+
 
     constexpr uint64_t kUdpActionRetxOffsetsUs[] = {4000ULL, 15000ULL, 45000ULL, 120000ULL};
 
@@ -3667,18 +3881,34 @@ namespace
         std::atomic<uint32_t> actionSeqCounter{1};
         std::mutex retxMutex;
         std::deque<PendingUdpAction> udpRetxQueue;
+        std::mutex keyboardMutex;
+        std::condition_variable keyboardCv;
+        std::deque<KeyboardCommand> keyboardQueue;
+        std::thread keyboardThread;
 
 
         std::mutex inputStateMutex;
         uint8_t heldMouseButtons = 0;
+        uint16_t mousePressIds[proto::kMouseButtonCount]{};
         uint8_t heldKeys[32] = {};
         uint16_t heldKeyScan[256] = {};
         uint8_t heldKeyExt[256] = {};
         uint64_t nextInputSyncMs = 0;
         uint8_t inputSyncBurst = 0;
-        std::atomic<bool> hasLastAbsMouse{false};
-        std::atomic<float> lastAbsMouseX{0.5f};
-        std::atomic<float> lastAbsMouseY{0.5f};
+        bool hasLastAbsMouse = false;
+        float lastAbsMouseX = 0.5f;
+        float lastAbsMouseY = 0.5f;
+        bool mouseMotionAbsolute = true;
+        uint16_t mouseMotionEpoch = 1;
+
+        bool SetMouseMotionMode(bool absolute)
+        {
+            if (mouseMotionAbsolute == absolute) return false;
+            mouseMotionAbsolute = absolute;
+            hasLastAbsMouse = false;
+            if (++mouseMotionEpoch == 0) ++mouseMotionEpoch;
+            return true;
+        }
 
         std::atomic<uint32_t> receivedFrames{0};
         std::atomic<uint32_t> droppedFrames{0};
@@ -4456,6 +4686,137 @@ namespace
             memcpy(sync.heldKeys, ctx->heldKeys, sizeof(sync.heldKeys));
         }
         ctx->transport->SendEncrypted(proto::AppPacketType::InputStateSync, &sync, sizeof(sync));
+    }
+
+    void QueueKeyboardCommand(EmbeddedClientContext* ctx, KeyboardCommand command)
+    {
+        if (ctx->stopFlag.load() || ctx->remoteEnded.load()) return;
+        {
+            std::lock_guard<std::mutex> lock(ctx->keyboardMutex);
+            if (command.kind == KeyboardCommandKind::Preference)
+            {
+                std::erase_if(ctx->keyboardQueue, [](const auto& item) { return item.kind == KeyboardCommandKind::Preference; });
+            }
+            if (command.kind == KeyboardCommandKind::Reset || ctx->keyboardQueue.size() >= 512)
+            {
+                std::erase_if(ctx->keyboardQueue, [](const auto& item) { return item.kind != KeyboardCommandKind::Preference; });
+                ctx->keyboardQueue.push_back({KeyboardCommandKind::Reset});
+            }
+            if (command.kind != KeyboardCommandKind::Reset) ctx->keyboardQueue.push_back(std::move(command));
+        }
+        ctx->keyboardCv.notify_one();
+    }
+
+    void SendLegacyKeyboardEdge(EmbeddedClientContext* ctx, proto::InputKeyPayload packet)
+    {
+        std::lock_guard<std::mutex> lock(ctx->inputStateMutex);
+        if (packet.vkCode >= 256) return;
+        uint8_t& byte = ctx->heldKeys[packet.vkCode >> 3];
+        const auto bit = static_cast<uint8_t>(1U << (packet.vkCode & 7));
+        if (packet.isDown)
+        {
+            byte |= bit;
+            ctx->heldKeyScan[packet.vkCode] = packet.scanCode;
+            ctx->heldKeyExt[packet.vkCode] = packet.isExtended;
+        }
+        else
+        {
+            if (!(byte & bit)) return;
+            byte &= static_cast<uint8_t>(~bit);
+            ScheduleInputSyncBurstLocked(ctx);
+        }
+        SendMustExecuteAction(ctx, proto::AppPacketType::InputKey, &packet, sizeof(packet));
+    }
+
+    void ReleaseLegacyKeyboard(EmbeddedClientContext* ctx)
+    {
+        std::lock_guard<std::mutex> lock(ctx->inputStateMutex);
+        for (uint16_t vk = 0; vk < 256; ++vk)
+        {
+            auto& byte = ctx->heldKeys[vk >> 3];
+            const auto bit = static_cast<uint8_t>(1U << (vk & 7));
+            if (!(byte & bit)) continue;
+            byte &= static_cast<uint8_t>(~bit);
+            proto::InputKeyPayload packet{};
+            packet.vkCode = vk;
+            packet.scanCode = ctx->heldKeyScan[vk];
+            packet.isExtended = ctx->heldKeyExt[vk];
+            SendMustExecuteAction(ctx, proto::AppPacketType::InputKey, &packet, sizeof(packet));
+        }
+        ScheduleInputSyncBurstLocked(ctx);
+    }
+
+    void EmbeddedClientKeyboardLoop(EmbeddedClientContext* ctx)
+    {
+        proto::InputKeyboardStatePayload state{};
+        state.generation = 1;
+        uint32_t request = 0;
+        bool active = false;
+        uint64_t lastStateSent = 0;
+        while (!ctx->stopFlag.load() && !ctx->remoteEnded.load())
+        {
+            std::deque<KeyboardCommand> commands;
+            {
+                std::unique_lock<std::mutex> lock(ctx->keyboardMutex);
+                ctx->keyboardCv.wait_for(lock, std::chrono::milliseconds(200), [&]
+                {
+                    return !ctx->keyboardQueue.empty() || ctx->stopFlag.load() || ctx->remoteEnded.load();
+                });
+                commands.swap(ctx->keyboardQueue);
+            }
+            for (auto& command : commands)
+            {
+                if (ctx->stopFlag.load() || ctx->remoteEnded.load()) break;
+                switch (command.kind)
+                {
+                case KeyboardCommandKind::Reset:
+                    ReleaseLegacyKeyboard(ctx);
+                    if (active)
+                    {
+                        ++state.generation;
+                        state.ordinal = 0;
+                        memset(state.held, 0, sizeof(state.held));
+                        SendMustExecuteAction(ctx, proto::AppPacketType::InputKeyboardState, &state, sizeof(state));
+                        lastStateSent = NowMillis();
+                    }
+                    break;
+                case KeyboardCommandKind::LegacyKey:
+                    SendLegacyKeyboardEdge(ctx, command.legacy);
+                    break;
+                case KeyboardCommandKind::Text:
+                    SendMustExecuteAction(ctx, proto::AppPacketType::InputUnicodeText, command.text.data(), command.text.size());
+                    break;
+                case KeyboardCommandKind::Preference:
+                {
+                    proto::ControlKeyboardPayload packet{};
+                    packet.request = ++request;
+                    packet.preferVirtualKeyboard = command.preferVirtual;
+                    SendMustExecuteAction(ctx, proto::AppPacketType::ControlKeyboard, &packet, sizeof(packet));
+                    break;
+                }
+                case KeyboardCommandKind::Key:
+                {
+                    auto& packet = command.key;
+                    const auto id = keyboard::KeyIndex(packet.scanCode, packet.virtualKey);
+                    const bool held = keyboard::IsHeld(state.held, id);
+                    if ((packet.edge == proto::KeyboardEdge::Down) == held) break;
+                    keyboard::SetHeld(state.held, id, packet.edge != proto::KeyboardEdge::Up);
+                    packet.generation = state.generation;
+                    packet.ordinal = ++state.ordinal;
+                    SendMustExecuteAction(ctx, proto::AppPacketType::InputKeyboardKey, &packet, sizeof(packet));
+                    active = true;
+                    break;
+                }
+                }
+            }
+            const uint64_t now = NowMillis();
+            if (active && !ctx->stopFlag.load() && now - lastStateSent >= 200)
+            {
+                lastStateSent = now;
+                auto snapshot = state;
+                ctx->transport->SendEncrypted(proto::AppPacketType::InputKeyboardState, &snapshot, sizeof(snapshot));
+            }
+        }
     }
 
     void EmbeddedClientRenderLoop(EmbeddedClientContext* ctx)
@@ -5674,6 +6035,7 @@ OSMIUM_API int32_t Osmium_StartHostSession(
         ctx->preferredEncoderGpuId = config->preferredEncoderGpuId;
     }
     ctx->config.preferredEncoderGpuId = nullptr;
+    ctx->injector.SetEnabled(ctx->config.allowInputControl != 0);
     ctx->isExtendedDisplay = (config->isExtendedDisplay != 0);
     if (config->targetDisplayDeviceName && config->targetDisplayDeviceName[0] != '\0')
     {
@@ -5834,6 +6196,20 @@ OSMIUM_API void Osmium_StopHostSession(void* hostHandle)
     }
 }
 
+OSMIUM_API void Osmium_HostSetVirtualKeyboardPermission(void* hostHandle, int32_t allowed)
+{
+    if (!hostHandle) return;
+    auto* ctx = static_cast<HostSessionContext*>(hostHandle);
+    const bool permitted = allowed && ctx->config.allowInputControl && !ctx->isExtendedDisplay;
+    ctx->allowVirtualKeyboard.store(permitted);
+    if (!permitted)
+    {
+        ctx->virtualKeyboardWanted.store(false);
+        ctx->injector.SetVirtualKeyboardPreferred(false);
+    }
+    NotifyHostStatusDirty(ctx);
+}
+
 OSMIUM_API void Osmium_HostAllowPrivacyScreen(void* hostHandle, const wchar_t* wallpaperPath)
 {
     if (!hostHandle || !HostPrivacyScreen::IsSupported()) return;
@@ -5917,6 +6293,7 @@ OSMIUM_API int32_t Osmium_StartClientEmbedded(
     ctx->callbackThread = std::thread(EmbeddedClientCallbackLoop, ctx);
     ctx->recvThread = std::thread(EmbeddedClientRecvLoop, ctx);
     ctx->renderThread = std::thread(EmbeddedClientRenderLoop, ctx);
+    ctx->keyboardThread = std::thread(EmbeddedClientKeyboardLoop, ctx);
 
     {
         proto::ControlVideoParamsPayload vp{};
@@ -5997,6 +6374,7 @@ OSMIUM_API void Osmium_StopClientEmbedded(void* clientHandle)
     ctx->stopFlag.store(true, std::memory_order_release);
     ctx->queueCv.notify_all();
     ctx->callbackCv.notify_all();
+    ctx->keyboardCv.notify_all();
 
     ctx->micCapture.Stop();
 
@@ -6023,6 +6401,7 @@ OSMIUM_API void Osmium_StopClientEmbedded(void* clientHandle)
     }
 
     auto curTid = std::this_thread::get_id();
+    if (ctx->keyboardThread.joinable()) ctx->keyboardThread.join();
     if (ctx->recvThread.joinable())
     {
         if (ctx->recvThread.get_id() == curTid) ctx->recvThread.detach();
@@ -6232,31 +6611,46 @@ OSMIUM_API void Osmium_ClientSendKey(void* clientHandle, uint16_t vkCode, uint16
 {
     if (!clientHandle) return;
     auto* ctx = static_cast<EmbeddedClientContext*>(clientHandle);
-    if (!ctx->transport) return;
-    proto::InputKeyPayload pkt{};
-    pkt.vkCode = vkCode;
-    pkt.scanCode = scanCode;
-    pkt.isDown = isDown ? 1 : 0;
-    pkt.isExtended = isExtended ? 1 : 0;
-    std::lock_guard<std::mutex> il(ctx->inputStateMutex);
-    if (vkCode < 256)
-    {
-        uint8_t& byte = ctx->heldKeys[vkCode >> 3];
-        const uint8_t bit = static_cast<uint8_t>(1U << (vkCode & 7));
-        if (isDown)
-        {
-            byte |= bit;
-            ctx->heldKeyScan[vkCode] = scanCode;
-            ctx->heldKeyExt[vkCode] = pkt.isExtended;
-        }
-        else
-        {
-            if ((byte & bit) == 0) return;
-            byte &= static_cast<uint8_t>(~bit);
-            ScheduleInputSyncBurstLocked(ctx);
-        }
-    }
-    SendMustExecuteAction(ctx, proto::AppPacketType::InputKey, &pkt, sizeof(pkt));
+    KeyboardCommand command{KeyboardCommandKind::LegacyKey};
+    command.legacy.vkCode = vkCode;
+    command.legacy.scanCode = scanCode;
+    command.legacy.isDown = isDown != 0;
+    command.legacy.isExtended = isExtended != 0;
+    QueueKeyboardCommand(ctx, command);
+}
+
+OSMIUM_API void Osmium_ClientSendKeyboardKey(void* clientHandle, uint16_t scanCode, uint16_t vkCode, int32_t edge, int32_t mapping)
+{
+    if (!clientHandle || keyboard::KeyIndex(scanCode, vkCode) == keyboard::kInvalidKey ||
+        edge < 1 || edge > 3 || mapping < 0 || mapping > 1) return;
+    KeyboardCommand command{KeyboardCommandKind::Key};
+    command.key.scanCode = scanCode;
+    command.key.virtualKey = vkCode;
+    command.key.edge = static_cast<proto::KeyboardEdge>(edge);
+    command.key.mapping = static_cast<proto::KeyboardMapping>(mapping);
+    QueueKeyboardCommand(static_cast<EmbeddedClientContext*>(clientHandle), command);
+}
+
+OSMIUM_API void Osmium_ClientResetKeyboard(void* clientHandle)
+{
+    if (clientHandle) QueueKeyboardCommand(static_cast<EmbeddedClientContext*>(clientHandle), {KeyboardCommandKind::Reset});
+}
+
+OSMIUM_API void Osmium_ClientPreferVirtualKeyboard(void* clientHandle, int32_t preferred)
+{
+    if (!clientHandle) return;
+    KeyboardCommand command{KeyboardCommandKind::Preference};
+    command.preferVirtual = preferred != 0;
+    QueueKeyboardCommand(static_cast<EmbeddedClientContext*>(clientHandle), command);
+}
+
+OSMIUM_API void Osmium_ClientSendUnicodeText(void* clientHandle, const uint8_t* text, int32_t length)
+{
+    if (!clientHandle || !text || length <= 0 || static_cast<size_t>(length) > proto::kMaxKeyboardTextBytes) return;
+    KeyboardCommand command{KeyboardCommandKind::Text};
+    command.text.resize(sizeof(proto::AppPacketHeader) + static_cast<size_t>(length));
+    memcpy(command.text.data() + sizeof(proto::AppPacketHeader), text, static_cast<size_t>(length));
+    QueueKeyboardCommand(static_cast<EmbeddedClientContext*>(clientHandle), std::move(command));
 }
 
 OSMIUM_API void Osmium_ClientSendMouseMove(void* clientHandle, int32_t isAbsolute, float xOrDeltaX, float yOrDeltaY)
@@ -6264,56 +6658,76 @@ OSMIUM_API void Osmium_ClientSendMouseMove(void* clientHandle, int32_t isAbsolut
     if (!clientHandle) return;
     auto* ctx = static_cast<EmbeddedClientContext*>(clientHandle);
     if (!ctx->transport) return;
+    std::lock_guard<std::mutex> lock(ctx->inputStateMutex);
+    ctx->SetMouseMotionMode(isAbsolute != 0);
     if (isAbsolute)
     {
-        ctx->lastAbsMouseX.store(xOrDeltaX, std::memory_order_relaxed);
-        ctx->lastAbsMouseY.store(yOrDeltaY, std::memory_order_relaxed);
-        ctx->hasLastAbsMouse.store(true, std::memory_order_release);
+        ctx->lastAbsMouseX = xOrDeltaX;
+        ctx->lastAbsMouseY = yOrDeltaY;
+        ctx->hasLastAbsMouse = true;
     }
-    else
+    else if (xOrDeltaX == 0 && yOrDeltaY == 0)
     {
-        ctx->hasLastAbsMouse.store(false, std::memory_order_release);
-        if (xOrDeltaX == 0 && yOrDeltaY == 0) return;
+        return;
     }
     proto::InputMouseMovePayload pkt{};
     pkt.isAbsolute = isAbsolute ? 1 : 0;
+    pkt.motionEpoch = ctx->mouseMotionEpoch;
     pkt.xOrDeltaX = xOrDeltaX;
     pkt.yOrDeltaY = yOrDeltaY;
     ctx->transport->SendEncrypted(proto::AppPacketType::InputMouseMove, &pkt, sizeof(pkt));
 }
 
-OSMIUM_API void Osmium_ClientSendMouseButton(void* clientHandle, uint8_t button, int32_t isDown)
+OSMIUM_API void Osmium_ClientSetMouseMotionMode(void* clientHandle, int32_t isAbsolute)
 {
     if (!clientHandle) return;
     auto* ctx = static_cast<EmbeddedClientContext*>(clientHandle);
     if (!ctx->transport) return;
+    std::lock_guard<std::mutex> lock(ctx->inputStateMutex);
+    if (!ctx->SetMouseMotionMode(isAbsolute != 0)) return;
+
+    proto::InputMouseMovePayload pkt{};
+    pkt.isAbsolute = isAbsolute ? 1 : 0;
+    pkt.motionEpoch = ctx->mouseMotionEpoch;
+    pkt.motionFlags = proto::kMouseMotionFlagModeChange;
+    ctx->transport->SendEncrypted(proto::AppPacketType::InputMouseMove, &pkt, sizeof(pkt));
+}
+
+OSMIUM_API void Osmium_ClientSendMouseButton(void* clientHandle, uint8_t button, int32_t isDown)
+{
+    if (!clientHandle || button == 0 || button > proto::kMouseButtonCount) return;
+    auto* ctx = static_cast<EmbeddedClientContext*>(clientHandle);
+    if (!ctx->transport) return;
     std::lock_guard<std::mutex> il(ctx->inputStateMutex);
-    if (button >= 1 && button <= 8)
+    const bool down = isDown != 0;
+    const auto bit = static_cast<uint8_t>(1U << (button - 1));
+    if (down == ((ctx->heldMouseButtons & bit) != 0)) return;
+
+    auto& pressId = ctx->mousePressIds[button - 1];
+    if (down)
     {
-        const uint8_t bit = static_cast<uint8_t>(1U << (button - 1));
-        if (isDown)
-        {
-            ctx->heldMouseButtons |= bit;
-        }
-        else
-        {
-            if ((ctx->heldMouseButtons & bit) == 0) return;
-            ctx->heldMouseButtons &= static_cast<uint8_t>(~bit);
-            ScheduleInputSyncBurstLocked(ctx);
-        }
+        ctx->heldMouseButtons |= bit;
+        if (++pressId == 0) ++pressId;
+    }
+    else
+    {
+        ctx->heldMouseButtons &= static_cast<uint8_t>(~bit);
+        ScheduleInputSyncBurstLocked(ctx);
     }
     if (ctx->transport->GetTransportRoute() != static_cast<int32_t>(TransportRoute::CloudRelay) &&
-        ctx->hasLastAbsMouse.load(std::memory_order_acquire))
+        ctx->hasLastAbsMouse)
     {
         proto::InputMouseMovePayload mv{};
         mv.isAbsolute = 1;
-        mv.xOrDeltaX = ctx->lastAbsMouseX.load(std::memory_order_relaxed);
-        mv.yOrDeltaY = ctx->lastAbsMouseY.load(std::memory_order_relaxed);
+        mv.motionEpoch = ctx->mouseMotionEpoch;
+        mv.xOrDeltaX = ctx->lastAbsMouseX;
+        mv.yOrDeltaY = ctx->lastAbsMouseY;
         ctx->transport->SendEncrypted(proto::AppPacketType::InputMouseMove, &mv, sizeof(mv));
     }
     proto::InputMouseButtonPayload pkt{};
     pkt.button = button;
-    pkt.isDown = isDown ? 1 : 0;
+    pkt.isDown = down ? 1 : 0;
+    pkt.pressId = pressId;
     SendMustExecuteAction(ctx, proto::AppPacketType::InputMouseButton, &pkt, sizeof(pkt));
 }
 
@@ -6322,31 +6736,18 @@ OSMIUM_API void Osmium_ClientReleaseHeldInput(void* clientHandle, int32_t includ
     if (!clientHandle) return;
     auto* ctx = static_cast<EmbeddedClientContext*>(clientHandle);
     if (!ctx->transport) return;
+    if (includeKeys) QueueKeyboardCommand(ctx, {KeyboardCommandKind::Reset});
     std::lock_guard<std::mutex> il(ctx->inputStateMutex);
     bool released = false;
-    for (uint8_t button = 1; button <= 8; ++button)
+    for (uint8_t button = 1; button <= proto::kMouseButtonCount; ++button)
     {
         const uint8_t bit = static_cast<uint8_t>(1U << (button - 1));
         if ((ctx->heldMouseButtons & bit) == 0) continue;
         ctx->heldMouseButtons &= static_cast<uint8_t>(~bit);
         proto::InputMouseButtonPayload pkt{};
         pkt.button = button;
-        pkt.isDown = 0;
+        pkt.pressId = ctx->mousePressIds[button - 1];
         SendMustExecuteAction(ctx, proto::AppPacketType::InputMouseButton, &pkt, sizeof(pkt));
-        released = true;
-    }
-    for (uint16_t vk = 0; includeKeys && vk < 256; ++vk)
-    {
-        uint8_t& byte = ctx->heldKeys[vk >> 3];
-        const uint8_t bit = static_cast<uint8_t>(1U << (vk & 7));
-        if ((byte & bit) == 0) continue;
-        byte &= static_cast<uint8_t>(~bit);
-        proto::InputKeyPayload pkt{};
-        pkt.vkCode = vk;
-        pkt.scanCode = ctx->heldKeyScan[vk];
-        pkt.isExtended = ctx->heldKeyExt[vk];
-        pkt.isDown = 0;
-        SendMustExecuteAction(ctx, proto::AppPacketType::InputKey, &pkt, sizeof(pkt));
         released = true;
     }
     if (released) ScheduleInputSyncBurstLocked(ctx);

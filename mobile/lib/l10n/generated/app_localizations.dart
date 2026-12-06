@@ -78,7 +78,8 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegates.
+  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
+  /// and GlobalWidgetsLocalizations.delegate.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -86,7 +87,9 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        ...GlobalMaterialLocalizations.delegates,
+        GlobalMaterialLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -4189,6 +4192,102 @@ abstract class AppLocalizations {
     String targetAddress,
     int targetPort,
   );
+
+  /// No description provided for @touchLayoutLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'You can save up to {limit} layouts.'**
+  String touchLayoutLimit(int limit);
+
+  /// No description provided for @touchLayoutTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Each layout must fit within 16 KB.'**
+  String get touchLayoutTooLarge;
+
+  /// No description provided for @touchLayoutButtonLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Each layout can have up to 100 controls.'**
+  String get touchLayoutButtonLimit;
+
+  /// No description provided for @touchLayoutsOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloud layouts are unavailable. Saved layouts on this device can still be used.'**
+  String get touchLayoutsOffline;
+
+  /// No description provided for @touchLayoutsConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'Layouts were refreshed. Apply your changes again.'**
+  String get touchLayoutsConflict;
+
+  /// No description provided for @touchLayoutsSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t save the layout. Try again.'**
+  String get touchLayoutsSaveFailed;
+
+  /// No description provided for @touchLayoutsSync.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh cloud layouts'**
+  String get touchLayoutsSync;
+
+  /// No description provided for @touchLayoutsOnDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'Import layouts from this device'**
+  String get touchLayoutsOnDevice;
+
+  /// No description provided for @touchLayoutsMy.
+  ///
+  /// In en, this message translates to:
+  /// **'My layouts'**
+  String get touchLayoutsMy;
+
+  /// No description provided for @touchLayoutsBuiltIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Built-in layouts'**
+  String get touchLayoutsBuiltIn;
+
+  /// No description provided for @touchLayoutsSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Search layouts'**
+  String get touchLayoutsSearch;
+
+  /// No description provided for @touchLayoutsCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} / {limit} layouts'**
+  String touchLayoutsCount(int count, int limit);
+
+  /// No description provided for @touchLayoutsNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching layouts'**
+  String get touchLayoutsNone;
+
+  /// No description provided for @touchLayoutToggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to toggle'**
+  String get touchLayoutToggle;
+
+  /// No description provided for @touchLayoutAimDrag.
+  ///
+  /// In en, this message translates to:
+  /// **'Aim while holding'**
+  String get touchLayoutAimDrag;
+
+  /// No description provided for @touchLayoutConfirmDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this layout?'**
+  String get touchLayoutConfirmDelete;
 }
 
 class _AppLocalizationsDelegate

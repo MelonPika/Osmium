@@ -133,6 +133,7 @@ public partial class App : Application
         MainWindowInstance = new MainWindow();
         Engine.Coordinator.LaunchRemoteSessionAsync = LaunchRemoteSessionWindowAsync;
         Engine.Coordinator.SolveRemoteCaptchaAsync = SolveRemoteCaptchaOnUiAsync;
+        Engine.AccountService.SolveReadCaptchaAsync = SolveRemoteCaptchaOnUiAsync;
         Engine.Coordinator.RemoteSessionStateChanged += OnRemoteSessionStateChanged;
         _ = Engine.AccountService.InitializeOnStartupAsync();
         MainWindowInstance.Activated += (_, _) =>
@@ -160,7 +161,7 @@ public partial class App : Application
             MainWindowInstance.Activate();
         }
 
-        _ = CheckForUpdateAsync();
+        if (!Program.StartupUpdateChecked) _ = CheckForUpdateAsync();
         InitializeServerAnnouncements();
     }
 
@@ -406,6 +407,11 @@ public partial class App : Application
         {
             try
             {
+                if (!Engine.Coordinator.CanLaunchClientSession(launchArgs.SessionId))
+                {
+                    tcs.TrySetResult(null);
+                    return;
+                }
                 // Additive: a second session must not tear down the first one. Only a window that
                 // already shows the same remote session is replaced.
                 RemoteSessionWindow? replaced = null;
@@ -449,7 +455,10 @@ public partial class App : Application
                     TryExecutePendingRestartIfIdle();
                     TryShowUpdateAnnouncement();
                 };
-                win.Activate();
+                if (Engine.Coordinator.CanLaunchClientSession(launchArgs.SessionId))
+                    win.Activate();
+                else
+                    win.Close();
             }
             catch (Exception ex)
             {

@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:osmium_mobile/core/constants/osmium_strings.dart';
@@ -73,6 +75,13 @@ class TouchLayoutEditorSheet extends StatefulWidget {
     this.visible = true,
     this.focusButtonId,
     this.onApply,
+    this.syncBusy = false,
+    this.syncNotice,
+    this.onSync,
+    this.onImportLocal,
+    this.cloudTotal,
+    this.onPreviousCloudPage,
+    this.onNextCloudPage,
   });
 
   final List<TouchLayoutPreset> presets;
@@ -84,7 +93,13 @@ class TouchLayoutEditorSheet extends StatefulWidget {
 
   /// Right finger turns the view by dragging and clicks by tapping.
   final bool gameMode;
-  final void Function(List<TouchLayoutPreset> presets, String activeId) onChanged;
+  final Future<bool> Function(
+    List<TouchLayoutPreset> presets,
+    String activeId, {
+    bool? enabled,
+    bool? gameMode,
+  })
+  onChanged;
   final ValueChanged<bool> onEditingChanged;
   final ValueChanged<bool> onEnabledChanged;
   final ValueChanged<bool> onGameModeChanged;
@@ -101,6 +116,13 @@ class TouchLayoutEditorSheet extends StatefulWidget {
   /// The commit control itself lives in the rail, where it cannot cover the
   /// buttons being placed.
   final VoidCallback? onApply;
+  final bool syncBusy;
+  final String? syncNotice;
+  final VoidCallback? onSync;
+  final VoidCallback? onImportLocal;
+  final int? cloudTotal;
+  final Future<void> Function()? onPreviousCloudPage;
+  final Future<void> Function()? onNextCloudPage;
 
   @override
   State<TouchLayoutEditorSheet> createState() => _TouchLayoutEditorSheetState();
@@ -166,29 +188,24 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
         _slide.reverse();
       }
     }
-    if (oldWidget.enabled != widget.enabled) _enabled = widget.enabled;
-    if (oldWidget.gameMode != widget.gameMode) _gameMode = widget.gameMode;
-    if (!_samePresets(oldWidget.presets, widget.presets)) {
+    final syncEnded = oldWidget.syncBusy && !widget.syncBusy;
+    if (syncEnded || oldWidget.enabled != widget.enabled) {
+      _enabled = widget.enabled;
+    }
+    if (syncEnded || oldWidget.gameMode != widget.gameMode) {
+      _gameMode = widget.gameMode;
+    }
+    if (syncEnded || !listEquals(oldWidget.presets, widget.presets)) {
       _presets = List.of(widget.presets);
     }
-    if (oldWidget.activeId != widget.activeId) _activeId = widget.activeId;
+    if (syncEnded || oldWidget.activeId != widget.activeId) {
+      _activeId = widget.activeId;
+    }
     if (widget.focusButtonId != null &&
         widget.focusButtonId != oldWidget.focusButtonId &&
         !_active.builtIn) {
       setState(() => _detailButtonId = widget.focusButtonId);
     }
-  }
-
-  static bool _samePresets(List<TouchLayoutPreset> a, List<TouchLayoutPreset> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i].id != b[i].id ||
-          a[i].name != b[i].name ||
-          a[i].buttons.length != b[i].buttons.length) {
-        return false;
-      }
-    }
-    return true;
   }
 
   TouchLayoutPreset get _active {
@@ -200,15 +217,32 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
         : _presets.first;
   }
 
-  void _emit(List<TouchLayoutPreset> presets, String activeId) {
-    setState(() {
-      _presets = List.of(presets);
-      _activeId = activeId;
-    });
-    widget.onChanged(presets, activeId);
+  int get _customCount => widget.cloudTotal ??
+      _presets.where((preset) => !preset.builtIn).length;
+  int get _presetLimit => widget.cloudTotal == null
+      ? TouchLayoutPreset.maxSaved
+      : TouchLayoutPreset.maxAccountSaved;
+
+  Future<bool> _emit(
+    List<TouchLayoutPreset> presets,
+    String activeId, {
+    bool? enabled,
+    bool? gameMode,
+  }) {
+    if (_notice != null) setState(() => _notice = null);
+    return widget.onChanged(
+      presets,
+      activeId,
+      enabled: enabled,
+      gameMode: gameMode,
+    );
   }
 
   Future<void> _addButton() async {
+    if (_active.buttons.length >= TouchLayoutPreset.maxButtons) {
+      _showNotice(context.l10n.touchLayoutButtonLimit);
+      return;
+    }
     final binding = await showModalBottomSheet<TouchBinding>(
       context: context,
       isScrollControlled: true,
@@ -232,12 +266,13 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
       size: binding.action == TouchButtonAction.joystick ? 0.24 : 0.13,
     );
     final presets = _presets
-        .map((p) => p.id == _active.id
-            ? p.copyWith(buttons: [...p.buttons, button])
-            : p)
+        .map(
+          (p) => p.id == _active.id
+              ? p.copyWith(buttons: [...p.buttons, button])
+              : p,
+        )
         .toList();
-    _emit(presets, _activeId);
-    // Enter edit mode so the new button can be dragged into place at once.
+    if (!await _emit(presets, _activeId) || !mounted) return;
     widget.onEditingChanged(true);
     _showNotice(OsmiumStrings.placementHint);
   }
@@ -261,7 +296,10 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
         comboLabels: binding.comboLabels,
         mouseButton: binding.mouseButton,
         stickLabels: binding.stickLabels,
-        size: binding.action == TouchButtonAction.joystick && current.size < 0.20
+        toggle: binding.action != TouchButtonAction.joystick && current.toggle,
+        aimDrag: binding.action == TouchButtonAction.mouse && current.aimDrag,
+        size:
+            binding.action == TouchButtonAction.joystick && current.size < 0.20
             ? 0.20
             : current.size,
       ),
@@ -270,29 +308,37 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
 
   void _removeButton(String buttonId) {
     final presets = _presets
-        .map((p) => p.id == _active.id
-            ? p.copyWith(
-                buttons: p.buttons.where((b) => b.id != buttonId).toList(),
-              )
-            : p)
+        .map(
+          (p) => p.id == _active.id
+              ? p.copyWith(
+                  buttons: p.buttons.where((b) => b.id != buttonId).toList(),
+                )
+              : p,
+        )
         .toList();
-    _emit(presets, _activeId);
+    unawaited(_emit(presets, _activeId));
   }
 
   void _updateButton(TouchButtonSpec updated) {
     final presets = _presets
-        .map((p) => p.id == _active.id
-            ? p.copyWith(
-                buttons: p.buttons
-                    .map((b) => b.id == updated.id ? updated : b)
-                    .toList(),
-              )
-            : p)
+        .map(
+          (p) => p.id == _active.id
+              ? p.copyWith(
+                  buttons: p.buttons
+                      .map((b) => b.id == updated.id ? updated : b)
+                      .toList(),
+                )
+              : p,
+        )
         .toList();
-    _emit(presets, _activeId);
+    setState(() => _presets = presets);
   }
 
   Future<void> _createPreset() async {
+    if (_customCount >= _presetLimit) {
+      _showNotice(context.l10n.touchLayoutLimit(_presetLimit));
+      return;
+    }
     final name = await showDialog<String>(
       context: context,
       builder: (ctx) => _NameDialog(
@@ -301,13 +347,17 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
     );
     if (name == null || name.trim().isEmpty || !mounted) return;
     final preset = TouchLayoutPreset(
-      id: 'preset-${DateTime.now().microsecondsSinceEpoch}',
+      id: TouchLayoutPreset.newId(),
       name: name.trim(),
     );
-    _emit([..._presets, preset], preset.id);
+    await _emit([..._presets, preset], preset.id);
   }
 
   Future<void> _copyPreset() async {
+    if (_customCount >= _presetLimit) {
+      _showNotice(context.l10n.touchLayoutLimit(_presetLimit));
+      return;
+    }
     final source = _active;
     final name = await showDialog<String>(
       context: context,
@@ -315,21 +365,49 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
           _NameDialog(initial: context.l10n.copySuffix(source.name)),
     );
     if (name == null || name.trim().isEmpty || !mounted) return;
-    final copy = TouchLayoutPreset(
-      id: 'preset-${DateTime.now().microsecondsSinceEpoch}',
-      name: name.trim(),
-      buttons: [
-        for (final b in source.buttons)
-          b.copyWith(id: 'btn-${DateTime.now().microsecondsSinceEpoch}-${b.id}'),
-      ],
-    );
-    _emit([..._presets, copy], copy.id);
+    final copy = source.duplicate(name: name.trim());
+    await _emit([..._presets, copy], copy.id);
   }
 
-  void _deletePreset() {
-    if (_active.builtIn || _presets.length <= 1) return;
-    final presets = _presets.where((p) => p.id != _activeId).toList();
-    _emit(presets, presets.first.id);
+  Future<void> _renamePreset() async {
+    final source = _active;
+    if (source.builtIn) return;
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => _NameDialog(initial: source.name),
+    );
+    if (name == null || name.trim().isEmpty || !mounted) return;
+    await _emit([
+      for (final preset in _presets)
+        preset.id == source.id ? preset.copyWith(name: name.trim()) : preset,
+    ], source.id);
+  }
+
+  Future<void> _deletePreset() async {
+    final source = _active;
+    if (source.builtIn) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => SessionDarkTheme(
+        child: AlertDialog(
+          title: Text(context.l10n.touchLayoutConfirmDelete),
+          content: Text(source.name),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(OsmiumStrings.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(context.l10n.actionDelete),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final presets = _presets.where((p) => p.id != source.id).toList();
+    await _emit(presets, presets.first.id);
   }
 
   void _showNotice(String message) {
@@ -369,33 +447,26 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
     final path = result?.files.firstOrNull?.path;
     if (path == null) return;
     try {
-      final config = TouchLayoutConfig.decode(await File(path).readAsString());
+      final file = File(path);
+      if (await file.length() > TouchLayoutStore.maxConfigBytes) {
+        if (mounted) _showNotice(context.l10n.touchLayoutTooLarge);
+        return;
+      }
+      final config = TouchLayoutConfig.decode(await file.readAsString());
       if (!mounted) return;
-      // Built-in presets always stay available and undeletable, even if the
-      // imported file omitted them.
-      final imported = List<TouchLayoutPreset>.of(config.presets);
-      for (final builtIn in defaultTouchLayoutPresets()) {
-        if (!imported.any((p) => p.id == builtIn.id)) {
-          imported.add(builtIn);
-        }
-      }
-      var activeId = config.activeId;
-      if (!imported.any((p) => p.id == activeId)) {
-        activeId = imported.first.id;
-      }
-      setState(() {
-        _presets = imported;
-        _activeId = activeId;
-        _enabled = config.enabled;
-        _gameMode = config.gameMode;
-        _notice = OsmiumStrings.importSuccess;
-      });
-      widget.onChanged(imported, activeId);
-      if (config.enabled != widget.enabled) {
-        widget.onEnabledChanged(config.enabled);
-      }
-      if (config.gameMode != widget.gameMode) {
-        widget.onGameModeChanged(config.gameMode);
+      final imported = {
+        for (final preset in config.presets)
+          if (!preset.builtIn) preset.id: preset.duplicate(),
+      };
+      final selected = imported[config.activeId] ?? imported.values.firstOrNull;
+      final saved = await _emit(
+        [..._presets, ...imported.values],
+        selected?.id ?? _activeId,
+        enabled: config.enabled,
+        gameMode: config.gameMode,
+      );
+      if (saved && mounted) {
+        _showNotice(OsmiumStrings.importSuccess);
       }
     } catch (_) {
       _showNotice(OsmiumStrings.importFailed);
@@ -468,9 +539,12 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
         child: SessionPanelShell(
           docked: true,
           isLandscape: isLandscape,
-          child: _detailButtonId != null
-              ? _buildDetail(isLandscape, pad)
-              : _buildMain(isLandscape, pad),
+          child: AbsorbPointer(
+            absorbing: widget.syncBusy,
+            child: _detailButtonId != null
+                ? _buildDetail(isLandscape, pad)
+                : _buildMain(isLandscape, pad),
+          ),
         ),
       ),
     );
@@ -484,11 +558,10 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
         mainAxisSize: isLandscape ? MainAxisSize.max : MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!isLandscape) ...[
-            _grabber(),
-            const SizedBox(height: 12),
-          ],
+          if (!isLandscape) ...[_grabber(), const SizedBox(height: 12)],
           _buildHeader(preset),
+          if (widget.syncBusy) const LinearProgressIndicator(),
+          if (widget.syncNotice != null) Text(widget.syncNotice!),
           const SizedBox(height: 14),
           _buildQuickTiles(preset),
           const SizedBox(height: 12),
@@ -561,7 +634,9 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
     final deletable = !preset.builtIn && _presets.length > 1;
     final tiles = [
       SessionQuickTile(
-        icon: _enabled ? Icons.visibility_rounded : Icons.visibility_off_rounded,
+        icon: _enabled
+            ? Icons.visibility_rounded
+            : Icons.visibility_off_rounded,
         label: OsmiumStrings.showButtons,
         compact: true,
         active: _enabled,
@@ -575,15 +650,17 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
         label: OsmiumStrings.dragLayout,
         compact: true,
         active: widget.editing,
-        onTap: () {
-          if (widget.editing) {
-            // Second tap commits what was dragged and leaves edit mode.
-            widget.onApply?.call();
-          } else {
-            widget.onEditingChanged(true);
-          }
-          widget.onClose();
-        },
+        onTap: preset.builtIn
+            ? null
+            : () {
+                if (widget.editing) {
+                  // Second tap commits what was dragged and leaves edit mode.
+                  widget.onApply?.call();
+                } else {
+                  widget.onEditingChanged(true);
+                }
+                widget.onClose();
+              },
       ),
       SessionQuickTile(
         icon: Icons.add_rounded,
@@ -633,7 +710,30 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
             children: [
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
-                child: _buildPresetRow(),
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: ListTile(
+                    leading: const Icon(Icons.keyboard_alt_outlined),
+                    title: Text(
+                      preset.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      context.l10n.touchLayoutsCount(_customCount, _presetLimit),
+                    ),
+                    trailing: const Icon(Icons.expand_more_rounded),
+                    onTap: _choosePreset,
+                  ),
+                ),
+              ),
+              SessionToggleRow(
+                label: context.l10n.gameMode,
+                value: _gameMode,
+                onChanged: (value) {
+                  setState(() => _gameMode = value);
+                  widget.onGameModeChanged(value);
+                },
               ),
               if (preset.builtIn)
                 Padding(
@@ -695,6 +795,14 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
                     const SizedBox(width: 8),
                     Expanded(
                       child: SessionGroupButton(
+                        icon: Icons.edit_outlined,
+                        label: context.l10n.rename,
+                        onTap: _renamePreset,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: SessionGroupButton(
                         icon: Icons.open_with_rounded,
                         label: OsmiumStrings.editPictureButtons,
                         onTap: () {
@@ -711,6 +819,22 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
           SessionGroup(
             padding: const EdgeInsets.all(8),
             children: [
+              if (widget.onSync != null) ...[
+                SessionGroupButton(
+                  icon: Icons.cloud_sync_outlined,
+                  label: context.l10n.touchLayoutsSync,
+                  onTap: widget.onSync,
+                ),
+                const SizedBox(height: 8),
+              ],
+              if (widget.onImportLocal != null) ...[
+                SessionGroupButton(
+                  icon: Icons.drive_folder_upload_outlined,
+                  label: context.l10n.touchLayoutsOnDevice,
+                  onTap: widget.onImportLocal,
+                ),
+                const SizedBox(height: 8),
+              ],
               Row(
                 children: [
                   Expanded(
@@ -750,26 +874,110 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
     );
   }
 
-  Widget _buildPresetRow() {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < _presets.length; i++)
-            Padding(
-              padding: EdgeInsets.only(
-                right: i == _presets.length - 1 ? 0.0 : 6.0,
-              ),
-              child: _PresetPill(
-                label: _presets[i].name,
-                selected: _presets[i].id == _activeId,
-                onTap: () => _emit(_presets, _presets[i].id),
+  Future<void> _choosePreset() async {
+    var query = '';
+    var loadingPage = false;
+    final id = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetContext) {
+        final keyboard = MediaQuery.viewInsetsOf(sheetContext).bottom;
+        return SessionDarkTheme(
+          child: Padding(
+            padding: EdgeInsets.only(bottom: keyboard),
+            child: FractionallySizedBox(
+              heightFactor: keyboard > 0 ? 1 : 0.88,
+              child: StatefulBuilder(
+                builder: (context, setSearchState) {
+                  Future<void> loadPage(Future<void> Function() load) async {
+                    setSearchState(() => loadingPage = true);
+                    try {
+                      await load();
+                      await WidgetsBinding.instance.endOfFrame;
+                    } finally {
+                      if (context.mounted) setSearchState(() => loadingPage = false);
+                    }
+                  }
+
+                  final previous = widget.onPreviousCloudPage;
+                  final next = widget.onNextCloudPage;
+                  final navigationEnabled = !loadingPage && !widget.syncBusy && !widget.editing;
+                  final labels = MaterialLocalizations.of(context);
+                  final matches = _presets
+                      .where(
+                        (preset) => preset.name.toLowerCase().contains(query),
+                      )
+                      .toList();
+                  return ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      TextField(
+                        decoration: InputDecoration(
+                          labelText: context.l10n.touchLayoutsSearch,
+                          prefixIcon: const Icon(Icons.search_rounded),
+                        ),
+                        onChanged: (value) => setSearchState(
+                          () => query = value.trim().toLowerCase(),
+                        ),
+                      ),
+                      if (previous != null || next != null)
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            IconButton(
+                              tooltip: labels.previousPageTooltip,
+                              onPressed: navigationEnabled && previous != null ? () => loadPage(previous) : null,
+                              icon: const Icon(Icons.chevron_left_rounded),
+                            ),
+                            IconButton(
+                              tooltip: labels.nextPageTooltip,
+                              onPressed: navigationEnabled && next != null ? () => loadPage(next) : null,
+                              icon: const Icon(Icons.chevron_right_rounded),
+                            ),
+                          ],
+                        ),
+                      const SizedBox(height: 8),
+                      if (matches.isEmpty)
+                        ListTile(title: Text(context.l10n.touchLayoutsNone)),
+                      for (final builtIn in [true, false])
+                        if (matches.any(
+                          (preset) => preset.builtIn == builtIn,
+                        )) ...[
+                          SessionSectionTitle(
+                            builtIn
+                                ? context.l10n.touchLayoutsBuiltIn
+                                : context.l10n.touchLayoutsMy,
+                          ),
+                          for (final preset in matches.where(
+                            (preset) => preset.builtIn == builtIn,
+                          ))
+                            ListTile(
+                              leading: const Icon(Icons.keyboard_alt_outlined),
+                              title: Text(
+                                preset.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              selected: preset.id == _activeId,
+                              trailing: preset.id == _activeId
+                                  ? const Icon(Icons.check_rounded)
+                                  : null,
+                              onTap: loadingPage
+                                  ? null
+                                  : () => Navigator.pop(sheetContext, preset.id),
+                            ),
+                        ],
+                    ],
+                  );
+                },
               ),
             ),
-        ],
-      ),
+          ),
+        );
+      },
     );
+    if (id != null && mounted && id != _activeId) await _emit(_presets, id);
   }
 
   Widget _buildButtonCard(TouchButtonSpec button, bool readOnly) {
@@ -847,7 +1055,9 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
                   ],
                 ),
               ),
-              SessionIconButton(size: 30, iconSize: 17, 
+              SessionIconButton(
+                size: 30,
+                iconSize: 17,
                 icon: Icons.delete_outline_rounded,
                 onTap: readOnly ? null : () => _removeButton(button.id),
               ),
@@ -861,6 +1071,7 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
             max: 0.34,
             enabled: !readOnly,
             onChanged: (v) => _updateButton(button.copyWith(size: v)),
+            onChangeFinished: () => unawaited(_emit(_presets, _activeId)),
           ),
           SessionSliderRow(
             label: OsmiumStrings.opacity,
@@ -870,6 +1081,7 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
             max: 1.0,
             enabled: !readOnly,
             onChanged: (v) => _updateButton(button.copyWith(opacity: v)),
+            onChangeFinished: () => unawaited(_emit(_presets, _activeId)),
           ),
         ],
       ),
@@ -908,7 +1120,7 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
                 : p,
           )
           .toList();
-      _emit(presets, _activeId);
+      unawaited(_emit(presets, _activeId));
     }
 
     return Padding(
@@ -917,13 +1129,12 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
         mainAxisSize: isLandscape ? MainAxisSize.max : MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!isLandscape) ...[
-            _grabber(),
-            const SizedBox(height: 12),
-          ],
+          if (!isLandscape) ...[_grabber(), const SizedBox(height: 12)],
           Row(
             children: [
-              SessionIconButton(size: 30, iconSize: 17, 
+              SessionIconButton(
+                size: 30,
+                iconSize: 17,
                 icon: Icons.arrow_back_rounded,
                 onTap: () => setState(() => _detailButtonId = null),
               ),
@@ -945,6 +1156,8 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
             ],
           ),
           const SizedBox(height: 6),
+          if (widget.syncBusy) const LinearProgressIndicator(),
+          if (widget.syncNotice != null) Text(widget.syncNotice!),
           Text(
             describeTouchButton(current),
             maxLines: 1,
@@ -958,7 +1171,9 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
           const SizedBox(height: 12),
           Container(height: 0.75, color: OsmiumColors.sessionGlassHairline),
           if (isLandscape)
-            Expanded(child: _buildDetailScroll(current, apply, isLandscape, pad))
+            Expanded(
+              child: _buildDetailScroll(current, apply, isLandscape, pad),
+            )
           else
             Flexible(
               child: _buildDetailScroll(current, apply, isLandscape, pad),
@@ -992,6 +1207,18 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
                   onTap: () => _changeBinding(current, apply),
                 ),
               ),
+              if (current.action != TouchButtonAction.joystick)
+                SessionToggleRow(
+                  label: context.l10n.touchLayoutToggle,
+                  value: current.toggle,
+                  onChanged: (value) => apply(current.copyWith(toggle: value)),
+                ),
+              if (current.action == TouchButtonAction.mouse)
+                SessionToggleRow(
+                  label: context.l10n.touchLayoutAimDrag,
+                  value: current.aimDrag,
+                  onChanged: (value) => apply(current.copyWith(aimDrag: value)),
+                ),
               if (current.action == TouchButtonAction.joystick) ...[
                 SessionToggleRow(
                   label: OsmiumStrings.sprintShift,
@@ -1040,74 +1267,6 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
   }
 }
 
-/// One preset in the horizontal selector, with the blue accent of the session
-/// panel for the active one.
-class _PresetPill extends StatelessWidget {
-  const _PresetPill({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        if (selected) return;
-        OsmiumHaptics.selection();
-        onTap();
-      },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        height: 34,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          color: selected
-              ? OsmiumColors.accentOnGlass.withValues(alpha: 0.2)
-              : Colors.white.withValues(alpha: 0.06),
-          borderRadius: BorderRadius.circular(9),
-          border: Border.all(
-            color: selected
-                ? OsmiumColors.accentOnGlass.withValues(alpha: 0.5)
-                : OsmiumColors.sessionGlassHairline,
-            width: 0.75,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (selected) ...[
-              const Icon(
-                Icons.check_rounded,
-                size: 14,
-                color: OsmiumColors.accentOnGlass,
-              ),
-              const SizedBox(width: 4),
-            ],
-            Text(
-              label,
-              maxLines: 1,
-              style: TextStyle(
-                fontFamily: OsmiumTheme.fontFamily,
-                fontSize: 12.5,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                color: selected
-                    ? Colors.white
-                    : Colors.white.withValues(alpha: 0.66),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _NameDialog extends StatefulWidget {
   const _NameDialog({required this.initial});
 
@@ -1136,6 +1295,7 @@ class _NameDialogState extends State<_NameDialog> {
         content: TextField(
           controller: _controller,
           autofocus: true,
+          maxLength: 48,
           decoration: InputDecoration(labelText: OsmiumStrings.name),
         ),
         actions: [

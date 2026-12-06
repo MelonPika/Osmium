@@ -221,10 +221,13 @@
         <ClInclude Include="src\HostDisplaySettings.h"/>
         <ClInclude Include="src\HostInputInjector.h"/>
         <ClInclude Include="src\HostPrivacyScreen.h"/>
+        <ClInclude Include="src\HostSmartMouse.h"/>
         <ClInclude Include="src\HostTouchInjector.h"/>
         <ClInclude Include="src\HostTextFocus.h"/>
         <ClInclude Include="src\HostSystemAgent.h"/>
         <ClInclude Include="src\HostVideoEncoder.h"/>
+        <ClInclude Include="src\KeyboardInput.h"/>
+        <ClInclude Include="src\KeyboardHidReport.h"/>
         <ClInclude Include="src\OsmiumCommon.h"/>
         <ClInclude Include="src\OsmiumTransport.h"/>
         <ClInclude Include="src\UsbIpVirtualDevices.h"/>
@@ -242,6 +245,7 @@
         <ClCompile Include="src\HostCapture.cpp"/>
         <ClCompile Include="src\HostInputInjector.cpp"/>
         <ClCompile Include="src\HostPrivacyScreen.cpp"/>
+        <ClCompile Include="src\HostSmartMouse.cpp"/>
         <ClCompile Include="src\HostTouchInjector.cpp"/>
         <ClCompile Include="src\HostTextFocus.cpp"/>
         <ClCompile Include="src\HostSystemAgent.cpp"/>

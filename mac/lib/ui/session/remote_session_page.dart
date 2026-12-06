@@ -59,6 +59,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                 platformBridge: ref.read(platformBridgeProvider),
                 signaling: app.signaling,
                 initialSettings: profile.apply(app.settings),
+                host: app.host,
                 profile: profile,
                 onProfileChanged: (p) => app.saveSessionProfile(deviceId, p),
                 refreshAuthToken: app.refreshLtokenForRemoteConnect,
@@ -105,6 +106,12 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   }
 
   void _onSessionChanged() {
+    if (_session.phase == SessionPhase.ended && !_closing) {
+      scheduleMicrotask(() {
+        if (mounted) unawaited(_close());
+      });
+      return;
+    }
     final toast = _session.toastMessage;
     if (!mounted || _closing || toast == null || toast == _shownToast) return;
     _shownToast = toast;
@@ -155,11 +162,24 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   Future<void> _close() async {
     if (_closing) return;
     _closing = true;
-    _releaseInput();
-    await _session.disconnect();
-    await _session.platformBridge.setPreventSleep(false);
-    await _session.platformBridge.setFullScreen(_wasFullScreen);
-    if (mounted) Navigator.of(context).pop();
+    try {
+      _releaseInput();
+      await _session.disconnect();
+      await _session.platformBridge.setPreventSleep(false);
+      await _session.platformBridge.setFullScreen(_wasFullScreen);
+    } finally {
+      if (mounted) {
+        final route = ModalRoute.of(context);
+        final navigator = route?.navigator;
+        if (route != null && navigator != null) {
+          if (route.isCurrent) {
+            navigator.pop();
+          } else if (route.isActive) {
+            navigator.removeRoute(route);
+          }
+        }
+      }
+    }
   }
 
   @override

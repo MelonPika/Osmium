@@ -119,14 +119,14 @@ public sealed partial class RemoteSessionWindow : Window
         }
     }
 
-    private unsafe void ProcessRawMouseInput(IntPtr hRawInput)
+    private unsafe void ProcessSessionRawInput(IntPtr hRawInput)
     {
         if (_clientHandle == IntPtr.Zero || _remoteSessionEnded) return;
 
         uint size = 0;
         uint hdrSize = (uint)Marshal.SizeOf<RawInputHeader>();
         if (GetRawInputData(hRawInput, RidInput, IntPtr.Zero, ref size, hdrSize) != 0 ||
-            size < Marshal.SizeOf<RawInputMousePacket>() || size > 512)
+            size < hdrSize || size > 512)
         {
             return;
         }
@@ -134,9 +134,16 @@ public sealed partial class RemoteSessionWindow : Window
         byte* buf = stackalloc byte[(int)size];
         if (GetRawInputData(hRawInput, RidInput, (IntPtr)buf, ref size, hdrSize) != size) return;
 
-        RawInputMousePacket* pkt = (RawInputMousePacket*)buf;
-        if (pkt->Header.Type != RimTypeMouse) return;
+        uint type = ((RawInputHeader*)buf)->Type;
+        if (type == 1 && IsRawKeyboardTarget && size >= hdrSize + sizeof(RawKeyboard))
+        {
+            ProcessRawKeyboard(in *(RawKeyboard*)(buf + hdrSize));
+            return;
+        }
+        if (type != RimTypeMouse || Volatile.Read(ref _rawMouseTarget) != _hwnd ||
+            size < Marshal.SizeOf<RawInputMousePacket>()) return;
 
+        RawInputMousePacket* pkt = (RawInputMousePacket*)buf;
         ref readonly RawMouse rm = ref pkt->Mouse;
         bool captured = _isCursorCaptured;
         ushort bf = rm.ButtonFlags;
@@ -269,35 +276,6 @@ public sealed partial class RemoteSessionWindow : Window
         if ((bf & 0x0200) != 0) NativeMethods.Osmium_ClientSendMouseButton(handle, 5, 0);
     }
 
-    private void ReleaseAllSwallowedRemoteKeys(bool keepSwallowUp = false)
-    {
-        if (_hookSwallowedKeys.Count == 0) return;
-        IntPtr handle = _clientHandle;
-        var keys = _hookSwallowedKeys.Keys.ToArray();
-        if (handle != IntPtr.Zero && !_isClosed && !_remoteSessionEnded)
-        {
-            foreach (var key in keys)
-            {
-                if (_hookSwallowedKeys[key])
-                {
-                    NativeMethods.Osmium_ClientSendKey(handle, key.Vk, key.Scan, 0, key.Ext ? 1 : 0);
-                }
-            }
-        }
-
-        if (keepSwallowUp)
-        {
-            foreach (var key in keys)
-            {
-                _hookSwallowedKeys[key] = false;
-            }
-        }
-        else
-        {
-            _hookSwallowedKeys.Clear();
-        }
-    }
-
     private bool IsWindowMinimizedOrHidden()
         => _hwnd == IntPtr.Zero || !IsWindow(_hwnd) || IsIconic(_hwnd) || !IsWindowVisible(_hwnd);
 
@@ -318,13 +296,19 @@ public sealed partial class RemoteSessionWindow : Window
         _llRAltDown = false;
         _llLShiftDown = false;
         _llRShiftDown = false;
-        _shortcutConsumedKeys.Clear();
+        _llLeftWinDown = false;
+        _llRightWinDown = false;
+        _localShortcutKeys.Clear();
+        _hookKeyboardKeys.Clear();
+        _hookKeyboardEdges.Clear();
     }
 
     private void TrackLowLevelModifier(ushort vk, bool down)
     {
         switch (vk)
         {
+            case 0x5B: _llLeftWinDown = down; break;
+            case 0x5C: _llRightWinDown = down; break;
             case 0xA2: _llLCtrlDown = down; break;
             case 0xA3: _llRCtrlDown = down; break;
             case 0x11:
@@ -360,100 +344,8 @@ public sealed partial class RemoteSessionWindow : Window
             UnhookWindowsHookEx(_llKeyHook);
             _llKeyHook = IntPtr.Zero;
             ResetLowLevelModifierState();
-            ReleaseAllSwallowedRemoteKeys();
+            ReleaseSessionKeyboard();
         }
-    }
-
-    private IntPtr LowLevelKeyboardHandler(int nCode, IntPtr wParam, IntPtr lParam)
-    {
-        if (nCode >= 0 && !_isClosed)
-        {
-            uint msg = (uint)wParam.ToInt64();
-            bool down = msg == WmKeyDown || msg == WmSysKeyDown;
-            bool up = msg == WmKeyUp || msg == WmSysKeyUp;
-            if (down || up)
-            {
-                var kbd = Marshal.PtrToStructure<KbdLlHookStruct>(lParam);
-                ushort vk = (ushort)kbd.VkCode;
-                bool isExt = (kbd.Flags & 0x01) != 0;
-                var keyId = (vk, (ushort)kbd.ScanCode, isExt);
-
-                TrackLowLevelModifier(vk, down);
-
-                if (up && _shortcutConsumedKeys.Remove(keyId))
-                {
-                    return new IntPtr(1);
-                }
-
-                bool isOurFg = IsSessionWindowForeground(out IntPtr fg);
-
-                if (down && (isOurFg || _isCursorCaptured))
-                {
-                    bool tripleMod = AreTripleShortcutModifiersDown((kbd.Flags & 0x20) != 0);
-                    VirtualKey vkey = (VirtualKey)vk;
-                    bool matchedMouseLockShortcut = tripleMod && vkey == VirtualKey.M;
-                    bool matchedOtherTripleShortcut =
-                        isOurFg && tripleMod && (vkey is VirtualKey.Q or VirtualKey.F or VirtualKey.O);
-                    bool matchedF11 = isOurFg && vkey == VirtualKey.F11 && !IsTextInputFocused();
-
-                    if (matchedMouseLockShortcut || matchedOtherTripleShortcut || matchedF11)
-                    {
-                        if (_shortcutConsumedKeys.Add(keyId))
-                        {
-                            if (matchedMouseLockShortcut && _isCursorCaptured)
-                            {
-                                ClipCursor(IntPtr.Zero);
-                            }
-
-                            DispatcherQueue.TryEnqueue(() =>
-                            {
-                                ReleaseAllSwallowedRemoteKeys(keepSwallowUp: true);
-                                ExecuteSessionShortcut(vkey);
-                            });
-                        }
-
-                        return new IntPtr(1);
-                    }
-                }
-
-                bool forwardToHost = _isWindowFocused &&
-                                     isOurFg &&
-                                     fg == _hwnd &&
-                                     !_remoteSessionEnded &&
-                                     _clientHandle != IntPtr.Zero &&
-                                     _openFlyoutCount == 0 &&
-                                     !IsTextInputFocused();
-
-                if (down && forwardToHost)
-                {
-                    _hookSwallowedKeys[keyId] = true;
-                    NativeMethods.Osmium_ClientSendKey(
-                        _clientHandle,
-                        keyId.Item1,
-                        keyId.Item2,
-                        1,
-                        isExt ? 1 : 0);
-                    return new IntPtr(1);
-                }
-
-                if (up && _hookSwallowedKeys.Remove(keyId, out bool sentToHost))
-                {
-                    if (sentToHost && _clientHandle != IntPtr.Zero && !_remoteSessionEnded)
-                    {
-                        NativeMethods.Osmium_ClientSendKey(
-                            _clientHandle,
-                            keyId.Item1,
-                            keyId.Item2,
-                            0,
-                            isExt ? 1 : 0);
-                    }
-
-                    return new IntPtr(1);
-                }
-            }
-        }
-
-        return CallNextHookEx(_llKeyHook, nCode, wParam, lParam);
     }
 
     private void RemoteSessionWindow_Closed(object sender, WindowEventArgs args)
@@ -620,8 +512,9 @@ public sealed partial class RemoteSessionWindow : Window
         }
     }
 
-    private static IntPtr WindowFromPoint(NativePoint pt) =>
-        (IntPtr)PInvoke.WindowFromPoint(new global::System.Drawing.Point(pt.X, pt.Y));
+    [LibraryImport("user32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial IntPtr WindowFromPoint(NativePoint point);
 
     private static IntPtr GetAncestor(IntPtr hwnd, uint gaFlags) =>
         (IntPtr)PInvoke.GetAncestor((HWND)hwnd, (GET_ANCESTOR_FLAGS)gaFlags);

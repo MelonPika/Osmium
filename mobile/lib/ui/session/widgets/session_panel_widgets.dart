@@ -557,6 +557,7 @@ class SessionSliderRow extends StatelessWidget {
     required this.min,
     required this.max,
     required this.onChanged,
+    this.onChangeFinished,
     this.enabled = true,
   });
 
@@ -566,6 +567,7 @@ class SessionSliderRow extends StatelessWidget {
   final double min;
   final double max;
   final ValueChanged<double> onChanged;
+  final VoidCallback? onChangeFinished;
   final bool enabled;
 
   @override
@@ -604,6 +606,7 @@ class SessionSliderRow extends StatelessWidget {
             max: max,
             height: 24,
             onValueChanged: onChanged,
+            onValueChangeFinished: onChangeFinished,
           ),
         ],
       ),

@@ -159,7 +159,6 @@ public sealed partial class RemoteSessionWindow
         foreach (var item in ViewRotationMenu.Items.OfType<RadioMenuFlyoutItem>())
             item.IsChecked = Equals(item.Tag, quarterTurns);
         UpdateCachedVideoSurfaceBounds();
-        UpdateSoftwareCursorVisual();
         int width = _cachedStreamWidth;
         int height = _cachedStreamHeight;
         TryAdaptWindowSizeToHostAspect(width, height, recenter: false, markAdapted: true);
@@ -176,7 +175,6 @@ public sealed partial class RemoteSessionWindow
         PushDisplayModeToNative();
         UpdateDisplayModeMenuChecks();
         UpdateCachedVideoSurfaceBounds();
-        UpdateSoftwareCursorVisual();
 
         if (persist)
         {
@@ -281,7 +279,6 @@ public sealed partial class RemoteSessionWindow
 
         PushDisplayModeToNative();
         UpdateCachedVideoSurfaceBounds();
-        UpdateSoftwareCursorVisual();
         return true;
     }
 

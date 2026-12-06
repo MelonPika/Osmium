@@ -1,4 +1,5 @@
 #include "UsbIpVirtualDevices.h"
+#include "KeyboardHidReport.h"
 #include "DriverSetupHelper.h"
 
 #include <cfgmgr32.h>
@@ -372,12 +373,22 @@ namespace osmium
         }
     };
 
-    class UsbIpVirtualDevices::HidMouseDevice final : public VirtualDeviceBase
+    class UsbIpVirtualDevices::HidInputDevice final : public VirtualDeviceBase
     {
     public:
-        HidMouseDevice()
+        HidInputDevice(bool keyboardDevice, std::atomic<bool>& ready)
+            : m_IsKeyboard(keyboardDevice), m_Ready(ready)
         {
-            m_HidReportDesc = {
+            m_HidReportDesc = m_IsKeyboard ? std::vector<uint8_t>{
+                0x05, 0x01, 0x09, 0x06, 0xA1, 0x01,
+                0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01,
+                0x75, 0x01, 0x95, 0x08, 0x81, 0x02,
+                0x19, keyboard::kFirstKeyboardUsage, 0x29, keyboard::kLastKeyboardUsage,
+                0x95, keyboard::kKeyboardUsageCount, 0x81, 0x02,
+                0x95, keyboard::kKeyboardReportPadding, 0x81, 0x03,
+                0x05, 0x08, 0x19, 0x01, 0x29, 0x05, 0x95, 0x05, 0x91, 0x02,
+                0x95, 0x03, 0x91, 0x03, 0xC0
+            } : std::vector<uint8_t>{
                 0x05, 0x01,
                 0x09, 0x02,
                 0xA1, 0x01,
@@ -420,52 +431,75 @@ namespace osmium
             };
 
             const uint16_t hidLen = static_cast<uint16_t>(m_HidReportDesc.size());
+            const auto interfaceInfo = GetInterfaceSummary(0);
             m_DeviceDesc = {
                 18, 0x01, 0x00, 0x02,
                 0x00, 0x00, 0x00, 64,
-                0xED, 0xFE, 0x01, 0x10,
+                0xED, 0xFE, static_cast<uint8_t>(Pid()), static_cast<uint8_t>(Pid() >> 8),
                 0x00, 0x01, 1, 2, 3, 1
             };
 
             m_ConfigDesc = {
                 9, 0x02, 34, 0, 1, 1, 0, 0xA0, 50,
-                9, 0x04, 0, 0, 1, 0x03, 0x01, 0x02, 0,
+                9, 0x04, 0, 0, 1, 0x03, interfaceInfo.bInterfaceSubClass, interfaceInfo.bInterfaceProtocol, 0,
                 9, 0x21, 0x11, 0x01, 0x00, 1, 0x22,
                 static_cast<uint8_t>(hidLen & 0xFF), static_cast<uint8_t>((hidLen >> 8) & 0xFF),
-                7, 0x05, 0x81, 0x03, 16, 0, 1
+                7, 0x05, 0x81, 0x03, static_cast<uint8_t>(m_IsKeyboard ? 32 : 16), 0, 1
             };
 
             m_Str0 = {4, 0x03, 0x09, 0x04};
             m_Str1 = MakeUsbStringDesc(u"Osmium Virtual Hardware");
-            m_Str2 = MakeUsbStringDesc(u"Osmium Virtual HID Mouse");
-            m_Str3 = MakeUsbStringDesc(u"OSMMOUSE001");
+            m_Str2 = MakeUsbStringDesc(m_IsKeyboard ? u"Osmium Virtual HID Keyboard" : u"Osmium Virtual HID Mouse");
+            m_Str3 = MakeUsbStringDesc(m_IsKeyboard ? u"OSMKEYBOARD001" : u"OSMMOUSE001");
         }
 
-        const char* BusId() const override { return "1-1"; }
-        uint32_t DevNum() const override { return 1; }
+        static constexpr const char* KeyboardBusId = "1-8";
+        const char* BusId() const override { return m_IsKeyboard ? KeyboardBusId : "1-1"; }
+        uint32_t DevNum() const override { return m_IsKeyboard ? 8 : 1; }
         uint32_t Speed() const override { return kUsbSpeedFull; }
         uint16_t Vid() const override { return 0xFEED; }
-        uint16_t Pid() const override { return 0x1001; }
+        uint16_t Pid() const override { return m_IsKeyboard ? 0x1008 : 0x1001; }
         uint8_t NumInterfaces() const override { return 1; }
 
         UsbipInterfaceWire GetInterfaceSummary(uint8_t) const override
         {
-            return {0x03, 0x01, 0x02, 0};
+            return m_IsKeyboard ? UsbipInterfaceWire{0x03, 0, 0, 0} : UsbipInterfaceWire{0x03, 0x01, 0x02, 0};
         }
 
         void EnqueueReport(const VirtualMouseReport& rpt)
         {
+            keyboard::HidKeyboardReport data{};
+            data[0] = rpt.buttons;
+            memcpy(data.data() + 1, &rpt.dx, 2);
+            memcpy(data.data() + 3, &rpt.dy, 2);
+            data[5] = static_cast<uint8_t>(rpt.wheel);
+            data[6] = static_cast<uint8_t>(rpt.hwheel);
             std::lock_guard<std::mutex> lock(m_QueueMutex);
             if (m_Reports.size() > 128) m_Reports.pop_front();
-            m_Reports.push_back(rpt);
+            m_Reports.push_back(data);
             m_QueueCv.notify_all();
         }
 
-        void SetReadyFlag(std::atomic<bool>* flag) { m_ReadyFlag = flag; }
+        bool QueueKeyboardKey(uint8_t usage, bool isDown)
+        {
+            std::lock_guard<std::mutex> lock(m_QueueMutex);
+            if (!m_Ready.load() || !keyboard::SetHidUsage(m_KeyboardReport, usage, isDown)) return false;
+            if (m_Reports.size() >= 512) m_Reports.clear();
+            m_Reports.push_back(m_KeyboardReport);
+            m_QueueCv.notify_all();
+            return true;
+        }
 
         void ServeConnection(SOCKET sock, const std::atomic<bool>& serverRunning) override
         {
-            if (m_ReadyFlag) m_ReadyFlag->store(false);
+            if (m_IsKeyboard && m_Connected.exchange(true)) return;
+            m_Ready.store(false);
+            if (m_IsKeyboard)
+            {
+                std::lock_guard<std::mutex> lock(m_QueueMutex);
+                m_Reports.clear();
+                m_KeyboardReport = {};
+            }
             std::mutex writeMutex;
             std::atomic<bool> connStop{false};
             std::mutex pendingMutex;
@@ -496,7 +530,7 @@ namespace osmium
             {
                 while (serverRunning.load() && !connStop.load())
                 {
-                    VirtualMouseReport rpt{};
+                    keyboard::HidKeyboardReport rpt{};
                     UsbipHeaderWire req{};
                     bool haveBoth = false;
                     {
@@ -520,18 +554,13 @@ namespace osmium
                     }
                     if (haveBoth)
                     {
-                        uint8_t wireRpt[7]{};
-                        wireRpt[0] = rpt.buttons;
-                        memcpy(wireRpt + 1, &rpt.dx, 2);
-                        memcpy(wireRpt + 3, &rpt.dy, 2);
-                        wireRpt[5] = static_cast<uint8_t>(rpt.wheel);
-                        wireRpt[6] = static_cast<uint8_t>(rpt.hwheel);
-                        uint32_t len = std::min<uint32_t>(sizeof(wireRpt),
+                        const uint32_t len = std::min<uint32_t>(ReportSize(),
                                                           static_cast<uint32_t>(std::max(
                                                               0, req.cmd_submit.transfer_buffer_length)));
-                        if (!sendReply(req, 0, wireRpt, len))
+                        if (!sendReply(req, 0, rpt.data(), len))
                         {
                             connStop.store(true);
+                            shutdown(sock, SD_BOTH);
                             break;
                         }
                     }
@@ -560,6 +589,7 @@ namespace osmium
                         static_cast<uint32_t>(hdr.cmd_submit.number_of_packets)));
                     hdr.cmd_submit.interval = static_cast<int32_t>(Swap32(
                         static_cast<uint32_t>(hdr.cmd_submit.interval)));
+                    if (hdr.cmd_submit.transfer_buffer_length < 0 || hdr.cmd_submit.transfer_buffer_length > 65536) break;
 
                     std::vector<uint8_t> outPayload;
                     if (hdr.direction == kDirOut && hdr.cmd_submit.transfer_buffer_length > 0)
@@ -618,27 +648,33 @@ namespace osmium
                         }
                         else if (reqType == 0xA1 && req == 0x01)
                         {
-                            resp.assign(7, 0);
+                            if (m_IsKeyboard)
+                            {
+                                std::lock_guard<std::mutex> lock(m_QueueMutex);
+                                resp.assign(m_KeyboardReport.begin(), m_KeyboardReport.end());
+                            }
+                            else resp.assign(ReportSize(), 0);
                         }
 
                         if (resp.size() > wLength) resp.resize(wLength);
                         if (hdr.direction == kDirOut)
                         {
-                            sendReply(hdr, status, nullptr, static_cast<uint32_t>(outPayload.size()));
+                            if (!sendReply(hdr, status, nullptr, static_cast<uint32_t>(outPayload.size()))) break;
                         }
                         else
                         {
-                            sendReply(hdr, status, resp.empty() ? nullptr : resp.data(),
-                                      static_cast<uint32_t>(resp.size()));
+                            if (!sendReply(hdr, status, resp.empty() ? nullptr : resp.data(),
+                                           static_cast<uint32_t>(resp.size()))) break;
                         }
                     }
                     else if (hdr.ep == 1 && hdr.direction == kDirIn)
                     {
-                        if (m_ReadyFlag) m_ReadyFlag->store(true);
                         {
                             std::lock_guard<std::mutex> pl(pendingMutex);
+                            if (m_IsKeyboard && pendingIntIn.size() >= 512) break;
                             pendingIntIn.push_back(hdr);
                         }
+                        m_Ready.store(true);
                         m_QueueCv.notify_all();
                     }
                     else
@@ -675,18 +711,24 @@ namespace osmium
                 }
             }
 
-            if (m_ReadyFlag) m_ReadyFlag->store(false);
+            m_Ready.store(false);
             connStop.store(true);
             m_QueueCv.notify_all();
             if (intWorker.joinable()) intWorker.join();
+            m_Connected.store(false);
         }
 
     private:
+        uint32_t ReportSize() const { return m_IsKeyboard ? static_cast<uint32_t>(m_KeyboardReport.size()) : 7; }
+
+        const bool m_IsKeyboard;
+        std::atomic<bool>& m_Ready;
+        std::atomic<bool> m_Connected{false};
         std::vector<uint8_t> m_DeviceDesc, m_ConfigDesc, m_HidReportDesc, m_Str0, m_Str1, m_Str2, m_Str3;
-        std::atomic<bool>* m_ReadyFlag = nullptr;
         std::mutex m_QueueMutex;
         std::condition_variable m_QueueCv;
-        std::deque<VirtualMouseReport> m_Reports;
+        std::deque<keyboard::HidKeyboardReport> m_Reports;
+        keyboard::HidKeyboardReport m_KeyboardReport{};
     };
 
     // Standard Microsoft Xbox 360 Wired Controller (045e:028e, XUSB 0xFF/0x5D/0x01)
@@ -1411,11 +1453,13 @@ namespace osmium
 
     bool UsbIpVirtualDevices::StartServer()
     {
+        std::lock_guard<std::mutex> serverLock(m_ServerMutex);
         if (m_ServerRunning.load()) return true;
 
         {
             std::lock_guard<std::mutex> dl(m_DeviceMutex);
-            if (!m_MouseDev) m_MouseDev = new HidMouseDevice();
+            if (!m_MouseDev) m_MouseDev = new HidInputDevice(false, m_MouseHidReady);
+            if (!m_KeyboardDev) m_KeyboardDev = new HidInputDevice(true, m_KeyboardHidReady);
             if (!m_MicDev) m_MicDev = new UacMicDevice();
             if (!m_SpeakerDev) m_SpeakerDev = new UacSpeakerDevice();
             static constexpr const char* kGamepadBusIds[kMaxVirtualGamepads] = {"1-4", "1-5", "1-6", "1-7"};
@@ -1459,6 +1503,9 @@ namespace osmium
 
     void UsbIpVirtualDevices::StopAll()
     {
+        std::lock_guard<std::mutex> keyboardLock(m_KeyboardAttachMutex);
+        m_KeyboardActive.store(false);
+        m_KeyboardHidReady.store(false);
         SetVirtualMouseEnabled(false);
         SetVirtualMicEnabled(false);
         SetVirtualSpeakerEnabled(false);
@@ -1467,6 +1514,7 @@ namespace osmium
             SetVirtualGamepadEnabled(static_cast<uint8_t>(i), false);
         }
         RestoreDefaultPlaybackDevice();
+        std::lock_guard<std::mutex> serverLock(m_ServerMutex);
         DetachAllOsmiumPorts();
 
         m_ServerRunning.store(false);
@@ -1488,6 +1536,8 @@ namespace osmium
         std::lock_guard<std::mutex> dl(m_DeviceMutex);
         delete m_MouseDev;
         m_MouseDev = nullptr;
+        delete m_KeyboardDev;
+        m_KeyboardDev = nullptr;
         delete m_MicDev;
         m_MicDev = nullptr;
         delete m_SpeakerDev;
@@ -1537,6 +1587,7 @@ namespace osmium
                 std::lock_guard<std::mutex> dl(m_DeviceMutex);
                 std::vector<VirtualDeviceBase*> active;
                 if (m_MouseDev) active.push_back(m_MouseDev);
+                if (m_KeyboardDev && m_KeyboardActive.load()) active.push_back(m_KeyboardDev);
                 if (m_MicDev) active.push_back(m_MicDev);
                 if (m_SpeakerDev) active.push_back(m_SpeakerDev);
                 for (auto* gp : m_GamepadDevs) if (gp) active.push_back(gp);
@@ -1567,6 +1618,8 @@ namespace osmium
                 {
                     std::lock_guard<std::mutex> dl(m_DeviceMutex);
                     if (m_MouseDev && strcmp(busId, m_MouseDev->BusId()) == 0) chosen = m_MouseDev;
+                    else if (m_KeyboardDev && m_KeyboardActive.load() && strcmp(busId, m_KeyboardDev->BusId()) == 0)
+                        chosen = m_KeyboardDev;
                     else if (m_MicDev && strcmp(busId, m_MicDev->BusId()) == 0) chosen = m_MicDev;
                     else if (m_SpeakerDev && strcmp(busId, m_SpeakerDev->BusId()) == 0) chosen = m_SpeakerDev;
                     else
@@ -1608,10 +1661,10 @@ namespace osmium
         closesocket(clientSock);
     }
 
-    bool UsbIpVirtualDevices::AttachBusId(const char* busId, bool lowLatency, int& outPort)
+    bool UsbIpVirtualDevices::AttachBusId(const char* busId, bool lowLatency, int& outPort, bool allowDriverInstall)
     {
         outPort = 0;
-        if (!EnsureDriverInstalled()) return false;
+        if (!(allowDriverInstall ? EnsureDriverInstalled() : IsDriverAvailable())) return false;
         if (!StartServer()) return false;
 
         HANDLE vhci = OpenVhciHandle();
@@ -1670,6 +1723,7 @@ namespace osmium
     void UsbIpVirtualDevices::DetachAllOsmiumPorts()
     {
         DetachPort(m_MousePort);
+        DetachPort(m_KeyboardPort);
         DetachPort(m_MicPort);
         DetachPort(m_SpeakerPort);
         for (int& port : m_GamepadPorts) DetachPort(port);
@@ -1680,21 +1734,20 @@ namespace osmium
         if (enabled == m_MouseActive.load()) return true;
         if (!enabled)
         {
-            m_MouseHidReady.store(false);
-            if (m_MouseDev && m_MouseButtons.exchange(0) != 0)
+            bool releaseQueued;
             {
-                VirtualMouseReport rel{};
-                rel.buttons = 0;
-                m_MouseDev->EnqueueReport(rel);
-                Sleep(15);
+                std::lock_guard<std::mutex> lock(m_DeviceMutex);
+                m_MouseHidReady.store(false);
+                releaseQueued = m_MouseDev && m_MouseButtons != 0;
+                m_MouseButtons = 0;
+                if (releaseQueued) m_MouseDev->EnqueueReport(VirtualMouseReport{});
             }
+            if (releaseQueued) Sleep(15);
             DetachPort(m_MousePort);
             m_MouseActive.store(false);
             return true;
         }
         m_MouseHidReady.store(false);
-        if (m_MouseDev) m_MouseDev->SetReadyFlag(&m_MouseHidReady);
-        m_MouseButtons.store(0);
         int port = 0;
         if (!AttachBusId("1-1", true, port))
         {
@@ -1705,11 +1758,30 @@ namespace osmium
         return true;
     }
 
+    bool UsbIpVirtualDevices::StartVirtualKeyboard()
+    {
+        std::lock_guard<std::mutex> lock(m_KeyboardAttachMutex);
+        if (HasActiveKeyboardConsumer()) return true;
+        DetachPort(m_KeyboardPort);
+        m_KeyboardActive.store(true);
+        if (AttachBusId(HidInputDevice::KeyboardBusId, true, m_KeyboardPort, false)) return true;
+        m_KeyboardActive.store(false);
+        return false;
+    }
+
+    bool UsbIpVirtualDevices::PushKeyboardKey(uint8_t usage, bool isDown)
+    {
+        if (!HasActiveKeyboardConsumer()) return false;
+        std::lock_guard<std::mutex> lock(m_DeviceMutex);
+        return HasActiveKeyboardConsumer() && m_KeyboardDev && m_KeyboardDev->QueueKeyboardKey(usage, isDown);
+    }
+
     void UsbIpVirtualDevices::PushMouseDelta(int16_t dx, int16_t dy)
     {
+        std::lock_guard<std::mutex> lock(m_DeviceMutex);
         if (!m_MouseActive.load() || !m_MouseDev) return;
         VirtualMouseReport rpt{};
-        rpt.buttons = m_MouseButtons.load();
+        rpt.buttons = m_MouseButtons;
         rpt.dx = dx;
         rpt.dy = dy;
         m_MouseDev->EnqueueReport(rpt);
@@ -1717,22 +1789,24 @@ namespace osmium
 
     void UsbIpVirtualDevices::PushMouseButton(uint8_t buttonMaskBit, bool isDown)
     {
-        uint8_t cur = m_MouseButtons.load();
-        while (!m_MouseButtons.compare_exchange_weak(
-            cur, isDown ? static_cast<uint8_t>(cur | buttonMaskBit) : static_cast<uint8_t>(cur & ~buttonMaskBit)))
-        {
-        }
-        if (!m_MouseActive.load() || !m_MouseDev) return;
+        std::lock_guard<std::mutex> lock(m_DeviceMutex);
+        if (!HasActiveHidConsumer() || !m_MouseDev) return;
+        const uint8_t buttons = isDown
+            ? static_cast<uint8_t>(m_MouseButtons | buttonMaskBit)
+            : static_cast<uint8_t>(m_MouseButtons & ~buttonMaskBit);
+        if (buttons == m_MouseButtons) return;
+        m_MouseButtons = buttons;
         VirtualMouseReport rpt{};
-        rpt.buttons = m_MouseButtons.load();
+        rpt.buttons = buttons;
         m_MouseDev->EnqueueReport(rpt);
     }
 
     void UsbIpVirtualDevices::PushMouseWheel(int8_t wheel, int8_t hwheel)
     {
+        std::lock_guard<std::mutex> lock(m_DeviceMutex);
         if (!m_MouseActive.load() || !m_MouseDev) return;
         VirtualMouseReport rpt{};
-        rpt.buttons = m_MouseButtons.load();
+        rpt.buttons = m_MouseButtons;
         rpt.wheel = wheel;
         rpt.hwheel = hwheel;
         m_MouseDev->EnqueueReport(rpt);
@@ -1740,11 +1814,10 @@ namespace osmium
 
     void UsbIpVirtualDevices::ReleaseVirtualMouseButtons()
     {
-        if (!m_MouseActive.load() || !m_MouseDev) return;
-        if (m_MouseButtons.exchange(0) == 0) return;
-        VirtualMouseReport rpt{};
-        rpt.buttons = 0;
-        m_MouseDev->EnqueueReport(rpt);
+        std::lock_guard<std::mutex> lock(m_DeviceMutex);
+        if (!m_MouseActive.load() || !m_MouseDev || m_MouseButtons == 0) return;
+        m_MouseButtons = 0;
+        m_MouseDev->EnqueueReport(VirtualMouseReport{});
     }
 
     bool UsbIpVirtualDevices::SetVirtualMicEnabled(bool enabled)

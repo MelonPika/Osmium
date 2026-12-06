@@ -8,7 +8,8 @@ import { DeviceIdentity } from '../services/DeviceIdentity';
 import { OsmiumApi } from '../services/OsmiumApi';
 import { Store } from '../services/Store';
 
-const POLL_INTERVAL: number = 2000;
+const POLL_INTERVAL: number = 5000;
+const LONG_POLL_THRESHOLD: number = 11000;
 
 @Component
 export struct LoginView {
@@ -38,10 +39,12 @@ export struct LoginView {
 
   private controller: webview.WebviewController = new webview.WebviewController();
   private pollTimer: number = -1;
-  private polling: boolean = false;
+  private pollingChallenge: ChallengeInfo | null = null;
+  private resultNotificationReceived: boolean = false;
 
   aboutToDisappear(): void {
     this.stopPolling();
+    this.challenge = null;
   }
 
   private async submit(): Promise<void> {
@@ -78,34 +81,47 @@ export struct LoginView {
       this.challengeError = '';
       this.captchaLoading = true;
       this.waiting = true;
-      this.startPolling();
+      this.resultNotificationReceived = false;
+      this.pollOnce();
       return;
     }
     this.error = outcome.message;
   }
 
-  private startPolling(): void {
-    this.stopPolling();
-    this.pollTimer = setInterval(() => {
+  private schedulePoll(delay: number): void {
+    this.cancelPollTimer();
+    this.pollTimer = setTimeout(() => {
+      this.pollTimer = -1;
       this.pollOnce();
-    }, POLL_INTERVAL);
+    }, delay);
+  }
+
+  private cancelPollTimer(): void {
+    if (this.pollTimer >= 0) {
+      clearTimeout(this.pollTimer);
+      this.pollTimer = -1;
+    }
   }
 
   private stopPolling(): void {
-    if (this.pollTimer >= 0) {
-      clearInterval(this.pollTimer);
-      this.pollTimer = -1;
-    }
-    this.polling = false;
+    this.cancelPollTimer();
     this.waiting = false;
   }
 
-  private async pollOnce(): Promise<void> {
-    if (this.polling) {
-      return;
+  private onResultNavigation(target: string): boolean {
+    if (!target.startsWith(OsmiumApi.baseUrl() + '/api/auth/result?')) {
+      return false;
     }
+    if (!this.resultNotificationReceived && this.challenge !== null && this.waiting) {
+      this.resultNotificationReceived = true;
+      this.schedulePoll(0);
+    }
+    return true;
+  }
+
+  private async pollOnce(): Promise<void> {
     const challenge = this.challenge;
-    if (challenge === null) {
+    if (challenge === null || this.pollingChallenge === challenge || !this.waiting) {
       return;
     }
     if (Math.floor(Date.now() / 1000) - challenge.receivedAt > challenge.expiresIn + 30) {
@@ -113,10 +129,14 @@ export struct LoginView {
       this.challengeError = this.tr('安全验证已超时，请关闭后重新登录');
       return;
     }
-    this.polling = true;
+    this.pollingChallenge = challenge;
+    const started = Date.now();
+    const notifiedBeforeRequest = this.resultNotificationReceived;
     const outcome = await OsmiumApi.pollChallenge(challenge, this.email.trim().toLowerCase());
-    this.polling = false;
-    if (this.challenge === null) {
+    if (this.pollingChallenge === challenge) {
+      this.pollingChallenge = null;
+    }
+    if (this.challenge !== challenge || !this.waiting) {
       return;
     }
     if (outcome.ok && outcome.session !== null) {
@@ -129,12 +149,16 @@ export struct LoginView {
     }
     if (outcome.pending) {
       this.challengeError = '';
+      this.schedulePoll(
+        (!notifiedBeforeRequest && this.resultNotificationReceived) ||
+        Date.now() - started >= LONG_POLL_THRESHOLD ? 0 : POLL_INTERVAL);
       return;
     }
     if (outcome.networkError) {
       // Keep the challenge alive and retry on the next tick instead of
       // throwing away a captcha the user has already started.
       this.challengeError = this.tr(outcome.message) + this.tr('，正在重试');
+      this.schedulePoll(POLL_INTERVAL);
       return;
     }
     // The server finished the challenge with a definitive answer (wrong
@@ -148,7 +172,10 @@ export struct LoginView {
     this.stopPolling();
     this.challenge = null;
     this.challengeError = '';
-    this.controller.stop();
+    try {
+      this.controller.stop();
+    } catch (_) {
+    }
   }
 
   private openInBrowser(): void {
@@ -412,7 +439,12 @@ export struct LoginView {
             .javaScriptAccess(true)
             .domStorageAccess(true)
             .fileAccess(false)
-            .onPageBegin(() => {
+            .onLoadIntercept((event) => {
+              return event !== undefined && event.data.isMainFrame() &&
+                this.onResultNavigation(event.data.getRequestUrl());
+            })
+            .onPageBegin((event) => {
+              if (event !== undefined && this.onResultNavigation(event.url)) return;
               this.captchaLoading = true;
             })
             .onPageEnd(() => {

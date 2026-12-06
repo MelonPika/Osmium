@@ -579,6 +579,12 @@ public sealed class QuickLaunchHostService : IDisposable
             return;
         }
 
+        if (_coordinator.IsControllingDevice(req.RequesterDeviceId))
+        {
+            await FailAsync(OsmiumErrorCode.ReverseSession, string.Empty);
+            return;
+        }
+
         if (_coordinator.HasActiveHostPipeline)
         {
             await FailAsync(OsmiumErrorCode.ConcurrentOperation, "HOST_BUSY");
@@ -636,6 +642,13 @@ public sealed class QuickLaunchHostService : IDisposable
             string normalizedDir = EnsureTrailingSeparator(dirPath);
             var preExistingSameExePids = SnapshotPidsMatchingExePath(exePath);
             DateTime launchStartedUtc = DateTime.UtcNow;
+
+            if (launchCts.IsCancellationRequested) return;
+            if (_coordinator.IsControllingDevice(req.RequesterDeviceId))
+            {
+                await FailAsync(OsmiumErrorCode.ReverseSession, string.Empty);
+                return;
+            }
 
             Process? startedProc;
             try

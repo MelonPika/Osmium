@@ -370,6 +370,9 @@ class _SessionViewState extends State<SessionView>
               controller: widget.controller,
               buttons: widget.touchButtons,
               enabled: widget.touchEnabled,
+              inputEnabled: phase == SessionPhase.streaming &&
+                  !widget.panelOpen && !widget.portMappingOpen &&
+                  widget.keyboardMode == KeyboardOverlayMode.none,
               gameMode: widget.touchGameMode,
               lookSpeed: settings.gameLookSpeed,
               lookSensitivity: settings.gameLookSensitivity,

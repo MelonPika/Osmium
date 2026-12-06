@@ -96,6 +96,7 @@ public sealed partial class AccountService : IDisposable
 
     public string BoundDeviceId => _boundDeviceId;
     public string CurrentUserId => _userId;
+    public Func<AccountChallengeInfo, Task<bool>>? SolveReadCaptchaAsync { get; set; }
     public string CurrentEmail => _email;
     public string CurrentRecoveryEmail => _recoveryEmail;
     public string CurrentUsername => _username;
@@ -135,9 +136,11 @@ public sealed partial class AccountService : IDisposable
         return sb.ToString();
     }
 
-    public Uri GetServiceBaseUri()
+    public Uri GetServiceBaseUri() => ResolveServiceBaseUri(_settings.Settings.SignalingServerUrl);
+
+    public static Uri ResolveServiceBaseUri(string signalingServerUrl)
     {
-        string sigUrl = SignalingClient.NormalizeServerUrl(_settings.Settings.SignalingServerUrl);
+        string sigUrl = SignalingClient.NormalizeServerUrl(signalingServerUrl);
         if (!Uri.TryCreate(sigUrl, UriKind.Absolute, out var wsUri))
         {
             return new Uri("https://api.osmiumremote.org/", UriKind.Absolute);
@@ -388,14 +391,18 @@ public sealed partial class AccountService : IDisposable
         return result;
     }
 
-    public async Task<AccountApiResult<T>> PollChallengeAsync<T>(string pollUrl, string challengeSecret)
+    public async Task<AccountApiResult<T>> PollChallengeAsync<T>(
+        string pollUrl, string challengeSecret, CancellationToken cancellationToken)
     {
+        var uri = new UriBuilder(ResolveServiceUri(pollUrl));
+        string query = uri.Query.TrimStart('?');
+        uri.Query = string.IsNullOrEmpty(query) ? "wait=1" : $"{query}&wait=1";
         var raw = await SendWithTransientRetryAsync(() =>
         {
-            var req = new HttpRequestMessage(HttpMethod.Get, ResolveServiceUri(pollUrl));
+            var req = new HttpRequestMessage(HttpMethod.Get, uri.Uri);
             req.Headers.Add("X-Challenge-Secret", challengeSecret);
             return req;
-        }, retryOnTransientFailure: false);
+        }, retryOnTransientFailure: false, cancellationToken);
 
         return raw.IsNetworkError
             ? NetworkErrorResult<T>()
@@ -988,7 +995,7 @@ public sealed partial class AccountService : IDisposable
 
     public async Task<AccountApiResult<AccountDevicesListData>> RefreshDevicesAsync()
     {
-        var result = await SendAuthenticatedJsonAsync<AccountDevicesListData>(HttpMethod.Get, "/api/account/devices");
+        var result = await GetDevicesPageAsync();
         if (result.Ok && result.Data != null)
         {
             UpdateSameAccountDevicesFromPush(result.Data.Devices);
@@ -996,6 +1003,9 @@ public sealed partial class AccountService : IDisposable
 
         return result;
     }
+
+    public Task<AccountApiResult<AccountDevicesListData>> GetDevicesPageAsync(int offset = 0)
+        => SendAuthenticatedJsonAsync<AccountDevicesListData>(HttpMethod.Get, $"/api/account/devices?offset={offset}");
 
     public async Task<AccountApiResult<AccountDevicesListData>> RemoveDeviceAsync(string deviceId)
     {
@@ -1053,11 +1063,14 @@ public sealed partial class AccountService : IDisposable
                 action = action.Trim().ToLowerInvariant()
             }, retryOnTransient: false);
 
-    public Task<AccountApiResult<AccountLoginHistoryData>> GetLoginHistoryAsync()
-        => SendAuthenticatedJsonAsync<AccountLoginHistoryData>(HttpMethod.Get, "/api/account/login-history");
+    public Task<AccountApiResult<AccountLoginHistoryData>> GetLoginHistoryAsync(string? cursor = null)
+        => SendAuthenticatedJsonAsync<AccountLoginHistoryData>(HttpMethod.Get, HistoryPath("/api/account/login-history", cursor));
 
-    public Task<AccountApiResult<AccountRemoteHistoryData>> GetRemoteHistoryAsync()
-        => SendAuthenticatedJsonAsync<AccountRemoteHistoryData>(HttpMethod.Get, "/api/account/remote-history");
+    public Task<AccountApiResult<AccountRemoteHistoryData>> GetRemoteHistoryAsync(string? cursor = null)
+        => SendAuthenticatedJsonAsync<AccountRemoteHistoryData>(HttpMethod.Get, HistoryPath("/api/account/remote-history", cursor));
+
+    private static string HistoryPath(string path, string? cursor)
+        => string.IsNullOrEmpty(cursor) ? path : $"{path}?cursor={Uri.EscapeDataString(cursor)}";
 
     public Task<AccountApiResult<QuickLaunchAppsListData>> GetQuickLaunchAppsAsync()
         => SendAuthenticatedJsonAsync<QuickLaunchAppsListData>(HttpMethod.Get, "/api/account/quick-launch/apps");

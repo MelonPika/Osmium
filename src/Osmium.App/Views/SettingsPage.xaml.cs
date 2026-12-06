@@ -157,6 +157,7 @@ public sealed partial class SettingsPage : Page
         HostAllowInputSwitch.IsEnabled = !locked;
         HostCaptureCursorSwitch.IsEnabled = !locked;
         HostAllowDriverMgmtSwitch.IsEnabled = !locked;
+        HostAllowVirtualKeyboardSwitch.IsEnabled = !locked && HostAllowInputSwitch.IsOn;
         HostRequireDriverConfirmSwitch.IsEnabled = !locked && HostAllowDriverMgmtSwitch.IsOn;
         HostAllowFileTransferSwitch.IsEnabled = !locked;
         HostAllowQuickLaunchSwitch.IsEnabled = !locked;
@@ -463,6 +464,8 @@ public sealed partial class SettingsPage : Page
         HostPrivacyWallpaperDivider.Visibility = RowHostPrivacyWallpaper.Visibility = privacyVisibility;
         RefreshPrivacyWallpaperButtons();
         HostAllowDriverMgmtSwitch.IsOn = s.HostAllowRemoteDriverMgmt;
+        HostAllowVirtualKeyboardSwitch.IsOn = s.HostAllowVirtualKeyboard;
+        HostAllowVirtualKeyboardSwitch.IsEnabled = !locked && s.HostAllowInputControl;
         HostRequireDriverConfirmSwitch.IsOn = s.HostRequireDriverConfirm;
         HostRequireDriverConfirmSwitch.IsEnabled = !locked && s.HostAllowRemoteDriverMgmt;
         HostAllowFileTransferSwitch.IsOn = s.HostAllowFileTransfer;
@@ -657,6 +660,8 @@ public sealed partial class SettingsPage : Page
         RowHostVddDriver.Title = LocalizationService.GetString("Host_RowVddDriver");
         RowHostAllowRemoteDriverMgmt.Title = LocalizationService.GetString("Host_RowAllowDriverMgmt");
         RowHostAllowRemoteDriverMgmt.Description = LocalizationService.GetString("Host_RowAllowDriverMgmtDesc");
+        RowHostAllowVirtualKeyboard.Title = LocalizationService.GetString("Host_RowAllowVirtualKeyboard");
+        RowHostAllowVirtualKeyboard.Description = LocalizationService.GetString("Host_RowAllowVirtualKeyboardDesc");
         RowHostRequireDriverConfirm.Title = LocalizationService.GetString("Host_RowRequireDriverConfirm");
         RowHostRequireDriverConfirm.Description = LocalizationService.GetString("Host_RowRequireDriverConfirmDesc");
         RowHostAllowFileTransfer.Title = LocalizationService.GetString("Host_RowAllowFileTransfer");
@@ -927,6 +932,8 @@ public sealed partial class SettingsPage : Page
         s.HostAllowPrivacyScreen = HostAllowPrivacyScreenSwitch.IsOn;
         HostAllowPrivacyScreenSwitch.IsEnabled = s.HostAllowInputControl && WindowsCompatibility.SupportsPrivacyScreen;
         s.HostAllowRemoteDriverMgmt = HostAllowDriverMgmtSwitch.IsOn;
+        s.HostAllowVirtualKeyboard = HostAllowVirtualKeyboardSwitch.IsOn;
+        HostAllowVirtualKeyboardSwitch.IsEnabled = s.HostAllowInputControl;
         s.HostRequireDriverConfirm = HostRequireDriverConfirmSwitch.IsOn;
         s.HostAllowFileTransfer = HostAllowFileTransferSwitch.IsOn;
         bool quickLaunchChanged = s.HostAllowQuickLaunch != HostAllowQuickLaunchSwitch.IsOn;

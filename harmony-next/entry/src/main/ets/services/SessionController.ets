@@ -105,6 +105,7 @@ export class SessionController {
   private authTag: Uint8Array = new Uint8Array(0);
   private authError: string = '';
   private closing: boolean = false;
+  private requestSubmitted: boolean = false;
 
   private challengeResolver: ((info: ConnectChallengeInfo | null) => void) | null = null;
   private bridgeResolver: ((info: BridgeReadyInfo | null) => void) | null = null;
@@ -126,6 +127,7 @@ export class SessionController {
   private frameCountWindow: number = 0;
   private byteCountWindow: number = 0;
   private lastStatsAt: number = 0;
+  private lastPeerPacketAt: number = 0;
   private pingSamples: number = 0;
   private rttSumMs: number = 0;
 
@@ -177,8 +179,10 @@ export class SessionController {
   }
 
   private fail(message: string): void {
+    if (this.closing) return;
     this.closing = true;
-    this.shutdown();
+    if (SessionController.activeSession === this) SessionController.activeSession = null;
+    this.shutdown(true, true);
     this.snapshot.phase = 'failed';
     this.snapshot.detail = message;
     const cb = this.onPhase;
@@ -190,6 +194,15 @@ export class SessionController {
       errCb(message);
     }
     this.emitSnapshot();
+  }
+
+  private end(reason: string, notifyServer: boolean): void {
+    if (this.closing) return;
+    this.closing = true;
+    if (SessionController.activeSession === this) SessionController.activeSession = null;
+    this.shutdown(notifyServer, true);
+    const ended = this.onEnded;
+    if (ended !== null) ended(reason);
   }
 
   private emitSnapshot(): void {
@@ -266,6 +279,7 @@ export class SessionController {
     this.config.codecPreference = codecPreference;
     this.config.bitrateKbps = bitrateKbps > 0 ? bitrateKbps : 0;
     this.closing = false;
+    this.requestSubmitted = false;
     this.snapshot = new SessionSnapshot();
 
     if (this.config.deviceId.length === 0) {
@@ -327,11 +341,9 @@ export class SessionController {
       const text = info.message.length > 0 ? info.message : ('连接被拒绝（' + info.code + '）');
       this.fail(text);
     };
-    signal.onSessionEnd = (sessionId: string, reason: string) => {
-      const ended = this.onEnded;
-      if (ended !== null) {
-        ended(reason.length > 0 ? reason : '会话已结束');
-      }
+    signal.onSessionEnd = (sessionId: string, reason: string, peerOffline: boolean) => {
+      if (sessionId !== this.sessionId || (peerOffline && this.negotiated)) return;
+      this.end(reason.length > 0 ? reason : 'SESSION_ENDED', false);
     };
     signal.onFatal = (message: string) => {
       this.fail(message);
@@ -339,6 +351,8 @@ export class SessionController {
     signal.onStateChange = (connected: boolean, text: string) => {
       if (!connected && this.snapshot.phase === 'streaming') {
         this.phase('reconnecting', text);
+      } else if (connected && this.negotiated && this.snapshot.phase === 'reconnecting') {
+        this.phase('streaming', text);
       }
     };
     signal.start();
@@ -354,8 +368,9 @@ export class SessionController {
     }
 
     const publicKey = Bytes.base64(keyPair.pubSpki);
-    if (!signal.sendConnectRequest(this.sessionId, this.config.deviceId, publicKey,
-      true, this.config.sameAccount, false)) {
+    this.requestSubmitted = signal.sendConnectRequest(this.sessionId, this.config.deviceId, publicKey,
+      true, this.config.sameAccount, false);
+    if (!this.requestSubmitted) {
       this.fail('信令连接已断开，请重试');
       return;
     }
@@ -586,6 +601,7 @@ export class SessionController {
 
   private startRuntime(): void {
     this.lastStatsAt = Date.now();
+    this.lastPeerPacketAt = this.lastStatsAt;
     this.frameCountWindow = 0;
     this.byteCountWindow = 0;
     this.pingTimer = setInterval(() => {
@@ -629,6 +645,10 @@ export class SessionController {
 
   private publishStats(): void {
     const now = Date.now();
+    if (now - this.lastPeerPacketAt > 20_000) {
+      this.end('MEDIA_TIMEOUT', true);
+      return;
+    }
     const elapsed = Math.max(1, now - this.lastStatsAt);
     this.snapshot.fps = Math.round(this.frameCountWindow * 1000 / elapsed);
     this.snapshot.bitrateKbps = Math.round(this.byteCountWindow * 8 / elapsed);
@@ -645,9 +665,10 @@ export class SessionController {
 
   private handleAppFrame(frame: WireFrame): void {
     const payload = frame.payload;
-    if (payload.length < 4) {
+    if (this.closing || payload.length < 4) {
       return;
     }
+    this.lastPeerPacketAt = Date.now();
     const type = payload[0];
     if (type === Wire.APP_VIDEO_CHUNK) {
       this.handleVideoChunk(payload);
@@ -692,11 +713,7 @@ export class SessionController {
       return;
     }
     if (type === Wire.APP_DISCONNECT) {
-      const ended = this.onEnded;
-      if (ended !== null) {
-        ended('主机结束了会话');
-      }
-      this.stop();
+      this.end('HOST_ENDED', true);
       return;
     }
     if (type === Wire.APP_HOST_STATUS_JSON) {
@@ -975,14 +992,15 @@ export class SessionController {
   }
 
   stop(): void {
+    if (this.closing) return;
     this.closing = true;
     if (SessionController.activeSession === this) {
       SessionController.activeSession = null;
     }
-    this.shutdown();
+    this.shutdown(true, false);
   }
 
-  private shutdown(): void {
+  private shutdown(notifyServer: boolean, failed: boolean): void {
     this.negotiated = false;
     if (this.bridgeResendTimer !== -1) {
       clearInterval(this.bridgeResendTimer);
@@ -1012,16 +1030,26 @@ export class SessionController {
     const transport = this.transport;
     this.transport = null;
     if (transport !== null) {
-      if (this.signal !== null && this.sessionId.length > 0) {
-        this.signal.sendSessionEnd(this.sessionId, 'client_closed');
-      }
       transport.close();
     }
     const signal = this.signal;
     this.signal = null;
     if (signal !== null) {
-      signal.stop();
+      signal.onStateChange = null;
+      signal.onSessionEnd = null;
+      signal.onFatal = null;
+      if (notifyServer && this.requestSubmitted) {
+        signal.finishSession(this.sessionId, 'CLIENT_CLOSED', failed);
+      } else {
+        signal.stop();
+      }
     }
+    this.requestSubmitted = false;
+    this.challengeResolver?.(null);
+    this.bridgeResolver?.(null);
+    this.establishedResolver?.(false);
+    this.authResolver?.(false);
+    this.registeredResolver?.(false);
     this.challengeResolver = null;
     this.bridgeResolver = null;
     this.establishedResolver = null;

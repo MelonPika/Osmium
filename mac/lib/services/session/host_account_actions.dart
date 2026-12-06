@@ -149,6 +149,9 @@ class HostAccountActions {
         case 'quick_launch_validate_req':
           reply(await validate(path));
         case 'quick_launch_start_req':
+          if (_host.isControllingDevice(peer)) {
+            return fail(OsmiumErrorCode.reverseSession, '');
+          }
           if (!_host.canAcceptConnection) {
             return fail(OsmiumErrorCode.remoteDisabled, 'REMOTE_DISABLED');
           }
@@ -160,6 +163,9 @@ class HostAccountActions {
           try {
             final resolved = await _resolve(path, await _roots());
             if (!_authorized(requester) || _launch != (id, peer)) return;
+            if (_host.isControllingDevice(peer)) {
+              return fail(OsmiumErrorCode.reverseSession, '');
+            }
             if (!_settings().hostAllowQuickLaunch ||
                 !_host.canAcceptConnection) {
               return fail(OsmiumErrorCode.remoteDisabled, 'REMOTE_DISABLED');

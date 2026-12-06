@@ -13,14 +13,23 @@
   #define OutputArchSuffix ""
 #endif
 #define AppName       "Osmium"
-#define AppVersion    "1.3.0.0"
-#define AppVersionNum "1.3.0.0"
+#define AppVersion    "1.3.1.0"
+#define AppVersionNum "1.3.1.0"
 #define AppPublisher  "Osmium"
 #define AppExe        "Osmium.exe"
 #define AppId         "{{D84B93F2-6C1E-4A95-8B27-5E3C1094F6A2}"
 #define MinimumWindowsBuild 17763
 #ifndef SrcDir
-  #define SrcDir      "..\src\Osmium.App\bin\" + TargetPlatform + "\Release\net10.0-windows10.0.26100.0\" + TargetRid
+  #define SrcDir      "..\src\Osmium.App\bin\" + TargetPlatform + "\Release\net11.0-windows10.0.26100.0\" + TargetRid
+#endif
+#if FileExists(SrcDir + "\updater\Osmium.Updater.exe")
+  #define LaunchExe "updater\Osmium.Updater.exe"
+  #define LaunchArguments "--launch"
+  #define StartupArguments "--launch --startup"
+#else
+  #define LaunchExe AppExe
+  #define LaunchArguments ""
+  #define StartupArguments "--startup"
 #endif
 #define IconFile      "..\assets\osmium.ico"
 #define FontName      "Microsoft YaHei UI"
@@ -39,7 +48,7 @@ VersionInfoVersion={#AppVersionNum}
 VersionInfoProductVersion={#AppVersionNum}
 VersionInfoDescription={#AppName} Installer
 
-DefaultDirName={localappdata}\Programs\{#AppName}
+DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 DisableDirPage=auto
@@ -146,19 +155,19 @@ Source: "{#SrcDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SrcDir}\*";          DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.pdb,*.lib,*.exp,*.xml,BuildHost-*,obj\*"
 
 [Icons]
-Name: "{group}\{#AppName}";          Filename: "{app}\{#AppExe}"; IconFilename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: startmenu
+Name: "{group}\{#AppName}";          Filename: "{app}\{#LaunchExe}"; Parameters: "{#LaunchArguments}"; IconFilename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: startmenu
 Name: "{group}\{cm:UninstallShortcut}";     Filename: "{uninstallexe}"; Tasks: startmenu
-Name: "{autodesktop}\{#AppName}";    Filename: "{app}\{#AppExe}"; IconFilename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autodesktop}\{#AppName}";    Filename: "{app}\{#LaunchExe}"; Parameters: "{#LaunchArguments}"; IconFilename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; \
-    ValueType: string; ValueName: "{#AppName}"; ValueData: """{app}\{#AppExe}"" --startup"; \
+    ValueType: string; ValueName: "{#AppName}"; ValueData: """{app}\{#LaunchExe}"" {#StartupArguments}"; \
     Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
 Filename: "{app}\{#AppExe}"; Parameters: "--install-service"; StatusMsg: "{cm:InstallingService}"; Flags: runhidden waituntilterminated
 Filename: "{app}\{#AppExe}"; Parameters: "--install-drivers"; StatusMsg: "{cm:InstallingDrivers}"; Flags: runhidden waituntilterminated; Tasks: installdrivers
-Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchOsmium}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\{#LaunchExe}"; Parameters: "{#LaunchArguments}"; Description: "{cm:LaunchOsmium}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
 Filename: "{app}\{#AppExe}"; Parameters: "--restore-wol"; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "RestoreOsmiumWol"

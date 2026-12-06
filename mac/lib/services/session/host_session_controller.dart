@@ -170,7 +170,7 @@ class HostSessionController extends ChangeNotifier {
   _HostAttempt? _attempt;
   final Map<String, _ExtendedDisplayRuntime> _extendedDisplays = {};
   bool _enabled = false, _changing = false, _disposed = false;
-  bool _controllerOpen = false;
+  String? _controllerTargetId;
   String _code = '';
   String? _error;
 
@@ -199,8 +199,7 @@ class HostSessionController extends ChangeNotifier {
   }
 
   bool get enabled => _enabled;
-  bool get canAcceptConnection =>
-      _enabled && !_controllerOpen && _attempt == null;
+  bool get canAcceptConnection => _enabled && _attempt == null;
   bool get changing => _changing;
   String get code => _enabled ? _code : '';
   String? get error => _error;
@@ -475,7 +474,7 @@ class HostSessionController extends ChangeNotifier {
     if (_error == null) {
       _enabled = true;
       if (_code.isEmpty) _rotateCode();
-      _signaling.setAllowRemote(!_controllerOpen);
+      _signaling.setAllowRemote(true);
     } else if (Platform.isLinux) {
       unawaited(_platform.releaseHostPermissions());
     }
@@ -491,16 +490,28 @@ class HostSessionController extends ChangeNotifier {
 
   void disconnect() => _end();
 
-  bool beginControllerSession() {
-    if (_attempt != null) return false;
-    _controllerOpen = true;
-    if (_enabled) _signaling.setAllowRemote(false);
-    return true;
+  bool isControlledByDevice(String deviceId) {
+    final target = DeviceIdentity.normalizeDeviceId(deviceId);
+    if (target.isEmpty) return false;
+    final attempt = _attempt;
+    return (attempt != null &&
+            attempt.active &&
+            DeviceIdentity.normalizeDeviceId(attempt.request.clientId) ==
+                target) ||
+        isDeviceExtendedDisplayActive(target);
   }
 
-  void endControllerSession() {
-    _controllerOpen = false;
-    if (!_disposed && _enabled) _signaling.setAllowRemote(true);
+  bool isControllingDevice(String deviceId) =>
+      _controllerTargetId == DeviceIdentity.normalizeDeviceId(deviceId);
+
+  VoidCallback? reserveControllerSession(String targetDeviceId) {
+    if (_controllerTargetId != null || isControlledByDevice(targetDeviceId)) {
+      return null;
+    }
+    _controllerTargetId = DeviceIdentity.normalizeDeviceId(targetDeviceId);
+    return () {
+      _controllerTargetId = null;
+    };
   }
 
   void _end({bool notifyPeer = true}) {
@@ -514,11 +525,16 @@ class HostSessionController extends ChangeNotifier {
     if (notifyPeer) _signalEnd(attempt.request);
   }
 
-  void _signalEnd(IncomingConnectEvent request, {bool failed = false}) {
+  void _signalEnd(
+    IncomingConnectEvent request, {
+    bool failed = false,
+    String? reason,
+  }) {
     _signaling.sendSessionEnd(
       sessionId: request.sessionId,
       targetDeviceId: request.clientId,
-      reason: failed ? 'Mac host session failed' : 'Host stopped session',
+      reason:
+          reason ?? (failed ? 'Mac host session failed' : 'Host stopped session'),
       role: 'host',
       failed: failed,
     );
@@ -537,11 +553,14 @@ class HostSessionController extends ChangeNotifier {
   Future<void> _connect(IncomingConnectEvent request) async {
     final sid = request.sessionId;
     if (!_sessionId.hasMatch(sid) || request.clientId.isEmpty) return;
+    if (isControllingDevice(request.clientId)) {
+      return _reject(request, OsmiumErrorCode.reverseSession.toString(), '');
+    }
     if (request.extendedDisplay) {
       await _connectExtendedDisplay(request);
       return;
     }
-    if (!_enabled || _controllerOpen) {
+    if (!_enabled) {
       return _reject(
         request,
         'REMOTE_DISABLED',
@@ -589,6 +608,7 @@ class HostSessionController extends ChangeNotifier {
     Future<bool>? audioSetup;
     var authenticated = false;
     var tunnelReady = false;
+    String? endReason;
     try {
       final confirm = confirmIncoming;
       if (!request.sameAccountVerified &&
@@ -1088,6 +1108,7 @@ class HostSessionController extends ChangeNotifier {
         final status = _engine.hostStatus(host);
         if (status < 0) {
           if (status == -2) {
+            if (Platform.isMacOS) endReason = 'HOST_CAPTURE_INIT_FAILED';
             _error = Platform.isLinux
                 ? '屏幕共享已中止，请检查授权或重新开启「允许远程控制」。'
                 : '无法共享屏幕，请检查录制与辅助功能权限。';
@@ -1119,6 +1140,7 @@ class HostSessionController extends ChangeNotifier {
         }
         if (!attempt.streaming && clock.elapsedMilliseconds >= 15000) {
           _error = '屏幕采集超时。';
+          if (Platform.isMacOS) endReason = 'HOST_CAPTURE_INIT_FAILED';
           break;
         }
         await Future<void>.delayed(const Duration(milliseconds: 200));
@@ -1136,7 +1158,9 @@ class HostSessionController extends ChangeNotifier {
       }
     } finally {
       if (attempt.active) {
-        if (authenticated) _signalEnd(request, failed: !attempt.streaming);
+        if (authenticated) {
+          _signalEnd(request, failed: !attempt.streaming, reason: endReason);
+        }
         attempt.cancelled.complete();
       }
       retry?.cancel();
@@ -1293,6 +1317,9 @@ class HostSessionController extends ChangeNotifier {
 
     final perms = await _queryHostPermissions();
     if (_disposed) return;
+    if (isControllingDevice(request.clientId)) {
+      return _reject(request, OsmiumErrorCode.reverseSession.toString(), '');
+    }
     if (!_engine.isVirtualDisplaySupported || !perms.hasScreen) {
       return _reject(
         request,

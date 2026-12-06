@@ -302,9 +302,8 @@ export class OsmiumApi {
       outcome.message = '安全验证已失效，请重新登录';
       return outcome;
     }
-    const url = challenge.pollUrl.length > 0
-      ? challenge.pollUrl
-      : BASE_URL + '/api/auth/challenge/status?challenge_id=' + encodeURIComponent(challenge.challengeId);
+    const url = BASE_URL + '/api/auth/challenge/status?challenge_id=' +
+      encodeURIComponent(challenge.challengeId) + '&wait=1';
     const headers: Record<string, string> = {
       'Accept': 'application/json',
       'X-Client-Version': CLIENT_VERSION,

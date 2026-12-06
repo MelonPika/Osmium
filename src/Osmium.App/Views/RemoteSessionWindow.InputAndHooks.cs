@@ -43,6 +43,7 @@ public sealed partial class RemoteSessionWindow : Window
         var pt = e.GetCurrentPoint(VideoInputSurface);
         var (nx, ny) = ComputeNormalizedVideoCoords(pt.Position);
         SendAbsoluteMouseImmediate(nx, ny);
+        if (CurrentSmartMouseStatus is { Mode: SmartMouseMode.Relative }) SyncKeyboardHookAndCursorCapture();
     }
 
     private void VideoInputSurface_PointerPressed(object sender, PointerRoutedEventArgs e)
@@ -65,9 +66,13 @@ public sealed partial class RemoteSessionWindow : Window
             return;
         }
 
-        SyncKeyboardHookAndCursorCapture();
+        SyncKeyboardHookAndCursorCapture(allowSmartMouseEntry: false);
 
-        if (_isCursorCaptured) return;
+        if (_isCursorCaptured)
+        {
+            e.Handled = true;
+            return;
+        }
 
         var pt = e.GetCurrentPoint(VideoInputSurface);
         // Ctrl + drag scrolls the 1:1 picture instead of clicking the host (#9).
@@ -109,15 +114,16 @@ public sealed partial class RemoteSessionWindow : Window
 
         if (_clientHandle == IntPtr.Zero || _remoteSessionEnded) return;
 
-        var pt = e.GetCurrentPoint(VideoInputSurface);
-        if (!_isCursorCaptured)
+        if (_isCursorCaptured)
         {
-            var (nx, ny) = ComputeNormalizedVideoCoords(pt.Position);
-            SendAbsoluteMouseImmediate(nx, ny, force: true);
+            e.Handled = true;
+            return;
         }
 
-        
-        
+        var pt = e.GetCurrentPoint(VideoInputSurface);
+        var (nx, ny) = ComputeNormalizedVideoCoords(pt.Position);
+        SendAbsoluteMouseImmediate(nx, ny, force: true);
+
         byte btn = ReleasedButtonOf(pt.Properties.PointerUpdateKind);
         if (btn != 0)
         {
@@ -234,16 +240,13 @@ public sealed partial class RemoteSessionWindow : Window
         return focused is TextBox or PasswordBox or RichEditBox;
     }
 
-    private bool AreTripleShortcutModifiersDown(bool llAltFlag = false)
+    private bool AreTripleShortcutModifiersDown()
     {
         bool ctrl = _llLCtrlDown || _llRCtrlDown ||
                     (GetAsyncKeyState(0x11) & 0x8000) != 0 ||
                     (GetAsyncKeyState(0xA2) & 0x8000) != 0 ||
                     (GetAsyncKeyState(0xA3) & 0x8000) != 0;
-        bool alt = llAltFlag || _llLAltDown || _llRAltDown ||
-                   (GetAsyncKeyState(0x12) & 0x8000) != 0 ||
-                   (GetAsyncKeyState(0xA4) & 0x8000) != 0 ||
-                   (GetAsyncKeyState(0xA5) & 0x8000) != 0;
+        bool alt = _llLAltDown || (GetAsyncKeyState(0xA4) & 0x8000) != 0;
         bool shift = _llLShiftDown || _llRShiftDown ||
                      (GetAsyncKeyState(0x10) & 0x8000) != 0 ||
                      (GetAsyncKeyState(0xA0) & 0x8000) != 0 ||
@@ -256,13 +259,10 @@ public sealed partial class RemoteSessionWindow : Window
         if (_isClosed) return false;
         switch (key)
         {
-            case VirtualKey.F11:
-                SetFullscreenState(!_isFullscreen);
-                return true;
             case VirtualKey.M:
-                if (_isCursorCaptured)
+                if (_isCursorCaptured || (IsSmartMouse && !_userPausedVirtualCapture))
                     ReleaseCursorCapture(manualPause: true);
-                else if (IsVirtualMouseEngagedNow)
+                else if (IsVirtualMouseEngagedNow || IsSmartMouse)
                 {
                     _userPausedVirtualCapture = false;
                     SyncKeyboardHookAndCursorCapture();
@@ -289,58 +289,14 @@ public sealed partial class RemoteSessionWindow : Window
         }
     }
 
-    private bool HandleGlobalSessionShortcut(VirtualKey key, bool down)
-    {
-        if (!down) return false;
-
-        if (key == VirtualKey.F11 && !IsTextInputFocused())
-        {
-            return ExecuteSessionShortcut(VirtualKey.F11);
-        }
-
-        if (!AreTripleShortcutModifiersDown()) return false;
-        if (key is VirtualKey.M or VirtualKey.Q or VirtualKey.F or VirtualKey.O)
-        {
-            ReleaseAllSwallowedRemoteKeys();
-            return ExecuteSessionShortcut(key);
-        }
-
-        return false;
-    }
-
     private void RootSessionGrid_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (_isClosed) return;
-        if (HandleGlobalSessionShortcut(e.Key, down: true))
-        {
-            e.Handled = true;
-            return;
-        }
-
-        if (IsTextInputFocused() || !_isWindowFocused) return;
-        if (_llKeyHook != IntPtr.Zero) return;
-
-        if (_clientHandle != IntPtr.Zero)
-        {
-            ushort vk = ResolveExactVk((ushort)e.Key, (ushort)e.KeyStatus.ScanCode, e.KeyStatus.IsExtendedKey);
-            NativeMethods.Osmium_ClientSendKey(_clientHandle, vk, (ushort)e.KeyStatus.ScanCode, 1,
-                e.KeyStatus.IsExtendedKey ? 1 : 0);
-            e.Handled = true;
-        }
+        RouteWindowKeyboardEvent(e, down: true);
     }
 
     private void RootSessionGrid_PreviewKeyUp(object sender, KeyRoutedEventArgs e)
     {
-        if (_isClosed || IsTextInputFocused() || !_isWindowFocused) return;
-        if (_llKeyHook != IntPtr.Zero) return;
-
-        if (_clientHandle != IntPtr.Zero)
-        {
-            ushort vk = ResolveExactVk((ushort)e.Key, (ushort)e.KeyStatus.ScanCode, e.KeyStatus.IsExtendedKey);
-            NativeMethods.Osmium_ClientSendKey(_clientHandle, vk, (ushort)e.KeyStatus.ScanCode, 0,
-                e.KeyStatus.IsExtendedKey ? 1 : 0);
-            e.Handled = true;
-        }
+        RouteWindowKeyboardEvent(e, down: false);
     }
 
     private static ushort ResolveExactVk(ushort vk, ushort scanCode, bool isExtended)
@@ -376,9 +332,10 @@ public sealed partial class RemoteSessionWindow : Window
     
     private void ReleaseHeldRemoteInput(bool includeKeys)
     {
+        if (includeKeys) ReleaseSessionKeyboard();
         IntPtr handle = _clientHandle;
         if (handle == IntPtr.Zero || _remoteSessionEnded) return;
-        NativeMethods.Osmium_ClientReleaseHeldInput(handle, includeKeys ? 1 : 0);
+        NativeMethods.Osmium_ClientReleaseHeldInput(handle, 0);
     }
 
     private void VideoSwapChainPanel_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -542,19 +499,24 @@ public sealed partial class RemoteSessionWindow : Window
             EnumChildWindows(_hwnd, _enumChildDel, IntPtr.Zero);
         }
 
-        if (!_rawInputRegistered)
-        {
-            var rid = new RawInputDevice
-            {
-                UsagePage = 0x01,
-                Usage = 0x02,
-                Flags = RidevInputSink,
-                Target = _hwnd
-            };
-            _rawInputRegistered = RegisterRawInputDevices([rid], 1, (uint)Marshal.SizeOf<RawInputDevice>());
-        }
-
         AttachClipboardListener();
+    }
+
+    private void EnsureRawInputRegistration()
+    {
+        lock (RawMouseRegistrationLock)
+        {
+            if (_rawMouseTarget != _hwnd)
+            {
+                var mouse = new RawInputDevice { UsagePage = 1, Usage = 2, Flags = RidevInputSink, Target = _hwnd };
+                if (RegisterRawInputDevices([mouse], 1, (uint)Marshal.SizeOf<RawInputDevice>())) _rawMouseTarget = _hwnd;
+            }
+            if (_rawKeyboardTarget != _hwnd)
+            {
+                var keyboard = new RawInputDevice { UsagePage = 1, Usage = 6, Target = _hwnd };
+                if (RegisterRawInputDevices([keyboard], 1, (uint)Marshal.SizeOf<RawInputDevice>())) _rawKeyboardTarget = _hwnd;
+            }
+        }
     }
 
     private void EnsureChildHwndsSubclassed()
@@ -643,11 +605,20 @@ public sealed partial class RemoteSessionWindow : Window
         DetachClipboardListener();
         SetLowLevelKeyboardHook(false);
 
-        if (_rawInputRegistered && _hwnd != IntPtr.Zero)
+        lock (RawMouseRegistrationLock)
         {
-            var rid = new RawInputDevice { UsagePage = 0x01, Usage = 0x02, Flags = RidevRemove, Target = IntPtr.Zero };
-            RegisterRawInputDevices([rid], 1, (uint)Marshal.SizeOf<RawInputDevice>());
-            _rawInputRegistered = false;
+            if (_hwnd != IntPtr.Zero && _rawMouseTarget == _hwnd)
+            {
+                var rid = new RawInputDevice { UsagePage = 0x01, Usage = 0x02, Flags = RidevRemove, Target = IntPtr.Zero };
+                RegisterRawInputDevices([rid], 1, (uint)Marshal.SizeOf<RawInputDevice>());
+                _rawMouseTarget = IntPtr.Zero;
+            }
+            if (_hwnd != IntPtr.Zero && _rawKeyboardTarget == _hwnd)
+            {
+                var keyboard = new RawInputDevice { UsagePage = 1, Usage = 6, Flags = RidevRemove };
+                RegisterRawInputDevices([keyboard], 1, (uint)Marshal.SizeOf<RawInputDevice>());
+                _rawKeyboardTarget = IntPtr.Zero;
+            }
         }
 
         SetBlankClassCursors(false);
@@ -771,10 +742,11 @@ public sealed partial class RemoteSessionWindow : Window
                 }
 
                 if (msg == WmInput && hwnd == win._hwnd &&
+                    (Volatile.Read(ref _rawMouseTarget) == hwnd || Volatile.Read(ref _rawKeyboardTarget) == hwnd) &&
                     win._isWindowFocused && !win._remoteSessionEnded && win._openFlyoutCount == 0 &&
                     !win.IsWindowMinimizedOrHidden())
                 {
-                    win.ProcessRawMouseInput(lParam);
+                    win.ProcessSessionRawInput(lParam);
                 }
 
                 if (win._isCursorCaptured && win._isWindowFocused && !win._remoteSessionEnded &&
@@ -901,7 +873,6 @@ public sealed partial class RemoteSessionWindow : Window
             _hasPendingAbsMove = false;
             _lastMouseSendTicks = Stopwatch.GetTimestamp();
             NativeMethods.Osmium_ClientSendMouseMove(handle, 1, nx, ny);
-            UpdateSoftwareCursorPosition(nx, ny);
         }
     }
 

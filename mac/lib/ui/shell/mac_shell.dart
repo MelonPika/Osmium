@@ -2,16 +2,18 @@ import 'dart:async';
 import 'dart:io' show FileSystemException, Platform;
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:flutter/cupertino.dart' show CupertinoIcons, CupertinoPageRoute;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:macos_glass/macos_glass.dart';
 import 'package:macos_ui/macos_ui.dart';
 
+import '../../core/constants/osmium_constants.dart';
 import '../../core/models/account_models.dart';
 import '../../core/models/device_identity.dart';
 import '../../services/network/mac_announcement_service.dart';
 import '../../services/network/mac_update_service.dart';
+import '../../services/session/host_session_controller.dart';
 import '../../services/session/remote_session_controller.dart';
 import '../../services/signaling/signaling_client.dart';
 import '../../state/app_controller.dart';
@@ -21,6 +23,7 @@ import '../devices/peer_device_page.dart';
 import '../devices/local_device_page.dart';
 import '../gamepad/gamepad_page.dart';
 import '../quick_launch/quick_launch_page.dart';
+import '../session/captcha_webview_page.dart';
 import '../session/remote_session_page.dart';
 import '../settings/settings_page.dart';
 import '../shared/extended_display_invite_dialog.dart';
@@ -55,7 +58,9 @@ class _MacShellState extends ConsumerState<MacShell>
   bool _showingExtDisplayInvite = false;
   bool _unreachableShown = false;
   bool _checkingUpdate = false;
+  bool _storageCaptchaOpen = false;
   late final _host = ref.read(appControllerProvider).host;
+  late final _account = ref.read(accountServiceProvider);
 
   @override
   void initState() {
@@ -72,6 +77,7 @@ class _MacShellState extends ConsumerState<MacShell>
       unawaited(_handleExtendedDisplayInvite(invite));
     });
     _host.confirmIncoming = _confirmIncoming;
+    _account.solveReadCaptcha = _solveReadCaptcha;
     _host.confirmPortMapping = _confirmPortMapping;
     _host.confirmShell = _confirmShell;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -92,6 +98,7 @@ class _MacShellState extends ConsumerState<MacShell>
     _announcementsSub?.cancel();
     _extDisplayInviteSub?.cancel();
     if (_host.confirmIncoming == _confirmIncoming) _host.confirmIncoming = null;
+    if (_account.solveReadCaptcha == _solveReadCaptcha) _account.solveReadCaptcha = null;
     if (_host.confirmPortMapping == _confirmPortMapping) {
       _host.confirmPortMapping = null;
     }
@@ -99,14 +106,31 @@ class _MacShellState extends ConsumerState<MacShell>
     super.dispose();
   }
 
+  Future<bool> _solveReadCaptcha(AccountChallengeInfo challenge) async {
+    if (!mounted || _storageCaptchaOpen) return false;
+    _storageCaptchaOpen = true;
+    try {
+      final result = await Navigator.of(context).push<Map<String, dynamic>>(
+        CupertinoPageRoute(
+          builder: (_) => CaptchaWebViewPage(challenge: challenge, accountService: _account),
+        ),
+      );
+      return mounted && result != null;
+    } finally {
+      _storageCaptchaOpen = false;
+    }
+  }
+
   Future<void> _handleExtendedDisplayInvite(
     ExtendedDisplayInviteEvent invite,
   ) async {
     final app = ref.read(appControllerProvider);
-    if (!mounted ||
-        _showingExtDisplayInvite ||
-        _sessionOpen ||
-        _host.streaming) {
+    bool canAcceptInvite() =>
+        !_sessionOpen &&
+        !_host.windowLocked &&
+        !_host.isControlledByDevice(invite.hostDeviceId);
+
+    if (!mounted || _showingExtDisplayInvite || !canAcceptInvite()) {
       app.signaling.sendExtendedDisplayInviteReply(
         inviteId: invite.inviteId,
         hostDeviceId: invite.hostDeviceId,
@@ -121,12 +145,12 @@ class _MacShellState extends ConsumerState<MacShell>
       if (!mounted) return;
       final accepted = await showExtendedDisplayInviteDialog(context, invite);
       if (!mounted) return;
-      if (!accepted) {
+      if (!accepted || !canAcceptInvite()) {
         app.signaling.sendExtendedDisplayInviteReply(
           inviteId: invite.inviteId,
           hostDeviceId: invite.hostDeviceId,
           accepted: false,
-          reason: 'USER_DECLINED',
+          reason: accepted ? 'BUSY' : 'USER_DECLINED',
         );
         return;
       }
@@ -305,10 +329,9 @@ class _MacShellState extends ConsumerState<MacShell>
   }
 
   Future<void> _openSession(SessionConnectRequest request) async {
-    if (_sessionOpen) return;
-    final host = ref.read(appControllerProvider).host;
-    if (!host.beginControllerSession()) {
-      OsmiumToast.show(context, '请先断开当前的受控连接');
+    if (_sessionOpen || _host.windowLocked) return;
+    if (_host.isControlledByDevice(request.targetDeviceId)) {
+      OsmiumToast.show(context, reverseSessionMessage);
       return;
     }
     setState(() => _sessionOpen = true);
@@ -318,13 +341,28 @@ class _MacShellState extends ConsumerState<MacShell>
           opaque: true,
           transitionDuration: const Duration(milliseconds: 220),
           reverseTransitionDuration: const Duration(milliseconds: 160),
-          pageBuilder: (_, _, _) => RemoteSessionPage(request: request),
+          pageBuilder: (_, _, _) => ListenableBuilder(
+            listenable: _host,
+            child: RemoteSessionPage(request: request),
+            builder: (context, child) {
+              final locked = _host.windowLocked;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  Offstage(
+                    offstage: locked,
+                    child: ExcludeFocus(excluding: locked, child: child!),
+                  ),
+                  if (locked) _buildHostLockedWindow(context, _host),
+                ],
+              );
+            },
+          ),
           transitionsBuilder: (_, animation, _, child) =>
               FadeTransition(opacity: animation, child: child),
         ),
       );
     } finally {
-      host.endControllerSession();
       if (mounted) {
         setState(() => _sessionOpen = false);
         unawaited(_checkForUpdate());
@@ -548,36 +586,38 @@ class _MacShellState extends ConsumerState<MacShell>
             ],
           ),
         ),
-        builder: (context, child) {
-          if (!host.windowLocked) return child!;
-          final peer = host.controllerName;
-          return MacosWindow(
-            key: const ValueKey('host-window-locked'),
-            disableWallpaperTinting: widget.disableWallpaperTinting,
-            child: Center(
-              child: OsmiumCard(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 14,
-                  children: [
-                    const MacosIcon(CupertinoIcons.desktopcomputer, size: 28),
-                    Text(
-                      '正在共享屏幕 · $peer',
-                      style: MacosTheme.of(context).typography.title2,
-                    ),
-                    OsmiumButton(
-                      onPressed: host.disconnect,
-                      child: const Text('断开连接'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
+        builder: (context, child) =>
+            host.windowLocked ? _buildHostLockedWindow(context, host) : child!,
       ),
     );
   }
+
+  Widget _buildHostLockedWindow(
+    BuildContext context,
+    HostSessionController host,
+  ) => MacosWindow(
+    key: const ValueKey('host-window-locked'),
+    disableWallpaperTinting: widget.disableWallpaperTinting,
+    child: Center(
+      child: OsmiumCard(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 14,
+          children: [
+            const MacosIcon(CupertinoIcons.desktopcomputer, size: 28),
+            Text(
+              '正在共享屏幕 · ${host.controllerName}',
+              style: MacosTheme.of(context).typography.title2,
+            ),
+            OsmiumButton(
+              onPressed: host.disconnect,
+              child: const Text('断开连接'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 
   Widget _buildPage() {
     return switch (_destination.section) {

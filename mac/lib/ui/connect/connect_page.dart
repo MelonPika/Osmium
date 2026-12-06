@@ -151,7 +151,7 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                     constraints: const BoxConstraints(minWidth: 106),
                     child: OsmiumButton(
                       controlSize: ControlSize.large,
-                      onPressed: hostControlled ? null : _connect,
+                      onPressed: _connect,
                       child: const Text('连接'),
                     ),
                   ),

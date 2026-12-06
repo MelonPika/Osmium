@@ -937,30 +937,30 @@ public sealed partial class RemoteSessionWindow : Window
 
     private bool IsVirtualMouseEngagedNow => _mouseMode == 1;
 
-    /// <summary>
-    /// Smart mode keeps the controller mouse even when a fullscreen app grabs
-    /// the cursor (#40). The host hides its own cursor in that case, so the
-    /// client draws the cursor itself.
-    /// </summary>
-    private bool UseSoftwareCursor => _mouseMode == 2 && _hostStatus.SmartFullscreenEngaged;
-
-    private bool ShouldHideLocalVideoCursor
+    private bool CanUseRemoteCursor
         => _isWindowFocused &&
            !_isClosed &&
            !_remoteSessionEnded &&
            !_userPausedVirtualCapture &&
            !_hostStatus.RequiresSecureDesktopInput &&
            !_linkInterrupted &&
-           _openFlyoutCount == 0 &&
-           (IsVirtualMouseEngagedNow || UseSoftwareCursor);
+           _clientHandle != IntPtr.Zero &&
+           _openFlyoutCount == 0;
+
+    private bool ShouldHideLocalVideoCursor
+        => CanUseRemoteCursor && (IsVirtualMouseEngagedNow ||
+           CurrentSmartMouseStatus is { Mode: SmartMouseMode.Confined } or
+               { Mode: SmartMouseMode.Absolute, Visibility: SmartMouseVisibility.Hidden });
 
     private bool ShouldCaptureCursorNow
-        => ShouldHideLocalVideoCursor &&
-           IsVirtualMouseEngagedNow &&
+        => CanUseRemoteCursor &&
            IsSessionWindowForeground(out IntPtr fg) &&
-           fg == _hwnd;
+           fg == _hwnd &&
+           Volatile.Read(ref _rawMouseTarget) == _hwnd &&
+           (IsVirtualMouseEngagedNow || (CurrentSmartMouseStatus is { Mode: SmartMouseMode.Relative } &&
+               (_isCursorCaptured || CanBeginSmartMouseCapture())));
 
-    private void SyncKeyboardHookAndCursorCapture()
+    private void SyncKeyboardHookAndCursorCapture(bool allowSmartMouseEntry = true)
     {
         if (_isClosed) return;
 
@@ -969,30 +969,40 @@ public sealed partial class RemoteSessionWindow : Window
             _isWindowFocused = false;
         }
 
+        bool isForeground = IsSessionWindowForeground(out IntPtr fg);
+        if (_hwnd != IntPtr.Zero && _isWindowFocused && isForeground && fg == _hwnd)
+            EnsureRawInputRegistration();
+
         if (ShouldCaptureCursorNow)
         {
-            EngageCursorCapture();
+            if (allowSmartMouseEntry || IsVirtualMouseEngagedNow) EngageCursorCapture();
             ApplyRemoteCursorShapeToSurface();
         }
         else
         {
+            var align = _smartMousePointerCaptured && CanUseRemoteCursor &&
+                        isForeground && fg == _hwnd &&
+                        CurrentSmartMouseStatus is { Mode: not SmartMouseMode.Relative, Visibility: SmartMouseVisibility.Visible } state
+                ? state : null;
             ReleaseCursorCapture(manualPause: false);
+            if (align != null) RestoreSmartMousePosition(align);
         }
 
-        bool isForeground = IsSessionWindowForeground(out IntPtr fg);
         bool wantKeyHook = !_isClosed && ((_isWindowFocused && isForeground) || _isCursorCaptured);
-        bool wantHostForwarding = _isWindowFocused &&
+        _keyboardForwarding = _isWindowFocused &&
                                   isForeground &&
                                   fg == _hwnd &&
                                   !_isClosed &&
                                   !_remoteSessionEnded &&
+                                  !_linkInterrupted &&
                                   _clientHandle != IntPtr.Zero &&
                                   _openFlyoutCount == 0 &&
+                                  _hostStatus.Keyboard?.InputAllowed != false &&
                                   !IsTextInputFocused();
         SetLowLevelKeyboardHook(wantKeyHook);
-        if (!wantHostForwarding)
+        if (!_keyboardForwarding)
         {
-            ReleaseAllSwallowedRemoteKeys();
+            ReleaseSessionKeyboard();
         }
     }
 
@@ -1095,30 +1105,9 @@ public sealed partial class RemoteSessionWindow : Window
     {
         if (_isClosed || _remoteSessionEnded) return;
         _remoteSessionEnded = true;
-        _endedReasonMsg = msg;
-        _sessionClock.Stop();
-
-        _uiTimer.Stop();
-        _gamepadTimer.Stop();
-        _toastHideTimer.Stop();
-        _fullscreenBarHideTimer.Stop();
-        if (_linkInterrupted) HideTopToastAnimated();
-
-        ReleaseCursorCapture(manualPause: false);
-        SetLowLevelKeyboardHook(false);
-        DisposeAuxTransferChannel();
-
-        WaitingProgressRing.IsActive = false;
-        WaitingProgressRing.Visibility = Visibility.Collapsed;
-        WaitingVideoText.Text = BuildSessionEndedText(msg);
-        WaitingVideoOverlay.Visibility = Visibility.Visible;
-
-        StopMousePacer();
-        IntPtr handle = Interlocked.Exchange(ref _clientHandle, IntPtr.Zero);
-        if (handle != IntPtr.Zero)
-        {
-            _launchArgs.OnClientHandleReady?.Invoke(IntPtr.Zero);
-            _ = Task.Run(() => NativeMethods.Osmium_StopClientEmbedded(handle));
-        }
+        string reason = BuildSessionEndedText(msg);
+        App.Engine.Logging.Info(reason);
+        App.Engine.Coordinator.ReportClientSessionFailure(_launchArgs.SessionId, msg ?? reason);
+        Close();
     }
 }

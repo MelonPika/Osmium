@@ -6,8 +6,11 @@ import 'package:dio/dio.dart';
 import 'package:osmium_mobile/core/constants/osmium_constants.dart';
 import 'package:osmium_mobile/core/models/account_models.dart';
 import 'package:osmium_mobile/core/models/device_identity.dart';
+import 'package:osmium_mobile/core/models/touch_key_layout.dart';
 import 'package:osmium_mobile/services/storage/secure_storage_service.dart';
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
+
+typedef AccountRequestScope = ({String userId, String baseUrl});
 
 class AccountService {
   AccountService(
@@ -55,6 +58,9 @@ class AccountService {
   Future<AccountApiResult<AccountSessionData>>? _rotateInFlight;
   AccountSessionData? get session => _session;
   bool get isLoggedIn => _session != null && _session!.isStokenValid;
+  AccountRequestScope? get requestScope => isLoggedIn
+      ? (userId: _session!.userId, baseUrl: _apiBaseUrl)
+      : null;
   String get currentLtoken =>
       (_session != null && _session!.isLtokenValid) ? _session!.ltoken : '';
 
@@ -306,6 +312,7 @@ class AccountService {
 
   Future<AccountApiResult<Map<String, dynamic>>> pollChallenge({
     required AccountChallengeInfo challenge,
+    required CancelToken cancelToken,
   }) async {
     try {
       final uri = resolveUri(
@@ -314,9 +321,11 @@ class AccountService {
             : '/api/challenge/${challenge.challengeId}',
       );
       final resp = await _dio.getUri<dynamic>(
-        uri,
+        uri.replace(queryParameters: {...uri.queryParameters, 'wait': '1'}),
+        cancelToken: cancelToken,
         options: Options(
           headers: {'X-Challenge-Secret': challenge.challengeSecret},
+          followRedirects: false,
         ),
       );
       final body = resp.data is Map<String, dynamic>
@@ -338,6 +347,9 @@ class AccountService {
 
       final parsed = _parseEnvelope<Map<String, dynamic>>(resp, (m) => m);
       final data = parsed.data;
+      if (cancelToken.isCancelled) {
+        return const AccountApiResult(ok: false, httpStatusCode: 0);
+      }
       if (parsed.ok && data != null && data.containsKey('stoken')) {
         return await _finishSignIn(
           parsed,
@@ -870,28 +882,143 @@ class AccountService {
     String path, {
     Map<String, dynamic>? body,
     Map<String, String>? extraHeaders,
+    AccountRequestScope? scope,
   }) async {
+    if (scope != null && scope != requestScope) {
+      throw StateError('Account changed');
+    }
     await ensureAuthenticated();
-    Future<Response<dynamic>> sendOnce() => _dio.request<dynamic>(
-      path,
-      data: body,
-      options: Options(
-        method: method,
-        headers: {
-          ...?extraHeaders,
-          'X-LToken': currentLtoken,
-        },
-      ),
-    );
+    final requestOwner = requestScope;
+    Future<Response<dynamic>> sendOnce() {
+      if (scope != null && scope != requestScope) {
+        throw StateError('Account changed');
+      }
+      return _dio.request<dynamic>(
+        path,
+        data: body,
+        options: Options(
+          method: method,
+          headers: {
+            ...?extraHeaders,
+            'X-LToken': currentLtoken,
+          },
+        ),
+      );
+    }
 
     var resp = await sendOnce();
-    if ((resp.statusCode == 401 || resp.statusCode == 403) && isLoggedIn) {
+    if ((resp.statusCode == 401 || resp.statusCode == 403) &&
+        isLoggedIn &&
+        (scope == null || scope == requestScope)) {
       final rotated = await rotateLtoken();
       if (rotated.ok) {
         resp = await sendOnce();
       }
     }
+    final solver = solveReadCaptcha;
+    if (method == 'GET' && resp.statusCode == 202 && solver != null) {
+      final challenge = _parseEnvelope<Object?>(resp, null).challenge;
+      if (challenge != null && await solver(challenge) && requestOwner == requestScope) {
+        resp = await sendOnce();
+      }
+    }
     return resp;
+  }
+
+  Future<bool> Function(AccountChallengeInfo)? solveReadCaptcha;
+
+  Future<AccountApiResult<TouchLayoutSnapshot>> fetchTouchLayouts(
+    AccountRequestScope scope, {
+    String? cursor,
+  }) {
+    final query = Uri(queryParameters: {
+      'version': '2',
+      if (cursor != null) 'cursor': cursor,
+    }).query;
+    return _requestTouchLayouts(
+      'GET',
+      scope,
+      TouchLayoutSnapshot.fromJson,
+      suffix: '?$query',
+    );
+  }
+
+  Future<AccountApiResult<TouchLayoutPreset?>> fetchTouchLayout(
+    AccountRequestScope scope,
+    String id,
+  ) => _requestTouchLayouts(
+    'GET',
+    scope,
+    (data) {
+      final preset = data['preset'];
+      return preset is Map<String, dynamic>
+          ? TouchLayoutPreset.fromJson(preset)
+          : null;
+    },
+    suffix: '?id=${Uri.encodeQueryComponent(id)}',
+  );
+
+  Future<void> markTouchLayoutUsed(AccountRequestScope scope, String id) async {
+    await _requestTouchLayouts(
+      'POST',
+      scope,
+      (_) => true,
+      suffix: '/use',
+      body: {'id': id},
+    );
+  }
+
+  Future<AccountApiResult<({int revision, int? total})>> saveTouchLayouts(
+    AccountRequestScope scope,
+    int revision,
+    List<TouchLayoutPreset> presets,
+  ) => _requestTouchLayouts(
+    'POST',
+    scope,
+    (data) => (revision: data['revision'] as int, total: data['total'] as int?),
+    body: {
+      'revision': revision,
+      'presets': presets.map((preset) => preset.toJson()).toList(),
+    },
+  );
+
+  Future<AccountApiResult<({int revision, int? total})>> saveTouchLayoutChanges(
+    AccountRequestScope scope,
+    int revision,
+    List<TouchLayoutPreset> upserts,
+    List<String> removes,
+  ) => _requestTouchLayouts(
+    'POST',
+    scope,
+    (data) => (revision: data['revision'] as int, total: data['total'] as int?),
+    body: {
+      'revision': revision,
+      'upserts': upserts.map((preset) => preset.toJson()).toList(),
+      'removes': removes,
+    },
+  );
+
+  Future<AccountApiResult<T>> _requestTouchLayouts<T>(
+    String method,
+    AccountRequestScope scope,
+    T Function(Map<String, dynamic>) decode, {
+    Map<String, dynamic>? body,
+    String suffix = '',
+  }) async {
+    try {
+      final response = await _sendAuthed(
+        method,
+        '/api/account/touch-layouts$suffix',
+        body: body,
+        scope: scope,
+      );
+      if (scope != requestScope) {
+        return AccountApiResult<T>(ok: false, httpStatusCode: 401);
+      }
+      return _parseEnvelope<T>(response, decode);
+    } catch (_) {
+      return AccountApiResult<T>(ok: false, httpStatusCode: 0);
+    }
   }
 
   Future<Response<dynamic>> _sendAuthedUri(
@@ -1949,12 +2076,13 @@ class AccountService {
       final resp = await _sendAuthed('GET', '/api/account/devices');
       final status = resp.statusCode ?? 0;
       final body = resp.data;
-      if (status >= 200 && status < 300 && body is Map<String, dynamic>) {
+      if (status == 200 && body is Map<String, dynamic>) {
         final rawList = (body['data'] is Map<String, dynamic>)
             ? (body['data']['devices'] as List<dynamic>? ?? const [])
             : (body['devices'] as List<dynamic>? ?? const []);
         final devices = rawList
             .whereType<Map<String, dynamic>>()
+            .take(100)
             .map(AccountDeviceDto.fromJson)
             .toList();
         return AccountApiResult(
@@ -1985,7 +2113,7 @@ class AccountService {
       final resp = await _sendAuthed('GET', '/api/account/quick-launch/apps');
       final status = resp.statusCode ?? 0;
       final body = resp.data;
-      if (status >= 200 && status < 300 && body is Map<String, dynamic>) {
+      if (status == 200 && body is Map<String, dynamic>) {
         final rawList = (body['data'] is Map<String, dynamic>)
             ? (body['data']['apps'] as List<dynamic>? ?? const [])
             : (body['apps'] as List<dynamic>? ?? const []);

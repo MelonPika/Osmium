@@ -387,8 +387,9 @@ class RemoteSessionController extends ChangeNotifier {
   // `bridge_ready` reached means the host already holds a session handle for
   // us, so a failure must be reported with session_end(failed:true) or the host
   // keeps the slot reserved and rejects the retry with HOST_BUSY.
-  bool _bridgeReached = false;
+  bool _requestSubmitted = false;
   bool _signalingEndSent = false;
+  Future<void>? _cleanupFuture;
   bool _sessionConfirmed = false;
   bool _sessionEstablished = false;
   bool _reliableAuxTransport = false;
@@ -481,7 +482,7 @@ class RemoteSessionController extends ChangeNotifier {
     _pendingCaptcha = null;
     _hasReceivedFirstFrame = false;
     _profileRestored = false;
-    _bridgeReached = false;
+    _requestSubmitted = false;
     _signalingEndSent = false;
     _sessionConfirmed = false;
     _sessionEstablished = false;
@@ -547,6 +548,14 @@ class RemoteSessionController extends ChangeNotifier {
     final relayFallbackComp = Completer<RelayFallbackEvent>();
     final rejectComp = Completer<ConnectRejectEvent>();
     final wsLostComp = Completer<void>();
+    _sessionEndSub = signaling.sessionEndedStream.listen((event) {
+      if (event.$1 != sid || aborted()) return;
+      final route = engine.getTransportRoute(_transportHandle);
+      if (event.$2 == SignalingClient.peerOfflineReason &&
+          _phase == SessionPhase.streaming && route >= 1 && route <= 3) return;
+      _handleRemoteEnded(event.$2, fromSignaling: true);
+      if (!wsLostComp.isCompleted) wsLostComp.complete();
+    });
 
     final subs = <StreamSubscription<dynamic>>[
       signaling.stateStream.listen((s) {
@@ -698,6 +707,7 @@ class RemoteSessionController extends ChangeNotifier {
               }
             : null,
       );
+      _requestSubmitted = reqSent;
       if (!reqSent) {
         _fail(OsmiumI18n.current.signalingDisconnectedPleaseTryAgain);
         return;
@@ -787,9 +797,9 @@ class RemoteSessionController extends ChangeNotifier {
           if (res != null) return res;
         } on TimeoutException {
           unawaited(
-            probe.then((late) {
-              if (late != null) {
-                engine.destroyTransport(Pointer<Void>.fromAddress(late.$1));
+            probe.then((result) {
+              if (result != null) {
+                engine.destroyTransport(Pointer<Void>.fromAddress(result.$1));
               }
             }),
           );
@@ -895,7 +905,6 @@ class RemoteSessionController extends ChangeNotifier {
       bridgeRetry.cancel();
       bridgeRetry = null;
       if (bridge == null || aborted()) return;
-      _bridgeReached = true;
 
       engine.setTransportPunchHint(
         transport: transportPtr,
@@ -1926,15 +1935,6 @@ class RemoteSessionController extends ChangeNotifier {
         _sendVideoParams(onRelay: true, keepSizeAndFps: true);
       }
     });
-    _sessionEndSub?.cancel();
-    _sessionEndSub = signaling.sessionEndedStream.listen((evt) {
-      if (evt.$1 == _sessionId && _phase == SessionPhase.streaming) {
-        // Only the host's signaling dropped: a direct UDP session keeps streaming,
-        // and the native transport times out on its own if the host is gone.
-        if (evt.$2 == SignalingClient.peerOfflineReason && !_isVideoOnRelay) return;
-        _handleRemoteEnded(evt.$2);
-      }
-    });
 
     _sessionEstablishedSub?.cancel();
     _sessionEstablishedSub = signaling.sessionEstablishedStream.listen((sid) {
@@ -2015,7 +2015,7 @@ class RemoteSessionController extends ChangeNotifier {
           case 4: // SessionEnded
             final reason = utf8.decode(ev.payload, allowMalformed: true);
             _handleRemoteEnded(reason.isNotEmpty ? reason : OsmiumI18n.current.connectionLost);
-            break;
+            return;
           case 5: // RelayOutgoingPacket
             final ws = _relayWs;
             if (ws != null &&
@@ -2249,10 +2249,15 @@ class RemoteSessionController extends ChangeNotifier {
     return trimmed;
   }
 
-  void _handleRemoteEnded(String reason) {
-    // The peer already ended the session; never answer with another end.
-    _signalingEndSent = true;
-    _cleanupNative(notifySignaling: false);
+  void _handleRemoteEnded(String reason, {bool fromSignaling = false}) {
+    if (_disposed || _cancelling || _phase == SessionPhase.ended) return;
+    _cancelling = true;
+    if (fromSignaling) {
+      _signalingEndSent = true;
+    } else {
+      _sendSessionEnd(reason, failed: true);
+    }
+    unawaited(_cleanupNative(notifySignaling: false));
     final display = _formatRemoteEndReason(reason);
     _phase = SessionPhase.ended;
     _statusText = display;
@@ -2261,9 +2266,17 @@ class RemoteSessionController extends ChangeNotifier {
   }
 
   void _fail(String message) {
-    // Once the host created a session handle for us it keeps the slot until it
-    // sees session_end; without `failed:true` the retry hits HOST_BUSY.
-    if (_bridgeReached &&
+    if (_disposed || _cancelling) return;
+    _sendSessionEnd(message, failed: true);
+    unawaited(_cleanupNative(notifySignaling: false));
+    _phase = SessionPhase.failed;
+    _statusText = message;
+    _errorMessage = message;
+    notifyListeners();
+  }
+
+  void _sendSessionEnd(String reason, {required bool failed}) {
+    if (_requestSubmitted &&
         !_signalingEndSent &&
         _sessionId.isNotEmpty &&
         _request != null) {
@@ -2271,15 +2284,10 @@ class RemoteSessionController extends ChangeNotifier {
       signaling.sendSessionEnd(
         sessionId: _sessionId,
         targetDeviceId: _request!.targetDeviceId,
-        reason: message,
-        failed: true,
+        reason: reason,
+        failed: failed,
       );
     }
-    _cleanupNative(notifySignaling: false);
-    _phase = SessionPhase.failed;
-    _statusText = message;
-    _errorMessage = message;
-    notifyListeners();
   }
 
   // ---------------------------------------------------------------------------
@@ -2630,7 +2638,14 @@ class RemoteSessionController extends ChangeNotifier {
     }
   }
 
-  Future<void> _cleanupNative({required bool notifySignaling}) async {
+  Future<void> _cleanupNative({required bool notifySignaling}) {
+    if (notifySignaling) _sendSessionEnd('CLIENT_CLOSED', failed: false);
+    return _cleanupFuture ??= _releaseNative().whenComplete(() {
+      _cleanupFuture = null;
+    });
+  }
+
+  Future<void> _releaseNative() async {
     final restoreOrientation = platformBridge.setOrientationLock(0);
     _eventPollTimer?.cancel();
     _eventPollTimer = null;
@@ -2680,18 +2695,6 @@ class RemoteSessionController extends ChangeNotifier {
     _auxChannel?.dispose();
     _auxChannel = null;
 
-    if (notifySignaling &&
-        !_signalingEndSent &&
-        _sessionId.isNotEmpty &&
-        _request != null) {
-      _signalingEndSent = true;
-      signaling.sendSessionEnd(
-        sessionId: _sessionId,
-        targetDeviceId: _request!.targetDeviceId,
-        reason: '用户主动断开',
-      );
-    }
-
     if (_pointerCaptureActive) {
       _pointerCaptureActive = false;
       await platformBridge.setPointerCapture(false);
@@ -2706,12 +2709,12 @@ class RemoteSessionController extends ChangeNotifier {
     }
 
     try {
-      await _relayWs?.close();
+      await _relayWs?.close().timeout(const Duration(seconds: 1));
     } catch (_) {}
     _relayWs = null;
 
     try {
-      await _audioRelayWs?.close();
+      await _audioRelayWs?.close().timeout(const Duration(seconds: 1));
     } catch (_) {}
     _audioRelayWs = null;
 

@@ -101,15 +101,14 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
     AccountDeviceDto d,
   ) {
     final hostStreaming = app.host.streaming;
-    final canConnect = !hostStreaming && d.isOnline && d.allowRemote;
+    final canConnect = d.isOnline && d.allowRemote;
     final canInviteExtClient =
         app.isLoggedIn && AppController.canBeExtendedDisplayClient(d);
     final extDisplayActive = app.host.isDeviceExtendedDisplayActive(deviceId);
     final canConnectAsExtDisplay =
         app.isLoggedIn &&
         AppController.canBeExtendedDisplayHost(d) &&
-        d.isOnline &&
-        !hostStreaming;
+        d.isOnline;
     final controlled = d.isBeingControlled;
     final uid = app.account?.userId ?? '';
     final selfController =

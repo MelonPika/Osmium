@@ -1667,7 +1667,9 @@ public sealed partial class SignalingClient : IDisposable
 
     public async Task SendSessionConfirmAsync(string sessionId)
     {
-        if (!_isTransportRegistered || string.IsNullOrWhiteSpace(sessionId)) return;
+        if (string.IsNullOrWhiteSpace(sessionId) || _pendingSessionEnds.ContainsKey(sessionId)) return;
+        _liveSessions[sessionId] = (_serverUrl, _deviceId);
+        if (!_isTransportRegistered) return;
         await SendJsonAsync(new
         {
             type = "session_confirm",
@@ -1712,17 +1714,17 @@ public sealed partial class SignalingClient : IDisposable
     public async Task SendSessionEndAsync(string sessionId, string targetDeviceId, string reason, string? role = null,
         bool failed = false)
     {
+        if (string.IsNullOrWhiteSpace(sessionId)) return;
         ReleaseRelayChannel(sessionId);
-        if (!_isTransportRegistered) return;
-        await SendJsonAsync(new
+        _liveSessions.TryRemove(sessionId, out _);
+        var notice = _pendingSessionEnds.GetOrAdd(sessionId, _ => new SessionEndNotice(
+            sessionId, targetDeviceId, reason, role, failed, _serverUrl, _deviceId, Environment.TickCount64 + 120_000));
+        if (_pendingSessionEnds.Count > 128)
         {
-            type = "session_end",
-            sessionId,
-            targetDeviceId,
-            reason,
-            role,
-            failed
-        });
+            var oldest = _pendingSessionEnds.OrderBy(entry => entry.Value.Deadline).FirstOrDefault();
+            if (oldest.Key != null) _pendingSessionEnds.TryRemove(oldest);
+        }
+        await SendSessionEndNoticeAsync(_ws, notice);
     }
 
     public async Task SendAccountForceDisconnectAsync(string targetHostDeviceId)

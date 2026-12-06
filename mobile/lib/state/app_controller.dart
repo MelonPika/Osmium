@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -117,11 +118,12 @@ class AppController extends ChangeNotifier {
   bool _devicesFetchInFlight = false;
   bool _pendingDevicesRefresh = false;
   bool _appInForeground = true;
+  bool _remoteSessionActive = false;
   int _activeTabIndex = 0;
   bool _rotatingWsAuth = false;
   DateTime _lastWsAuthRotateAt = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _ltokenRefreshTimer;
-  Timer? _foregroundPresenceTimer;
+  Timer? _presenceTimer;
 
   SignalingConnectionState _signalingState =
       SignalingConnectionState.disconnected;
@@ -224,6 +226,7 @@ class AppController extends ChangeNotifier {
       final prevUserId = _account?.userId;
       final prevLtoken = _account?.ltoken;
       _account = session;
+      if ((prevUserId == null) != (session == null)) _updateBackgroundPresence();
       if (session != null && session.assignedDeviceId != null) {
         final normAssigned = DeviceIdentity.normalizeDeviceId(
           session.assignedDeviceId!,
@@ -275,16 +278,18 @@ class AppController extends ChangeNotifier {
       }
     });
 
-    _foregroundPresenceTimer?.cancel();
-    _foregroundPresenceTimer = Timer.periodic(const Duration(seconds: 25), (_) {
-      if (!_appInForeground || !accountService.isLoggedIn) return;
+    _presenceTimer?.cancel();
+    _presenceTimer = Timer.periodic(const Duration(seconds: 25), (_) {
+      if ((!_appInForeground && !Platform.isAndroid) ||
+          (!accountService.isLoggedIn && !_remoteSessionActive)) return;
       signaling.ensureAlive();
-      if (_activeTabIndex == 0) {
+      if (_appInForeground && _activeTabIndex == 0 && accountService.isLoggedIn) {
         unawaited(refreshAccountDevices(silent: true));
       }
     });
 
     _initialized = true;
+    _updateBackgroundPresence();
     notifyListeners();
 
     if (accountService.isLoggedIn) {
@@ -352,6 +357,19 @@ class AppController extends ChangeNotifier {
     _appInForeground = inForeground;
   }
 
+  void setRemoteSessionActive(bool active) {
+    if (_remoteSessionActive == active) return;
+    _remoteSessionActive = active;
+    _updateBackgroundPresence();
+  }
+
+  void _updateBackgroundPresence() {
+    unawaited(platformBridge?.setConnectionPresence(
+      enabled: accountService.isLoggedIn || _remoteSessionActive,
+      sessionActive: _remoteSessionActive,
+    ));
+  }
+
   void setActiveTab(int index) {
     _activeTabIndex = index;
     if (index == 0 && accountService.isLoggedIn) {
@@ -363,6 +381,7 @@ class AppController extends ChangeNotifier {
   Future<void> onAppResumed() async {
     _appInForeground = true;
     if (!_initialized) return;
+    _updateBackgroundPresence();
     signaling.ensureAlive(forceProbe: true);
     if (!accountService.isLoggedIn) return;
     final sess = accountService.session;
@@ -1087,7 +1106,8 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _ltokenRefreshTimer?.cancel();
-    _foregroundPresenceTimer?.cancel();
+    _presenceTimer?.cancel();
+    unawaited(platformBridge?.setConnectionPresence(enabled: false, sessionActive: false));
     _sigStateSub?.cancel();
     _sigAccountAuthSub?.cancel();
     _sigDevicesSub?.cancel();

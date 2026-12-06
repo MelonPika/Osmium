@@ -32,6 +32,7 @@ public sealed partial class SignalingClient : IDisposable
             } while (!result.EndOfMessage);
 
             if (result.MessageType != WebSocketMessageType.Text) continue;
+            if (ws != _ws) continue;
 
             string text = Encoding.UTF8.GetString(ms.ToArray());
             ProcessMessage(text);
@@ -205,6 +206,8 @@ public sealed partial class SignalingClient : IDisposable
                         : 0;
                     _registerInFlight = false;
                     _isTransportRegistered = true;
+                    _supportsSessionEndAck = root.TryGetProperty("sessionEndAck", out var endAck) &&
+                                             endAck.ValueKind == JsonValueKind.True;
                     _accountAuthenticated = accountAuthed;
                     if (accountAuthed)
                     {
@@ -233,6 +236,7 @@ public sealed partial class SignalingClient : IDisposable
                         });
                     }
 
+                    _ = RestoreSessionStateAsync(_ws);
                     Registered?.Invoke();
                     if (!tokenChangedInFlight)
                     {
@@ -951,6 +955,8 @@ public sealed partial class SignalingClient : IDisposable
                             ? ehid.GetString() ?? string.Empty
                             : string.Empty
                     };
+                    if (_pendingSessionEnds.ContainsKey(args.SessionId)) break;
+                    _liveSessions[args.SessionId] = (_serverUrl, _deviceId);
                     SessionEstablishedReceived?.Invoke(args);
                     break;
                 }
@@ -1014,12 +1020,19 @@ public sealed partial class SignalingClient : IDisposable
                         ConnectCooldownUpdated?.Invoke(cooldownMs, "SESSION_ENDED");
                     }
 
+                    _liveSessions.TryRemove(sid, out _);
+                    _pendingSessionEnds.TryRemove(sid, out _);
                     _relayQueues.TryRemove((sid.ToUpperInvariant(), "video"), out _);
                     _relayQueues.TryRemove((sid.ToUpperInvariant(), "audio"), out _);
                     ReleaseRelayChannel(sid);
                     SessionEnded?.Invoke(sid, fromId, reason);
                     break;
                 }
+                case "session_end_ack":
+                    if (root.TryGetProperty("sessionId", out var endedId) && endedId.ValueKind == JsonValueKind.String &&
+                        endedId.GetString() is { } endedSessionId)
+                        _pendingSessionEnds.TryRemove(endedSessionId, out _);
+                    break;
                 case "error":
                 {
                     string code = ReadCodeProperty(root, OsmiumErrorCode.InternalError.ToString());
@@ -1309,10 +1322,9 @@ public sealed partial class SignalingClient : IDisposable
             try
             {
                 int prevRtt = Volatile.Read(ref _lastSignalingRttMs);
-                sent = prevRtt > 0
-                    ? await SendJsonAsync(ws,
-                        new { type = "ping", clientTs = Environment.TickCount64, rttMs = prevRtt }, ct)
-                    : await SendJsonAsync(ws, new { type = "ping", clientTs = Environment.TickCount64 }, ct);
+                await FlushSessionEndsAsync(ws);
+                sent = await SendJsonAsync(ws,
+                    new { type = "ping", clientTs = Environment.TickCount64, rttMs = prevRtt, sessionIds = GetLiveSessionIds() }, ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {

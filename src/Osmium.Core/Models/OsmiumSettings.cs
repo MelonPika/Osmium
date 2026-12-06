@@ -32,6 +32,12 @@ public enum CaptureSysKeysMode
     Always = 2
 }
 
+public enum RemoteKeyboardMapping
+{
+    Physical,
+    Layout
+}
+
 public enum AudioChannelConfig
 {
     Stereo = 0,
@@ -193,11 +199,15 @@ public sealed class RemoteSessionProfile
         set;
     }
 
-    public RemoteMouseMode MouseMode
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RemoteMouseMode? MouseMode
     {
         get;
         set;
     }
+
+    public RemoteKeyboardMapping KeyboardMapping { get; set; }
+    public bool PreferVirtualKeyboard { get; set; }
 
     public bool VirtualSpeaker
     {
@@ -650,7 +660,7 @@ public sealed class OsmiumSettings
     {
         get;
         set;
-    } = RemoteMouseMode.ControllerMouse;
+    } = RemoteMouseMode.SmartMode;
 
     public bool AbsoluteTouchMode
     {
@@ -971,6 +981,8 @@ public sealed class OsmiumSettings
         AdvHostFecMode = 0;
         AdvHostCaptureMode = 0;
     }
+
+    public bool HostAllowVirtualKeyboard { get; set; }
 
     public bool ShowSameAccountDevicesInSidebar
     {

@@ -5,6 +5,7 @@ using System.Text;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppLifecycle;
+using Osmium.App.Services;
 using Osmium.Core.Interop;
 using Osmium.Core.Services;
 using Windows.Win32;
@@ -25,6 +26,8 @@ public static class Program
         get;
         private set;
     }
+
+    internal static bool StartupUpdateChecked { get; private set; }
 
     private static unsafe int MessageBox(IntPtr hWnd, string text, string caption, uint type)
     {
@@ -56,6 +59,12 @@ public static class Program
 
         try
         {
+            if (args.Any(value => value is "--service" or "--service-host" or "--input-agent") &&
+                File.Exists(Path.Combine(AppContext.BaseDirectory, ".osmium-update", "journal.json")))
+            {
+                Environment.ExitCode = 2;
+                return;
+            }
             if (HandleHeadlessServiceArgs(args, out int headlessExitCode))
             {
                 Environment.ExitCode = headlessExitCode;
@@ -114,6 +123,14 @@ public static class Program
             }
 
             startApp:
+            var startupUpdate = StartupWindowsUpdate.Check(LaunchedAtStartup);
+            StartupUpdateChecked = startupUpdate != StartupUpdateResult.Legacy;
+            if (startupUpdate == StartupUpdateResult.HandedOff)
+            {
+                AppInstance.GetCurrent().UnregisterKey();
+                return;
+            }
+
             if (LaunchedAtStartup && ServiceAutoStartHelper.IsServiceHostStreaming())
             {
                 ServiceAutoStartHelper.SignalServiceHostYield(force: false);

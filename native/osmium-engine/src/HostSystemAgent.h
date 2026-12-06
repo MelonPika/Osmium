@@ -76,7 +76,6 @@ namespace osmium
         static bool SyncThreadDesktopToInput(HDESK* inOutLastDesk = nullptr, ACCESS_MASK additionalAccess = 0);
         static bool IsSessionLocked();
         static bool IsInputDesktopSecure();
-        static bool IsSmartFullscreenOrCursorLocked(RECT targetDisplayRect);
 
         bool SendCtrlAltDel();
         bool OpenTaskManager();

@@ -1,4 +1,6 @@
 #include "HostInputInjector.h"
+#include "KeyboardHidReport.h"
+#include "KeyboardInput.h"
 #include "HostSystemAgent.h"
 #include "DriverSetupHelper.h"
 #include "UsbIpVirtualDevices.h"
@@ -36,6 +38,12 @@ namespace osmium
             if (m_Touch) m_Touch->SetTargetDisplayRect(rect);
         }
         m_AgentRectDirty.store(true);
+    }
+
+    RECT HostInputInjector::GetTargetDisplayRect()
+    {
+        std::lock_guard<std::mutex> lock(m_RectMutex);
+        return m_DisplayRect;
     }
 
     bool HostInputInjector::WillUseVirtualMouse(const uint8_t* data, size_t len) const
@@ -271,6 +279,7 @@ namespace osmium
         const auto pktType = static_cast<proto::AppPacketType>(hdr->type);
         const bool isInputPkt =
             pktType == proto::AppPacketType::InputKey ||
+            pktType == proto::AppPacketType::InputKeyboardKey ||
             pktType == proto::AppPacketType::InputMouseMove ||
             pktType == proto::AppPacketType::InputMouseButton ||
             pktType == proto::AppPacketType::InputMouseWheel ||
@@ -289,6 +298,11 @@ namespace osmium
         if (pktType == proto::AppPacketType::InputKey && len >= sizeof(proto::InputKeyPayload))
         {
             InjectKey(*reinterpret_cast<const proto::InputKeyPayload*>(data));
+            return;
+        }
+        if (pktType == proto::AppPacketType::InputKeyboardKey && len == sizeof(proto::InputKeyboardKeyPayload))
+        {
+            InjectKeyboardKey(*reinterpret_cast<const proto::InputKeyboardKeyPayload*>(data));
             return;
         }
         if (pktType == proto::AppPacketType::InputMouseButton && len >= sizeof(proto::InputMouseButtonPayload))
@@ -381,29 +395,43 @@ namespace osmium
 
     void HostInputInjector::InjectMouseButton(const proto::InputMouseButtonPayload& pkt)
     {
-        const int idx = static_cast<int>(pkt.button) - 1;
-        if (idx < 0 || idx >= 8)
+        if (pkt.button == 0 || pkt.button > proto::kMouseButtonCount) return;
+
+        std::lock_guard<std::mutex> lock(m_HeldMutex);
+        auto& held = m_HeldButtons[pkt.button - 1];
+        if (pkt.pressId != 0 && pkt.pressId != held.pressId)
         {
-            RouteMouseButton(pkt, HeldInputRoute::None);
-            return;
-        }
-        if (pkt.isDown)
-        {
-            const HeldInputRoute route = RouteMouseButton(pkt, HeldInputRoute::None);
-            std::lock_guard<std::mutex> lock(m_HeldMutex);
-            m_HeldButtons[idx] = route;
-            return;
-        }
-        HeldInputRoute held = HeldInputRoute::None;
-        {
-            std::lock_guard<std::mutex> lock(m_HeldMutex);
-            held = m_HeldButtons[idx];
-            m_HeldButtons[idx] = HeldInputRoute::None;
+            if (held.pressId != 0 && static_cast<int16_t>(pkt.pressId - held.pressId) <= 0) return;
+            ReleaseMouseButton(pkt.button, held);
+            held = {};
+            held.pressId = pkt.pressId;
         }
 
+        if (!pkt.isDown)
+        {
+            held.sawRelease = true;
+            if (held.route == HeldInputRoute::None) return;
+            RouteMouseButton(pkt, held.route);
+            held.route = HeldInputRoute::None;
+            return;
+        }
 
-        if (held == HeldInputRoute::None) return;
-        RouteMouseButton(pkt, held);
+        if (held.route != HeldInputRoute::None || (pkt.pressId != 0 && held.sawPress)) return;
+        held.sawPress = true;
+        held.route = RouteMouseButton(pkt, HeldInputRoute::None);
+        if (pkt.pressId != 0 && held.sawRelease) ReleaseMouseButton(pkt.button, held);
+    }
+
+    void HostInputInjector::ReleaseMouseButton(uint8_t button, HeldMouseButton& held)
+    {
+        if (held.route == HeldInputRoute::None) return;
+        proto::InputMouseButtonPayload up{};
+        up.hdr.type = static_cast<uint8_t>(proto::AppPacketType::InputMouseButton);
+        up.button = button;
+        up.pressId = held.pressId;
+        RouteMouseButton(up, held.route);
+        held.route = HeldInputRoute::None;
+        held.sawRelease = true;
     }
 
     void HostInputInjector::InjectKey(const proto::InputKeyPayload& pkt)
@@ -430,21 +458,98 @@ namespace osmium
         RouteKey(pkt, held);
     }
 
+    HeldInputRoute HostInputInjector::RouteKeyboardKey(const proto::InputKeyboardKeyPayload& pkt, HeldInputRoute route)
+    {
+        if (route == HeldInputRoute::VirtualHid)
+        {
+            if (pkt.edge == proto::KeyboardEdge::Up && m_VirtualDevices)
+                m_VirtualDevices->PushKeyboardKey(keyboard::HidUsageForScan(pkt.scanCode), false);
+            return route;
+        }
+
+        if (route == HeldInputRoute::None && m_UseVirtualKeyboard.load() && m_VirtualDevices &&
+            pkt.mapping == proto::KeyboardMapping::Physical && m_VirtualDevices->HasActiveKeyboardConsumer())
+        {
+            const uint8_t usage = keyboard::HidUsageForScan(pkt.scanCode);
+            DWORD sessionId = 0;
+            if (usage && ProcessIdToSessionId(GetCurrentProcessId(), &sessionId) &&
+                sessionId == WTSGetActiveConsoleSessionId())
+            {
+                wchar_t name[32]{};
+                DWORD required = 0;
+                const HDESK desktop = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
+                const bool interactive = desktop && GetUserObjectInformationW(desktop, UOI_NAME, name, sizeof(name), &required) &&
+                    _wcsicmp(name, L"Default") == 0;
+                if (desktop) CloseDesktop(desktop);
+                if (interactive && m_VirtualDevices->PushKeyboardKey(usage, true)) return HeldInputRoute::VirtualHid;
+            }
+        }
+
+        if ((route == HeldInputRoute::None || route == HeldInputRoute::Agent) && m_AllowAgentForwarding)
+        {
+            if (TryForwardPacketToAgent(reinterpret_cast<const uint8_t*>(&pkt), sizeof(pkt))) return HeldInputRoute::Agent;
+            if (route == HeldInputRoute::Agent) return HeldInputRoute::None;
+        }
+        return HandleKeyboardKey(pkt) ? HeldInputRoute::Local : HeldInputRoute::None;
+    }
+
+    void HostInputInjector::InjectKeyboardKey(const proto::InputKeyboardKeyPayload& pkt)
+    {
+        if (!keyboard::IsValid(pkt)) return;
+        const uint16_t id = keyboard::KeyIndex(pkt.scanCode, pkt.virtualKey);
+        std::lock_guard<std::mutex> lock(m_HeldMutex);
+        auto held = m_KeyboardKeys.find(id);
+        if (pkt.edge == proto::KeyboardEdge::Down)
+        {
+            if (held != m_KeyboardKeys.end()) return;
+            const HeldInputRoute route = RouteKeyboardKey(pkt, HeldInputRoute::None);
+            if (route != HeldInputRoute::None) m_KeyboardKeys.emplace(id, HeldKeyboardKey{pkt, route});
+            return;
+        }
+        if (held == m_KeyboardKeys.end()) return;
+
+        auto key = held->second.key;
+        key.edge = pkt.edge;
+        RouteKeyboardKey(key, held->second.route);
+        if (pkt.edge == proto::KeyboardEdge::Up) m_KeyboardKeys.erase(held);
+    }
+
+    void HostInputInjector::ReconcileKeyboard(const uint8_t* heldKeys)
+    {
+        std::lock_guard<std::mutex> lock(m_HeldMutex);
+        for (auto it = m_KeyboardKeys.begin(); it != m_KeyboardKeys.end();)
+        {
+            if (keyboard::IsHeld(heldKeys, it->first))
+            {
+                ++it;
+                continue;
+            }
+            auto key = it->second.key;
+            key.edge = proto::KeyboardEdge::Up;
+            RouteKeyboardKey(key, it->second.route);
+            it = m_KeyboardKeys.erase(it);
+        }
+    }
+
+    void HostInputInjector::ReleaseKeyboard()
+    {
+        ReconcileKeyboard(nullptr);
+    }
+
     void HostInputInjector::ReconcileHeldInput(uint8_t heldButtons, const uint8_t* heldKeys32)
     {
-        HeldInputRoute buttons[8]{};
         HeldKey keys[256]{};
-        bool any = false;
+        bool hasStaleKeys = false;
         {
             std::lock_guard<std::mutex> lock(m_HeldMutex);
-            for (int i = 0; i < 8; ++i)
+            for (uint8_t i = 0; i < proto::kMouseButtonCount; ++i)
             {
-                if (m_HeldButtons[i] != HeldInputRoute::None && (heldButtons & (1U << i)) == 0)
-                {
-                    buttons[i] = m_HeldButtons[i];
-                    m_HeldButtons[i] = HeldInputRoute::None;
-                    any = true;
-                }
+                auto& held = m_HeldButtons[i];
+                if (held.route == HeldInputRoute::None || (heldButtons & (1U << i)) != 0) continue;
+                const auto route = held.route;
+                ReleaseMouseButton(static_cast<uint8_t>(i + 1), held);
+                OSM_LOG_INFO("HostInputInjector released stale mouse button %d (route=%d)", i + 1,
+                             static_cast<int>(route));
             }
             for (int vk = 0; vk < 256; ++vk)
             {
@@ -453,23 +558,11 @@ namespace osmium
                 {
                     keys[vk] = m_HeldKeys[vk];
                     m_HeldKeys[vk] = {};
-                    any = true;
+                    hasStaleKeys = true;
                 }
             }
         }
-        if (!any) return;
-
-        for (int i = 0; i < 8; ++i)
-        {
-            if (buttons[i] == HeldInputRoute::None) continue;
-            proto::InputMouseButtonPayload up{};
-            up.hdr.type = static_cast<uint8_t>(proto::AppPacketType::InputMouseButton);
-            up.button = static_cast<uint8_t>(i + 1);
-            up.isDown = 0;
-            RouteMouseButton(up, buttons[i]);
-            OSM_LOG_INFO("HostInputInjector released stale mouse button %d (route=%d)", i + 1,
-                         static_cast<int>(buttons[i]));
-        }
+        if (!hasStaleKeys) return;
         for (int vk = 0; vk < 256; ++vk)
         {
             if (keys[vk].route == HeldInputRoute::None) continue;
@@ -493,9 +586,9 @@ namespace osmium
     bool HostInputInjector::HasHeldInput() const
     {
         std::lock_guard<std::mutex> lock(m_HeldMutex);
-        for (const auto route : m_HeldButtons)
+        for (const auto& held : m_HeldButtons)
         {
-            if (route != HeldInputRoute::None) return true;
+            if (held.route != HeldInputRoute::None) return true;
         }
         for (const auto& key : m_HeldKeys)
         {
@@ -507,6 +600,7 @@ namespace osmium
     void HostInputInjector::ReleaseAllInputs()
     {
         ReleaseHeldInput();
+        ReleaseKeyboard();
         m_SecureMouseButtonsLogged = 0;
         m_SecureTouchDown.reset();
         m_LastSecureTouchEdge.reset();
@@ -519,25 +613,7 @@ namespace osmium
             if (m_Touch) m_Touch->ReleaseAll();
         }
 
-        if (m_AllowAgentForwarding && TryForwardReleaseAllToAgent()) return;
-
-        if (!SyncInputDesktop()) return;
-
-        const WORD modifiers[] = {VK_LCONTROL, VK_RCONTROL, VK_LSHIFT, VK_RSHIFT, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN};
-        for (WORD vk : modifiers)
-        {
-            if (GetAsyncKeyState(vk) & 0x8000)
-            {
-                INPUT in{};
-                in.type = INPUT_KEYBOARD;
-                in.ki.wVk = vk;
-                in.ki.dwFlags = KEYEVENTF_KEYUP | ((vk == VK_RCONTROL || vk == VK_RMENU || vk == VK_LWIN || vk ==
-                                                       VK_RWIN)
-                                                       ? KEYEVENTF_EXTENDEDKEY
-                                                       : 0);
-                SendInput(1, &in, sizeof(INPUT));
-            }
-        }
+        if (m_AllowAgentForwarding) TryForwardReleaseAllToAgent();
     }
 
     bool HostInputInjector::SyncInputDesktop()
@@ -588,6 +664,41 @@ namespace osmium
             m_LoggedSendErr = true;
             OSM_LOG_WARN("Host SendInput(keyboard) failed (err=%lu)", GetLastError());
         }
+    }
+
+    bool HostInputInjector::HandleKeyboardKey(const proto::InputKeyboardKeyPayload& pkt)
+    {
+        if (!SyncInputDesktop()) return false;
+        INPUT input{};
+        input.type = INPUT_KEYBOARD;
+        input.ki.dwFlags = pkt.edge == proto::KeyboardEdge::Up ? KEYEVENTF_KEYUP : 0;
+
+        const auto prefix = pkt.scanCode >> 8;
+        const auto code = pkt.scanCode & 0xff;
+        if (pkt.mapping == proto::KeyboardMapping::Physical && code && prefix != 0xe1 && pkt.virtualKey != VK_PAUSE)
+        {
+            input.ki.wScan = static_cast<WORD>(code);
+            input.ki.dwFlags |= KEYEVENTF_SCANCODE;
+            if (prefix == 0xe0) input.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+        }
+        else
+        {
+            input.ki.wVk = pkt.virtualKey;
+            const HWND foreground = GetForegroundWindow();
+            const DWORD thread = foreground ? GetWindowThreadProcessId(foreground, nullptr) : 0;
+            const auto mapped = MapVirtualKeyExW(pkt.virtualKey, MAPVK_VK_TO_VSC_EX, GetKeyboardLayout(thread));
+            input.ki.wScan = static_cast<WORD>(mapped & 0xff);
+            if ((mapped >> 8) == 0xe0 || (pkt.virtualKey == VK_RETURN && prefix == 0xe0))
+                input.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+        }
+
+        if (SendInputWithDesktopRetry(input) == 1) return true;
+        if (!m_LoggedSendErr)
+        {
+            m_LoggedSendErr = true;
+            OSM_LOG_WARN("Host keyboard input failed (err=%lu)", GetLastError());
+        }
+        return false;
     }
 
     namespace
@@ -789,16 +900,16 @@ namespace osmium
 
     void HostInputInjector::HandleUnicodeText(const uint8_t* data, size_t len)
     {
-        if (len <= sizeof(proto::AppPacketHeader)) return;
+        if (len <= sizeof(proto::AppPacketHeader) || len - sizeof(proto::AppPacketHeader) > proto::kMaxKeyboardTextBytes) return;
         if (!SyncInputDesktop()) return;
 
         const char* utf8 = reinterpret_cast<const char*>(data + sizeof(proto::AppPacketHeader));
         int utf8Len = static_cast<int>(len - sizeof(proto::AppPacketHeader));
 
-        int wlen = MultiByteToWideChar(CP_UTF8, 0, utf8, utf8Len, nullptr, 0);
+        int wlen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8, utf8Len, nullptr, 0);
         if (wlen <= 0) return;
         std::wstring wide(static_cast<size_t>(wlen), L'\0');
-        MultiByteToWideChar(CP_UTF8, 0, utf8, utf8Len, wide.data(), wlen);
+        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8, utf8Len, wide.data(), wlen);
 
 
         const bool secureDesktop = HostSystemAgent::IsInputDesktopSecure();

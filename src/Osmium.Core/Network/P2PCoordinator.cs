@@ -75,9 +75,42 @@ public sealed class HostSystemDisplayDto
     [JsonPropertyName("hdrEnabled")] public bool HdrEnabled { get; set; }
 }
 
+public enum SmartMouseMode
+{
+    Absolute,
+    Confined,
+    Relative
+}
+
+public enum SmartMouseVisibility
+{
+    Unknown,
+    Visible,
+    Hidden
+}
+
+public sealed class HostSmartMouseStatusDto
+{
+    [JsonPropertyName("sequence")] public ulong Sequence { get; set; }
+    [JsonPropertyName("displayIndex")] public int DisplayIndex { get; set; } = -1;
+    [JsonPropertyName("mode")] public SmartMouseMode Mode { get; set; }
+    [JsonPropertyName("visibility")] public SmartMouseVisibility Visibility { get; set; }
+    [JsonPropertyName("x")] public float? X { get; set; }
+    [JsonPropertyName("y")] public float? Y { get; set; }
+}
+
+public sealed class HostKeyboardStatusDto
+{
+    [JsonPropertyName("protocol")] public int Protocol { get; set; }
+    [JsonPropertyName("inputAllowed")] public bool InputAllowed { get; set; }
+    [JsonPropertyName("virtualAllowed")] public bool VirtualAllowed { get; set; }
+    [JsonPropertyName("virtualStatus")] public int VirtualStatus { get; set; }
+}
+
 public sealed class HostSessionStatusDto
 {
     [JsonPropertyName("systemDisplay")] public HostSystemDisplayDto? SystemDisplay { get; set; }
+    [JsonPropertyName("keyboard")] public HostKeyboardStatusDto? Keyboard { get; set; }
 
     [JsonPropertyName("transportRoute")]
     public int TransportRoute { get; set; }
@@ -173,12 +206,7 @@ public sealed class HostSessionStatusDto
         set;
     }
 
-    [JsonPropertyName("smartFullscreenEngaged")]
-    public bool SmartFullscreenEngaged
-    {
-        get;
-        set;
-    }
+    [JsonPropertyName("smartMouse")] public HostSmartMouseStatusDto? SmartMouse { get; set; }
 
     [JsonPropertyName("virtualSpeakerActive")]
     public bool VirtualSpeakerActive
@@ -438,6 +466,8 @@ public sealed partial class P2PCoordinator : IDisposable
         public IntPtr Transport { get; set; }
         public bool DirectRoute => Transport != IntPtr.Zero && NativeMethods.Osmium_GetTransportRoute(Transport) is >= 1 and <= 3;
         public bool PeerEnded { get; set; }
+        public bool LocalEnded { get; set; }
+        public required CancellationTokenSource Lifetime { get; init; }
     }
 
     private readonly SettingsService _settings;
@@ -447,6 +477,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
     private readonly object _hostLock = new();
     private IntPtr _activeHostHandle = IntPtr.Zero;
+    private volatile bool _stoppingHost;
     private IntPtr _activeHostTransport = IntPtr.Zero;
     private IntPtr _activeHostAudioTransport = IntPtr.Zero;
     private CloudRelayTransport? _activeHostRelay;
@@ -466,6 +497,8 @@ public sealed partial class P2PCoordinator : IDisposable
     // One entry per outbound (controller) session. A device may control several hosts at the same
     // time, and may also be a host while it does so (issue #28), so no single "active" slot exists.
     private readonly Dictionary<string, ClientSessionState> _clientSessions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string PeerId, bool ExtendedDisplay, CancellationTokenSource Lifetime)> _pendingIncomingPeers =
+        new(StringComparer.Ordinal);
     private long _connectCooldownUntilTickMs;
     private readonly ReaderWriterLockSlim _hostNativeHandleLock = new(LockRecursionPolicy.NoRecursion);
 
@@ -484,7 +517,7 @@ public sealed partial class P2PCoordinator : IDisposable
     private long _lastHostWrittenClipboardSeq = -1;
     private byte[]? _lastHostSyncedClipboardHash;
 
-    public Func<IncomingConnectEventArgs, Task<bool>>? ConfirmIncomingConnectionAsync
+    public Func<IncomingConnectEventArgs, CancellationToken, Task<bool>>? ConfirmIncomingConnectionAsync
     {
         get;
         set;
@@ -539,7 +572,7 @@ public sealed partial class P2PCoordinator : IDisposable
     public event Action<string, string>? ClientSessionEnded;
     public event Action<int>? ConnectCooldownChanged;
     public event Action? RemoteSessionStateChanged;
-    public bool HasActiveHostPipeline => _activeHostHandle != IntPtr.Zero;
+    public bool HasActiveHostPipeline => _activeHostHandle != IntPtr.Zero || _stoppingHost;
     public bool IsHostStreaming => _activeHostHandle != IntPtr.Zero && _hostSessionEstablished;
     public bool IsHostViewOnly => _hostViewOnlySession;
 
@@ -587,14 +620,48 @@ public sealed partial class P2PCoordinator : IDisposable
         string normalized = DeviceIdentity.NormalizeDeviceId(targetDeviceId);
         lock (_clientLock)
         {
-            foreach (var state in _clientSessions.Values)
-            {
-                if (string.Equals(state.TargetDeviceId, normalized, StringComparison.Ordinal)) return true;
-            }
+            return IsControllingDeviceLocked(normalized);
+        }
+    }
+
+    private bool IsControllingDeviceLocked(string deviceId)
+        => _clientSessions.Values.Any(state => state.TargetDeviceId == deviceId && !state.PeerEnded && !state.LocalEnded);
+
+    public bool CanLaunchClientSession(string sessionId)
+    {
+        lock (_clientLock)
+        {
+            return _clientSessions.TryGetValue(sessionId, out var state) && !state.PeerEnded && !state.LocalEnded;
+        }
+    }
+
+    public void ReportClientSessionFailure(string sessionId, string reason)
+    {
+        string target;
+        lock (_clientLock)
+        {
+            if (!_clientSessions.TryGetValue(sessionId, out var state) || state.PeerEnded || state.LocalEnded) return;
+            state.LocalEnded = true;
+            target = state.TargetDeviceId;
         }
 
-        return false;
+        _ = _signaling.SendSessionEndAsync(sessionId, target, reason, role: "client", failed: true);
     }
+
+    public bool IsControlledByDevice(string targetDeviceId)
+    {
+        string normalized = DeviceIdentity.NormalizeDeviceId(targetDeviceId);
+        if (normalized.Length == 0) return false;
+        lock (_clientLock)
+        {
+            return HasIncomingSessionLocked(normalized);
+        }
+    }
+
+    private bool HasIncomingSessionLocked(string deviceId)
+        => Volatile.Read(ref _activeHostPeerId) == deviceId ||
+           _pendingIncomingPeers.Values.Any(peer => peer.PeerId == deviceId) ||
+           IsDeviceExtendedDisplayActive(deviceId);
 
     public Task ConfirmClientSessionAsync(string sessionId)
         => string.IsNullOrWhiteSpace(sessionId) ? Task.CompletedTask : _signaling.SendSessionConfirmAsync(sessionId);
@@ -678,11 +745,6 @@ public sealed partial class P2PCoordinator : IDisposable
 
     private async Task SendClientSessionEndAndAwaitCooldownAsync(string sessionId, string targetDeviceId, string reason)
     {
-        if (_signaling.State != SignalingConnectionState.Connected)
-        {
-            return;
-        }
-
         var ackTcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         void OnCooldown(int remainingMs, string _)
@@ -697,6 +759,7 @@ public sealed partial class P2PCoordinator : IDisposable
         try
         {
             await _signaling.SendSessionEndAsync(sessionId, targetDeviceId, reason, role: "client");
+            if (_signaling.State != SignalingConnectionState.Connected) return;
             using var timeoutCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
             using var reg = timeoutCts.Token.Register(() => ackTcs.TrySetResult(0));
             await ackTcs.Task;
@@ -1005,6 +1068,14 @@ public sealed partial class P2PCoordinator : IDisposable
             return (false, Tr("Conn_InvalidId", "Please enter a valid target Device ID"));
         }
 
+        string ReverseSessionMessage()
+            => Tr("Conn_ReverseSession", OsmiumErrorCode.ReverseSession.ToString());
+
+        if (IsControlledByDevice(normalizedTarget))
+        {
+            return (false, ReverseSessionMessage());
+        }
+
         if (!sameAccountConnect && string.IsNullOrWhiteSpace(accessCode))
         {
             return (false, Tr("Conn_EmptyCode", "Please enter an access code"));
@@ -1090,24 +1161,31 @@ public sealed partial class P2PCoordinator : IDisposable
         CloudRelayTransport? clientRelay = null;
         DirectRelayRecovery? clientRecovery = null;
         CloudRelayTransport? clientAudioRelay = null;
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        ct = lifetime.Token;
         using var audioSetupCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         Task? audioConnectTask = null;
         var audioAttachLock = new object();
         IntPtr activeClientHandleForAudio = IntPtr.Zero;
         bool audioTransportConnected = false;
         bool audioTransportAttached = false;
-        bool bridgeReadyReached = false;
+        bool requestSent = false;
         bool launchedSessionHandledEnd = false;
 
         bool firstClientSession;
         lock (_clientLock)
         {
+            if (HasIncomingSessionLocked(normalizedTarget))
+            {
+                return (false, ReverseSessionMessage());
+            }
+
             _clientSessions[sessionId] = new ClientSessionState
             {
                 SessionId = sessionId,
                 TargetDeviceId = normalizedTarget,
                 Established = false,
-                PeerEnded = false
+                Lifetime = lifetime
             };
             firstClientSession = _clientSessions.Count == 1;
         }
@@ -1180,6 +1258,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     _ => CreateSessionTransport(stunHost, stunPort),
                     TaskScheduler.Default);
 
+                requestSent = true;
                 await _signaling.SendConnectRequestAsync(
                     sessionId,
                     normalizedTarget,
@@ -1223,6 +1302,8 @@ public sealed partial class P2PCoordinator : IDisposable
                                     Tr("Conn_TargetRemoteDisabled", "Target device has disabled remote control"));
                             case OsmiumErrorCode.SelfConnect:
                                 return (true, Tr("Conn_SelfConnect", "Cannot connect to this device itself"));
+                            case OsmiumErrorCode.ReverseSession:
+                                return (true, ReverseSessionMessage());
                             case OsmiumErrorCode.RateLimited:
                                 return (true, Tr("Acc_ErrRateLimited", "Too many requests; please try again shortly"));
                         }
@@ -1243,6 +1324,11 @@ public sealed partial class P2PCoordinator : IDisposable
                     if (string.Equals(rej.Code, "INVALID_ACCESS_CODE", StringComparison.OrdinalIgnoreCase))
                     {
                         return (true, Tr("Conn_InvalidCode", "Incorrect access code"));
+                    }
+
+                    if (string.Equals(rej.Code, ApprovalTimeoutCode, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return (true, Tr("Conn_Timeout", ApprovalTimeoutCode));
                     }
 
                     if (string.Equals(rej.Code, "RELAY_NOT_ALLOWED", StringComparison.OrdinalIgnoreCase))
@@ -1450,7 +1536,6 @@ public sealed partial class P2PCoordinator : IDisposable
                     try
                     {
                         bridge = await bridgeReadyTcs.Task;
-                        bridgeReadyReached = true;
                     }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                     {
@@ -2072,28 +2157,28 @@ public sealed partial class P2PCoordinator : IDisposable
                         {
                             state.Established = false;
                             state.Transport = transport;
-                            state.PeerEnded = false;
                         }
                     }
 
                     try
                     {
                         ReportStreamStarted();
-                        await LaunchRemoteSessionAsync(launchArgs);
+                        if (CanLaunchClientSession(sessionId))
+                            await LaunchRemoteSessionAsync(launchArgs);
                     }
                     finally
                     {
                         launchedSessionHandledEnd = true;
-                        bool peerEnded;
+                        bool endReported;
                         bool wasEstablished;
                         lock (_clientLock)
                         {
                             bool known = _clientSessions.TryGetValue(sessionId, out var state);
-                            peerEnded = known && state!.PeerEnded;
+                            endReported = known && (state!.PeerEnded || state.LocalEnded);
                             wasEstablished = known && state!.Established;
                         }
 
-                        if (!peerEnded)
+                        if (!endReported)
                         {
                             if (wasEstablished)
                             {
@@ -2129,6 +2214,7 @@ public sealed partial class P2PCoordinator : IDisposable
                 OsmiumClientEndedDelegate endedDelegate = (code, msg) =>
                 {
                     _log.Info($"Client stream ended ({code}): {msg}");
+                    ReportClientSessionFailure(sessionId, msg);
                     ClientSessionEnded?.Invoke(sessionId, msg);
                 };
 
@@ -2151,7 +2237,6 @@ public sealed partial class P2PCoordinator : IDisposable
                     {
                         state.Established = false;
                         state.Transport = transport;
-                        state.PeerEnded = false;
                     }
                 }
 
@@ -2164,18 +2249,20 @@ public sealed partial class P2PCoordinator : IDisposable
                 {
                     launchedSessionHandledEnd = true;
                     bool wasEstablished;
+                    bool endReported;
                     lock (_clientLock)
                     {
                         bool known = _clientSessions.TryGetValue(sessionId, out var state);
                         wasEstablished = known && state!.Established;
+                        endReported = known && (state!.PeerEnded || state.LocalEnded);
                     }
 
-                    if (wasEstablished)
+                    if (!endReported && wasEstablished)
                     {
                         await SendClientSessionEndAndAwaitCooldownAsync(sessionId, normalizedTarget,
                             "Client closed session");
                     }
-                    else
+                    else if (!endReported)
                     {
                         await _signaling.SendSessionEndAsync(sessionId, normalizedTarget,
                             "Client closed before mutual confirmation", role: "client", failed: true);
@@ -2205,10 +2292,9 @@ public sealed partial class P2PCoordinator : IDisposable
         }
         finally
         {
-            if (bridgeReadyReached && !launchedSessionHandledEnd)
+            if (requestSent && !launchedSessionHandledEnd)
             {
-                _ = _signaling.SendSessionEndAsync(sessionId, normalizedTarget,
-                    "Client connection failed before session established", role: "client", failed: true);
+                ReportClientSessionFailure(sessionId, "Client connection failed before session established");
             }
 
             try

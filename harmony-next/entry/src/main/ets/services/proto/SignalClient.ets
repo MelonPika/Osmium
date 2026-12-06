@@ -81,6 +81,8 @@ interface SignalMessage {
   code?: string;
   message?: string;
   reason?: string;
+  peerOffline?: boolean;
+  sessionEndAck?: boolean;
 }
 
 interface RegisterMessage {
@@ -105,6 +107,7 @@ interface AuthUpdateMessage {
 interface PingMessage {
   type: string;
   clientTs: number;
+  sessionIds: string[];
 }
 
 interface ConnectRequestMessage {
@@ -135,6 +138,8 @@ interface SessionEndMessage {
   type: string;
   sessionId: string;
   reason: string;
+  failed: boolean;
+  ack: boolean;
 }
 
 interface BridgeCandidatesMessage {
@@ -174,6 +179,10 @@ export class SignalClient {
   private registeredLtoken: string = '';
   private reconnectAttempt: number = 0;
   private reconnectDelay: number = 1000;
+  private liveSessionId: string = '';
+  private supportsSessionEndAck: boolean = false;
+  private pendingEnd: SessionEndMessage | null = null;
+  private endTimer: number = -1;
 
   private heartbeatTimer: number = -1;
   private reconnectTimer: number = -1;
@@ -191,7 +200,7 @@ export class SignalClient {
   onBridgeReady: ((info: BridgeReadyInfo) => void) | null = null;
   onConnectReject: ((info: ConnectRejectInfo) => void) | null = null;
   onSessionEstablished: ((sessionId: string) => void) | null = null;
-  onSessionEnd: ((sessionId: string, reason: string) => void) | null = null;
+  onSessionEnd: ((sessionId: string, reason: string, peerOffline: boolean) => void) | null = null;
   onFatal: ((message: string) => void) | null = null;
 
   constructor(deviceId: string, deviceSecret: string, deviceName: string, ltoken: string) {
@@ -229,6 +238,16 @@ export class SignalClient {
     this.running = false;
     this.registered = false;
     this.clearTimers();
+    if (this.reconnectTimer !== -1) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = -1;
+    }
+    if (this.endTimer !== -1) {
+      clearTimeout(this.endTimer);
+      this.endTimer = -1;
+    }
+    this.pendingEnd = null;
+    this.liveSessionId = '';
     const ws = this.ws;
     this.ws = null;
     if (ws !== null) {
@@ -286,13 +305,37 @@ export class SignalClient {
   }
 
   sendSessionConfirm(sessionId: string): boolean {
+    if (sessionId.length === 0 || this.pendingEnd !== null) return false;
+    this.liveSessionId = sessionId;
+    if (!this.registered) return false;
     const message: SessionConfirmMessage = { type: 'session_confirm', sessionId: sessionId };
     return this.sendJson(message);
   }
 
-  sendSessionEnd(sessionId: string, reason: string): void {
-    const message: SessionEndMessage = { type: 'session_end', sessionId: sessionId, reason: reason };
-    this.sendJson(message);
+  finishSession(sessionId: string, reason: string, failed: boolean): void {
+    this.liveSessionId = '';
+    this.pendingEnd = { type: 'session_end', sessionId: sessionId, reason: reason, failed: failed, ack: false };
+    this.endTimer = setTimeout(() => this.stop(), 20_000);
+    this.flushSessionEnd();
+  }
+
+  private flushSessionEnd(): void {
+    const message = this.pendingEnd;
+    const ws = this.ws;
+    if (!this.registered || ws === null || message === null) return;
+    message.ack = this.supportsSessionEndAck;
+    try {
+      ws.send(JSON.stringify(message), (err: BusinessError, ok: boolean) => {
+        if (this.ws !== ws || this.pendingEnd !== message) return;
+        if ((err !== undefined && err !== null && err.code !== 0) || !ok) {
+          this.handleLost();
+        } else if (!message.ack) {
+          this.stop();
+        }
+      });
+    } catch (_) {
+      this.handleLost();
+    }
   }
 
   private open(): void {
@@ -310,6 +353,7 @@ export class SignalClient {
     const ws = webSocket.createWebSocket();
     this.ws = ws;
     ws.on('open', (err: BusinessError, value: Object) => {
+      if (!this.running || this.ws !== ws) return;
       if (err !== undefined && err !== null && err.code !== 0) {
         hilog.warn(0x0000, 'OsmiumSignal', 'open error %{public}d', err.code);
         this.handleLost();
@@ -328,6 +372,7 @@ export class SignalClient {
       this.startHeartbeat();
     });
     ws.on('message', (err: BusinessError, value: string | ArrayBuffer) => {
+      if (this.ws !== ws) return;
       if (err !== undefined && err !== null && err.code !== 0) {
         return;
       }
@@ -336,12 +381,14 @@ export class SignalClient {
       }
     });
     ws.on('close', (err: BusinessError, value: webSocket.CloseResult) => {
+      if (this.ws !== ws) return;
       hilog.warn(0x0000, 'OsmiumSignal', 'ws close code=%{public}d reason=%{public}s',
         value === undefined || value === null ? -1 : value.code,
         value === undefined || value === null ? '' : value.reason);
       this.handleLost();
     });
     ws.on('error', (err: BusinessError) => {
+      if (this.ws !== ws) return;
       hilog.warn(0x0000, 'OsmiumSignal', 'ws error code=%{public}d msg=%{public}s',
         err === undefined || err === null ? -1 : err.code,
         err === undefined || err === null ? '' : err.message);
@@ -349,6 +396,7 @@ export class SignalClient {
     });
 
     ws.connect(SIGNAL_URL, (err: BusinessError, ok: boolean) => {
+      if (this.ws !== ws) return;
       if (err !== undefined && err !== null && err.code !== 0) {
         hilog.warn(0x0000, 'OsmiumSignal', 'connect fail code=%{public}d msg=%{public}s',
           err.code, err.message);
@@ -394,7 +442,10 @@ export class SignalClient {
         return;
       }
       const now = Date.now();
-      const message: PingMessage = { type: 'ping', clientTs: now };
+      this.flushSessionEnd();
+      const message: PingMessage = {
+        type: 'ping', clientTs: now, sessionIds: this.liveSessionId.length > 0 ? [this.liveSessionId] : []
+      };
       if (this.sendJson(message)) {
         if (!this.awaitingPong) {
           this.awaitingPong = true;
@@ -466,6 +517,15 @@ export class SignalClient {
           }
         }
         this.registered = true;
+        this.supportsSessionEndAck = root.sessionEndAck === true;
+        if (this.pendingEnd !== null) {
+          this.flushSessionEnd();
+          break;
+        }
+        if (this.liveSessionId.length > 0) {
+          const ping: PingMessage = { type: 'ping', clientTs: Date.now(), sessionIds: [this.liveSessionId] };
+          this.sendJson(ping);
+        }
         this.reconnectAttempt = 0;
         this.reconnectDelay = 1000;
         if (this.registerTimer !== -1) {
@@ -524,6 +584,8 @@ export class SignalClient {
       }
       case 'session_established': {
         const sessionId = root.sessionId === undefined ? '' : root.sessionId;
+        if (this.pendingEnd !== null) break;
+        this.liveSessionId = sessionId;
         if (this.onSessionEstablished !== null) {
           this.onSessionEstablished(sessionId);
         }
@@ -531,12 +593,20 @@ export class SignalClient {
       }
       case 'session_end': {
         const sessionId = root.sessionId === undefined ? '' : root.sessionId;
+        if (this.pendingEnd?.sessionId === sessionId) {
+          this.stop();
+          break;
+        }
+        if (this.liveSessionId === sessionId) this.liveSessionId = '';
         const reason = root.reason === undefined ? '' : root.reason;
         if (this.onSessionEnd !== null) {
-          this.onSessionEnd(sessionId, reason);
+          this.onSessionEnd(sessionId, reason, root.peerOffline === true);
         }
         break;
       }
+      case 'session_end_ack':
+        if (this.pendingEnd !== null && this.pendingEnd.sessionId === root.sessionId) this.stop();
+        break;
       case 'connect_reject': {
         const info = new ConnectRejectInfo();
         info.sessionId = root.sessionId === undefined ? '' : root.sessionId;

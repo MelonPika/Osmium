@@ -12,6 +12,14 @@
     <Platform Solution="*|ARM64" Project="ARM64" />
     <Platform Solution="*|x64" Project="x64" />
   </Project>
+  <Project Path="src/Osmium.Update/Osmium.Update.csproj">
+    <Platform Solution="*|ARM64" Project="ARM64" />
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
+  <Project Path="src/Osmium.Updater/Osmium.Updater.csproj">
+    <Platform Solution="*|ARM64" Project="ARM64" />
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
   <Project Path="native/osmium-engine/OsmiumEngine.vcxproj" Id="ce4889c7-a787-35e7-8ca6-a144b7851261">
     <BuildDependency Project="native/deps/sdl3/VisualC/SDL/SDL.vcxproj" />
     <BuildDependency Project="native/deps/opus/opus.vcxproj" />

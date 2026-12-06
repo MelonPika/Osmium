@@ -15,18 +15,21 @@ namespace Osmium.App.Views;
 
 public sealed partial class CloudCaptchaWindow : Window
 {
-    private const string ResultPathHint = "/api/auth/result";
+    private const string ResultPath = "/api/auth/result";
+    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan LongPollThreshold = TimeSpan.FromSeconds(11);
 
     private readonly Uri _captchaUri;
-    private readonly SemaphoreSlim _pollSemaphore = new(1, 1);
+    private readonly SemaphoreSlim _pollWake = new(0, 1);
     private readonly CancellationTokenSource _cts = new();
-    private readonly Func<Task<bool>> _tryConsumePollAsync;
+    private readonly Func<CancellationToken, Task<TimeSpan?>> _pollAsync;
     private bool _finished;
+    private bool _resultNotificationReceived;
 
-    private CloudCaptchaWindow(Uri captchaUri, Func<Task<bool>> tryConsumePollAsync)
+    private CloudCaptchaWindow(Uri captchaUri, Func<CancellationToken, Task<TimeSpan?>> pollAsync)
     {
         _captchaUri = captchaUri;
-        _tryConsumePollAsync = tryConsumePollAsync;
+        _pollAsync = pollAsync;
 
         InitializeComponent();
         ImmersiveWindowHelper.SetCustomTitleBar(this, AppTitleBar);
@@ -44,8 +47,6 @@ public sealed partial class CloudCaptchaWindow : Window
             _finished = true;
             _cts.Cancel();
         };
-
-        _ = InitializeAsync();
     }
 
     private void ApplyLocalization()
@@ -61,64 +62,26 @@ public sealed partial class CloudCaptchaWindow : Window
         AccountService accountService,
         AccountChallengeInfo challenge)
     {
-        Uri captchaUri = accountService.ResolveServiceUri(challenge.CaptchaUrl);
-        return ShowExternalChallengeAsync<AccountApiResult<T>>(
-            captchaUri,
-            async () =>
-            {
-                var result = await accountService.PollChallengeAsync<T>(challenge.PollUrl, challenge.ChallengeSecret);
-                return result.IsPending ? (false, null) : (true, result);
-            });
-    }
-
-    public static async Task<TResult?> ShowExternalChallengeAsync<TResult>(
-        Uri captchaUri,
-        Func<Task<(bool Done, TResult? Result)>> pollOnceAsync)
-    {
-        var tcs = new TaskCompletionSource<TResult?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        CloudCaptchaWindow? window = null;
-
-        async Task<bool> PollOnceWrapperAsync()
+        var tcs = new TaskCompletionSource<AccountApiResult<T>?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var window = new CloudCaptchaWindow(accountService.ResolveServiceUri(challenge.CaptchaUrl), async ct =>
         {
-            var (done, result) = await pollOnceAsync();
-            if (!done) return false;
-
+            long started = Stopwatch.GetTimestamp();
+            var result = await accountService.PollChallengeAsync<T>(challenge.PollUrl, challenge.ChallengeSecret, ct);
+            ct.ThrowIfCancellationRequested();
+            if (result.IsPending)
+                return Stopwatch.GetElapsedTime(started) >= LongPollThreshold ? TimeSpan.Zero : PollInterval;
+            if (result.HttpStatusCode == 0)
+                return PollInterval;
             tcs.TrySetResult(result);
-            if (window != null)
-            {
-                if (window.DispatcherQueue.HasThreadAccess)
-                {
-                    try
-                    {
-                        window.Close();
-                    }
-                    catch
-                    {
-                    }
-                }
-                else
-                {
-                    window.DispatcherQueue.TryEnqueue(() =>
-                    {
-                        try
-                        {
-                            window.Close();
-                        }
-                        catch
-                        {
-                        }
-                    });
-                }
-            }
-
-            return true;
-        }
-
-        window = new CloudCaptchaWindow(captchaUri, PollOnceWrapperAsync);
+            return null;
+        });
         window.Closed += (_, _) => tcs.TrySetResult(default);
         window.Activate();
-
-        return await tcs.Task;
+        int expiresIn = challenge.ExpiresIn > 0 ? Math.Clamp(challenge.ExpiresIn, 30, 1800) : 300;
+        window._cts.CancelAfter(TimeSpan.FromSeconds(expiresIn + 30));
+        _ = window.RunPollLoopAsync(window._cts.Token);
+        _ = window.InitializeAsync();
+        return tcs.Task;
     }
 
     private void ConfigureWindow()
@@ -178,6 +141,7 @@ public sealed partial class CloudCaptchaWindow : Window
         try
         {
             await CaptchaWebView.EnsureCoreWebView2Async();
+            if (_finished) return;
             CaptchaWebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
             CaptchaWebView.CoreWebView2.Settings.IsStatusBarEnabled = false;
             CaptchaWebView.CoreWebView2.Settings.AreDevToolsEnabled = false;
@@ -188,11 +152,10 @@ public sealed partial class CloudCaptchaWindow : Window
         }
         catch
         {
+            if (_finished) return;
             LoadingRing.IsActive = false;
             StatusTextBlock.Text = LocalizationService.GetString("Acc_CaptchaLoadError");
         }
-
-        _ = RunPollLoopAsync(_cts.Token);
     }
 
     private bool IsAllowedNavigationUri(string rawUri)
@@ -217,7 +180,7 @@ public sealed partial class CloudCaptchaWindow : Window
                host == "gsensebot.com" || host.EndsWith(".gsensebot.com", StringComparison.Ordinal);
     }
 
-    private async void OnNavigationStarting(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args)
+    private void OnNavigationStarting(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args)
     {
         if (!IsAllowedNavigationUri(args.Uri))
         {
@@ -226,7 +189,8 @@ public sealed partial class CloudCaptchaWindow : Window
         }
 
         if (Uri.TryCreate(args.Uri, UriKind.Absolute, out var targetUri) &&
-            string.Equals(targetUri.Host, _captchaUri.Host, StringComparison.OrdinalIgnoreCase))
+            Uri.Compare(targetUri, _captchaUri, UriComponents.SchemeAndServer, UriFormat.SafeUnescaped,
+                StringComparison.OrdinalIgnoreCase) == 0)
         {
             if (targetUri.AbsolutePath.EndsWith("/submit", StringComparison.OrdinalIgnoreCase))
             {
@@ -235,32 +199,17 @@ public sealed partial class CloudCaptchaWindow : Window
                 return;
             }
 
-            if (targetUri.AbsolutePath.Contains(ResultPathHint, StringComparison.OrdinalIgnoreCase))
+            if (targetUri.AbsolutePath == ResultPath)
             {
                 args.Cancel = true;
                 StatusTextBlock.Text = LocalizationService.GetString("Acc_CaptchaSubmitting");
                 LoadingRing.IsActive = true;
-                await PollBurstAfterRedirectAsync();
-            }
-        }
-    }
-
-    private async Task PollBurstAfterRedirectAsync()
-    {
-        try
-        {
-            for (int i = 0; i < 6 && !_finished && !_cts.IsCancellationRequested; i++)
-            {
-                if (await TrySinglePollAsync())
+                if (!_resultNotificationReceived && !_finished)
                 {
-                    return;
+                    _resultNotificationReceived = true;
+                    _pollWake.Release();
                 }
-
-                await Task.Delay(250, _cts.Token);
             }
-        }
-        catch (OperationCanceledException)
-        {
         }
     }
 
@@ -270,44 +219,17 @@ public sealed partial class CloudCaptchaWindow : Window
         {
             while (!ct.IsCancellationRequested && !_finished)
             {
-                await Task.Delay(1200, ct);
-                if (await TrySinglePollAsync())
-                {
-                    break;
-                }
+                TimeSpan? delay = await _pollAsync(ct);
+                if (delay is null) break;
+                await _pollWake.WaitAsync(delay.Value, ct);
             }
         }
         catch (OperationCanceledException)
         {
         }
-    }
-
-    private async Task<bool> TrySinglePollAsync()
-    {
-        if (_finished || _cts.IsCancellationRequested) return true;
-        try
-        {
-            await _pollSemaphore.WaitAsync(_cts.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            return true;
-        }
-
-        try
-        {
-            if (_finished || _cts.IsCancellationRequested) return true;
-            bool done = await _tryConsumePollAsync();
-            if (done) _finished = true;
-            return done;
-        }
-        catch
-        {
-            return false;
-        }
         finally
         {
-            _pollSemaphore.Release();
+            if (!_finished) Close();
         }
     }
 

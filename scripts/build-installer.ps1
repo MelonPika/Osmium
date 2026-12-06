@@ -123,7 +123,8 @@ else {
 }
 
 $nativeBinDir = Join-Path $repoRoot "native\bin\$targetPlatform\$Configuration"
-$appOutDir = Join-Path $repoRoot "src\Osmium.App\bin\$targetPlatform\$Configuration\net10.0-windows10.0.26100.0\$targetRid"
+$appProj = Join-Path $repoRoot "src\Osmium.App\Osmium.App.csproj"
+$appProperties = @("/p:Configuration=$Configuration", "/p:Platform=$targetPlatform", "/p:RuntimeIdentifier=$targetRid")
 $installerDir = Join-Path $repoRoot "Osmium.Installer\installer"
 
 function Write-Step {
@@ -275,9 +276,17 @@ if (-not $vsDir) {
 $msbuild = Join-Path $vsDir "MSBuild\Current\Bin\MSBuild.exe"
 if (-not (Test-Path $msbuild)) { Fail "MSBuild.exe was not found under '$vsDir'." }
 $dotnet = Find-DotnetExe
-if (-not $dotnet) { Fail "The .NET SDK ('dotnet') was not found. Install .NET 10 SDK or newer." }
+if (-not $dotnet) { Fail "The .NET SDK ('dotnet') was not found. Install the .NET 11 SDK or newer." }
 $iscc = Find-IsccExe
 if (-not $iscc) { Fail "Inno Setup 6 was not found. Install it with: winget install JRSoftware.InnoSetup" }
+
+$env:DOTNET_NOLOGO = "1"
+$env:DOTNET_CLI_TELEMETRY_OPTOUT = "1"
+$appTarget = & $dotnet msbuild $appProj -nologo -getProperty:TargetDir @appProperties
+if ($LASTEXITCODE -ne 0 -or -not $appTarget) {
+    Fail "Could not evaluate the Osmium.App output directory. Check that the .NET 11 SDK is available."
+}
+$appOutDir = ([string]$appTarget).Trim().TrimEnd('\', '/')
 
 Write-Ok "VS      : $vsDir"
 Write-Ok "dotnet  : $dotnet"
@@ -295,6 +304,11 @@ if ($needsCleanEnv) {
 
 if ($Clean) {
     Write-Step "Cleaning intermediates"
+    $appBinRoot = [IO.Path]::GetFullPath((Join-Path $repoRoot "src\Osmium.App\bin")) + [IO.Path]::DirectorySeparatorChar
+    if (-not [IO.Path]::IsPathRooted($appOutDir) -or
+        -not [IO.Path]::GetFullPath($appOutDir).StartsWith($appBinRoot, [StringComparison]::OrdinalIgnoreCase)) {
+        Fail "The app output directory is outside the project bin directory."
+    }
     foreach ($p in @($nativeBinDir, $appOutDir,
             (Join-Path $repoRoot "src\Osmium.App\obj"),
             (Join-Path $repoRoot "src\Osmium.Core\obj"))) {
@@ -353,13 +367,7 @@ Write-Ok "$($requiredNative.Count) files present in $nativeBinDir"
 
 # 3) Managed app ------------------------------------------------------------
 Write-Step "Building Osmium.App ($targetPlatform/$Configuration)"
-$env:DOTNET_NOLOGO = "1"
-$env:DOTNET_CLI_TELEMETRY_OPTOUT = "1"
-$appProj = Join-Path $repoRoot "src\Osmium.App\Osmium.App.csproj"
-$appArgs = @(
-    "build", $appProj, "-c", $Configuration,
-    "/p:Platform=$targetPlatform", "/p:RuntimeIdentifier=$targetRid", "-v:m"
-)
+$appArgs = @("build", $appProj, "-v:m") + $appProperties
 $code = Invoke-Exe -Exe $dotnet -Arguments $appArgs -WorkingDirectory $repoRoot
 if ($code -ne 0) { Fail "Managed build failed (exit $code)." }
 if (-not (Test-Path (Join-Path $appOutDir "Osmium.exe"))) {
@@ -370,8 +378,11 @@ Write-Ok "Osmium.exe produced"
 # 4) Installer --------------------------------------------------------------
 $version = Get-AppVersion
 $shortSha = Get-ShortCommit
+$osmiumUpdaterBuildId = if ($shortSha) { $shortSha } else { 'local' }
+& (Join-Path $PSScriptRoot 'prepare-windows-update.ps1') -AppDirectory $appOutDir -Runtime $targetRid `
+    -Version $version -BuildId $osmiumUpdaterBuildId -Configuration $Configuration
 Write-Step "Compiling installer (v$version, $installerArch)"
-$isccArgs = @("/DTargetArch=$installerArch", (Join-Path $repoRoot "Osmium.Installer\setup.iss"))
+$isccArgs = @("/DTargetArch=$installerArch", "/DSrcDir=$appOutDir", (Join-Path $repoRoot "Osmium.Installer\setup.iss"))
 $code = Invoke-Exe -Exe $iscc -Arguments $isccArgs -WorkingDirectory $repoRoot -CleanEnvironment:$needsCleanEnv
 if ($code -ne 0) { Fail "Inno Setup compile failed (exit $code)." }
 

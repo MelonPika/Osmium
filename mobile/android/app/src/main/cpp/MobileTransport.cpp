@@ -480,10 +480,9 @@ namespace osmium::mobile
             }
             stunTargets.push_back({h, p, tryBoth});
         };
-        if (m_BackgroundProbe) addStunTarget(stunHost, stunPort, stunPort != 19302);
+        addStunTarget(stunHost, stunPort, stunPort != 19302);
         addStunTarget("stun.chat.bilibili.com", 3478, false);
         addStunTarget("stun.hitv.com", 3478, false);
-        addStunTarget(stunHost, stunPort, stunPort != 19302);
         addStunTarget("stun.miwifi.com", 3478, false);
         addStunTarget("stun.qq.com", 3478, false);
         addStunTarget("stun.cloudflare.com", 3478, false);
@@ -701,6 +700,7 @@ namespace osmium::mobile
                 ob.serverIp = ntohl(source->addr4.sin_addr.s_addr);
                 ob.serverPort = source->port;
                 ob.mappedIp = ntohl(mapped4.sin_addr.s_addr);
+                if (!natpunch::IsValidStunMappedIPv4(ob.mappedIp)) continue;
                 ob.mappedPort = mappedPort;
                 ob.sendSeq = source->sendSeq;
 
@@ -747,7 +747,7 @@ namespace osmium::mobile
                     [&](const natpunch::StunObservation& o) { return o.sendSeq == stunTargets[i].sendSeq; });
                 if (!answered) sendStunTo(i, 0);
             }
-            waitStunReply(totalStunDeadline, 4, true);
+            waitStunReply(totalStunDeadline, static_cast<size_t>(nextSendSeq), true);
         }
 
         if (!natObs.empty())
@@ -1290,7 +1290,7 @@ namespace osmium::mobile
                 const uint16_t h1 = peerSrflxPort != 0 ? peerSrflxPort : peerNatPort;
                 const uint16_t h2 = (peerNatPort != 0 && peerNatPort != h1) ? peerNatPort : 0;
                 const bool needFreshSweep =
-                    !m_PortSweep || attempt == 1 ||
+                    !m_PortSweep || natpunch::RefreshSweepForAttempt(plan, attempt, h1, h2) ||
                     m_SweepHintIp != peerPublicIp || m_SweepHintPort1 != h1 || m_SweepHintPort2 != h2;
                 if (needFreshSweep)
                 {
@@ -1300,7 +1300,10 @@ namespace osmium::mobile
                     }
                     else
                     {
-                        m_PortSweep = std::make_unique<natpunch::PortSweep>(h1, h2);
+                        const bool prioritizeObservedRange =
+                            plan.mode == natpunch::PunchMode::SymToSymHard && peerNat == natpunch::NatKind::SymHard;
+                        m_PortSweep = std::make_unique<natpunch::PortSweep>(
+                            h1, h2, std::vector<uint16_t>{}, prioritizeObservedRange);
                     }
                     m_SweepHintIp = peerPublicIp;
                     m_SweepHintPort1 = h1;
@@ -1333,7 +1336,14 @@ namespace osmium::mobile
         const bool isController = (m_LocalRole == proto::PeerRole::Client);
 
         const uint64_t tStartNonLan = likelySameLan ? 220ULL : 0ULL;
-        const int tStartPlan = likelySameLan ? 380 : ((hasTier2 && m_HasPublicV6) ? 100 : 0);
+        const auto initialPeerPorts = natpunch::InitialPredictedPorts(peerNat, effectivePeerBase, peerNatDelta);
+        const uint64_t predictionEnd = tStartNonLan + natpunch::PredictedPortProbes::kDurationMs;
+        int tStartPlan = likelySameLan ? 380 : ((hasTier2 && m_HasPublicV6) ? 100 : 0);
+        if (!initialPeerPorts.empty() ||
+            (plan.mode == natpunch::PunchMode::SymToCone_SymSide && m_LocalNat.kind == natpunch::NatKind::SymEasy))
+        {
+            tStartPlan = std::max(tStartPlan, static_cast<int>(predictionEnd));
+        }
         const auto sweepStart = static_cast<uint64_t>(natpunch::SweepStartMs(plan));
         punchTimeoutMs = natpunch::PunchTimeoutMs(plan, punchTimeoutMs, tStartPlan, sweepBudget);
         const uint64_t probeDeadline = tStart + static_cast<uint64_t>(std::max(500, punchTimeoutMs));
@@ -1354,7 +1364,6 @@ namespace osmium::mobile
         bool receivedAck = false;
         bool localNominated = false;
         bool peerNominated = false;
-        bool earlyDataReady = false;
         bool planSocketsOpened = false;
         bool unknownNeighborSent = false;
         int bestTier = 99;
@@ -1363,6 +1372,7 @@ namespace osmium::mobile
         int bestSock = -1;
         size_t nextBackgroundCandidate = 0;
         uint64_t lastSprayMs = 0;
+        natpunch::PredictedPortProbes initialPortProbes;
         natpunch::PredictedPortProbes predictedProbes;
         size_t predictedSocket = 0;
         int anchorWave0Count = 0;
@@ -1404,7 +1414,7 @@ namespace osmium::mobile
         {
             uint64_t now = NowMillis();
             if (now >= deadline) break;
-            if (peerNominated || earlyDataReady) break;
+            if (peerNominated) break;
             if (ackGraceDeadline > 0 && now >= ackGraceDeadline) break;
 
             if (isController && receivedAck && !localNominated &&
@@ -1414,6 +1424,15 @@ namespace osmium::mobile
             }
 
             uint64_t elapsed = now - tStart;
+            const bool predictingPorts = !initialPeerPorts.empty() && elapsed < predictionEnd;
+            if (predictingPorts && elapsed >= tStartNonLan && !receivedAck)
+            {
+                initialPortProbes.SendDue(initialPeerPorts, elapsed - tStartNonLan, [&](uint16_t port)
+                {
+                    sprayDst4->sin_port = htons(port);
+                    RawSendTo(m_Sock4, sprayDst, sizeof(sockaddr_in), punchPkt, sizeof(punchPkt));
+                });
+            }
             const uint64_t blastInterval = m_BackgroundProbe ? 100ULL :
                 (likelySameLan && elapsed < 240ULL) ? 15ULL
                 : (elapsed < 350ULL ? 25ULL : (elapsed < 1000ULL ? 45ULL : 80ULL));
@@ -1427,6 +1446,8 @@ namespace osmium::mobile
                     const auto& cand = peerCandidates[(nextBackgroundCandidate + i) % peerCandidates.size()];
                     if (cand.tier > 1 && elapsed < tStartNonLan) continue;
                     if (cand.tier == 2 && m_Sock6 < 0) continue;
+                    if (predictingPorts && cand.tier == 3 && cand.type != "pub4" && cand.addr.ss_family == AF_INET &&
+                        reinterpret_cast<const sockaddr_in*>(&cand.addr)->sin_addr.s_addr == peerPublicIp) continue;
                     if (receivedAck && cand.tier > bestTier) continue;
                     if (localNominated && cand.tier == bestTier) continue;
                     if (cand.addr.ss_family == AF_INET6)
@@ -1496,6 +1517,7 @@ namespace osmium::mobile
             {
                 lastNominateMs = now;
                 RawSendTo(bestSock, bestPeer, bestPeerLen, punchNomPkt, sizeof(punchNomPkt));
+                RawSendTo(bestSock, bestPeer, bestPeerLen, punchPkt, sizeof(punchPkt));
             }
 
             if (!plan.IsDefault() && !receivedAck && elapsed >= static_cast<uint64_t>(tStartPlan))
@@ -1795,18 +1817,6 @@ namespace osmium::mobile
                         const auto type = static_cast<proto::WireMsgType>(buf[5]);
                         const uint64_t rxNow = NowMillis();
 
-                        // Only a token-checked ACK can select a path. Early data can finish
-                        // nomination on the already confirmed pair.
-                        if (receivedAck && rs == bestSock && IsSameAddr(from, bestPeer) &&
-                            (type == proto::WireMsgType::EncryptedData || type == proto::WireMsgType::PlainData) &&
-                            static_cast<size_t>(n) >= sizeof(proto::EncryptedFrameHeader) &&
-                            buf[16] == static_cast<uint8_t>(RemoteRole()))
-                        {
-                            earlyDataReady = true;
-                            RawSendTo(rs, from, fromLen, punchNomPkt, sizeof(punchNomPkt));
-                            break;
-                        }
-
                         if ((type == proto::WireMsgType::Punch || type == proto::WireMsgType::PunchAck) &&
                             std::memcmp(buf + 8, m_SessionToken, 16) == 0 &&
                             buf[6] == static_cast<uint8_t>(RemoteRole()))
@@ -1848,7 +1858,8 @@ namespace osmium::mobile
 
                             const bool replyNom =
                                 localNominated && rs == bestSock && IsSameAddr(from, bestPeer);
-                            if (!replyNom) RawSendTo(rs, from, fromLen, punchAckPkt, sizeof(punchAckPkt));
+                            if (!replyNom && (type == proto::WireMsgType::Punch || !isController))
+                                RawSendTo(rs, from, fromLen, punchAckPkt, sizeof(punchAckPkt));
 
                             if (!receivedPunch || (!receivedAck && tier < bestTier))
                             {
@@ -1893,24 +1904,17 @@ namespace osmium::mobile
                                             : std::min(tStart + 220ULL, rxNow + 100ULL);
                                     }
                                 }
-                                else if (ackGraceDeadline == 0)
+                                else
                                 {
-                                    if (bestTier == 1)
-                                    {
-                                        ackGraceDeadline = rxNow + 180;
-                                    }
-                                    else
-                                    {
-                                        const uint64_t confirmationLimit = probeDeadline + natpunch::kMaxWanNominationGraceMs;
-                                        ackGraceDeadline = (std::min)(rxNow + natpunch::NominationGraceMs(bestTier, rxNow - tStart),
-                                                                      confirmationLimit);
-                                        deadline = (std::max)(deadline, ackGraceDeadline);
-                                    }
+                                    const uint64_t confirmationLimit = probeDeadline + natpunch::kMaxWanNominationGraceMs;
+                                    const uint64_t responseDeadline = (std::min)(
+                                        rxNow + natpunch::NominationGraceMs(bestTier, rxNow - tStart), confirmationLimit);
+                                    deadline = (std::max)(deadline, responseDeadline);
                                 }
                             }
                         }
                     }
-                    if (peerNominated || earlyDataReady || (ackGraceDeadline > 0 && NowMillis() >= ackGraceDeadline))
+                    if (peerNominated || (ackGraceDeadline > 0 && NowMillis() >= ackGraceDeadline))
                     {
                         break;
                     }
@@ -1919,8 +1923,9 @@ namespace osmium::mobile
         }
 
         if (m_Closed.load(std::memory_order_acquire) || IsHostCancelled()) return false;
-        if (!receivedAck || bestSock < 0)
+        if (!peerNominated || bestSock < 0 || m_ProbeCancelled.load())
         {
+            CloseExtraSockets();
             const std::string peerTypeSummary = SummarizeCandidateTypes(peerCandidates);
             const size_t sweepSockMul = (plan.mode == natpunch::PunchMode::SymToCone_ConeSide)
                                             ? 1U
@@ -2957,7 +2962,7 @@ namespace osmium::mobile
                 }
                 if (wireType == proto::WireMsgType::PunchAck)
                 {
-                    if ((wireBuf[7] & natpunch::kPunchFlagNominate) == 0 &&
+                    if (((wireBuf[7] & natpunch::kPunchFlagNominate) == 0 || m_LocalRole == proto::PeerRole::Host) &&
                         std::memcmp(wireBuf + 8, m_SessionToken, 16) == 0 &&
                         wireBuf[6] == static_cast<uint8_t>(RemoteRole()))
                     {

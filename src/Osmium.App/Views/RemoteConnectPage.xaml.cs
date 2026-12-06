@@ -231,10 +231,9 @@ public sealed partial class RemoteConnectPage : Page
             var s = App.Engine.SettingsService.Settings;
             var id = App.Engine.SettingsService.Identity;
             bool isHostControlled = App.Engine.Coordinator.IsHostStreaming;
-            bool isClientControlling = App.Engine.Coordinator.IsClientSessionActive;
 
             AllowRemoteSwitch.IsOn = App.Engine.Coordinator.EffectiveAllowRemoteControl;
-            AllowRemoteSwitch.IsEnabled = !isHostControlled && !isClientControlling;
+            AllowRemoteSwitch.IsEnabled = !isHostControlled;
             MyDeviceIdText.Text = id.FormattedDeviceId;
 
             int methodIdx = (id.UseFixedAccessCode && !string.IsNullOrWhiteSpace(id.FixedAccessCode))
@@ -300,7 +299,7 @@ public sealed partial class RemoteConnectPage : Page
 
     private async void AllowRemoteSwitch_Toggled(object sender, RoutedEventArgs e)
     {
-        if (_isInitializing || App.Engine.Coordinator.IsHostStreaming || App.Engine.Coordinator.IsClientSessionActive)
+        if (_isInitializing || App.Engine.Coordinator.IsHostStreaming)
             return;
         App.Engine.SettingsService.Settings.AllowRemoteControl = AllowRemoteSwitch.IsOn;
         App.Engine.SettingsService.SaveSettings();

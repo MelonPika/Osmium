@@ -73,7 +73,6 @@ public sealed partial class RemoteConnectPage : Page
     {
         if (e.Key == VirtualKey.Enter &&
             CanInitiateRemote &&
-            !App.Engine.Coordinator.IsHostStreaming &&
             App.Engine.Coordinator.RemainingConnectCooldownMs <= 0)
         {
             _ = StartConnectAsync();
@@ -85,8 +84,7 @@ public sealed partial class RemoteConnectPage : Page
 
     private async Task StartConnectAsync()
     {
-        if (_isConnecting || App.Engine.Coordinator.IsHostStreaming ||
-            App.Engine.Coordinator.RemainingConnectCooldownMs > 0)
+        if (_isConnecting || App.Engine.Coordinator.RemainingConnectCooldownMs > 0)
         {
             UpdateConnectButtonState();
             return;

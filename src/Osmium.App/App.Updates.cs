@@ -57,7 +57,7 @@ public partial class App
                 return;
             }
 
-            _ = CheckForUpdateAsync();
+            if (!Program.StartupUpdateChecked) _ = CheckForUpdateAsync();
         });
     }
 

@@ -2241,4 +2241,54 @@ class AppLocalizationsZh extends AppLocalizations {
   ) {
     return '本机 :$localPort → $targetAddress:$targetPort';
   }
+
+  @override
+  String touchLayoutLimit(int limit) => '最多可保存${limit}个方案。';
+
+  @override
+  String get touchLayoutTooLarge => '每个方案不得超过16KB。';
+
+  @override
+  String get touchLayoutButtonLimit => '每个方案最多100个控件。';
+
+  @override
+  String get touchLayoutsOffline => '暂时无法连接云端，仍可使用本机保存的方案。';
+
+  @override
+  String get touchLayoutsConflict => '已同步最新方案，请重新应用本次修改。';
+
+  @override
+  String get touchLayoutsSaveFailed => '方案保存失败，请重试。';
+
+  @override
+  String get touchLayoutsSync => '刷新云端方案';
+
+  @override
+  String get touchLayoutsOnDevice => '导入本机方案';
+
+  @override
+  String get touchLayoutsMy => '我的方案';
+
+  @override
+  String get touchLayoutsBuiltIn => '内置方案';
+
+  @override
+  String get touchLayoutsSearch => '搜索方案';
+
+  @override
+  String touchLayoutsCount(int count, int limit) {
+    return '$count/${limit}个方案';
+  }
+
+  @override
+  String get touchLayoutsNone => '没有匹配的方案';
+
+  @override
+  String get touchLayoutToggle => '点按锁定或松开';
+
+  @override
+  String get touchLayoutAimDrag => '按住时可拖动视角';
+
+  @override
+  String get touchLayoutConfirmDelete => '删除此方案？';
 }

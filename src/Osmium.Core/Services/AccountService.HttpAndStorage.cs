@@ -276,8 +276,12 @@ public sealed partial class AccountService : IDisposable
             return UnauthorizedResult<T>();
         }
 
-        for (int attempt = 0; attempt < 2; attempt++)
+        string accountId = CurrentUserId;
+        bool rotatedToken = false;
+        bool solvedCaptcha = false;
+        for (int attempt = 0; attempt < 3; attempt++)
         {
+            if (CurrentUserId != accountId) return UnauthorizedResult<T>();
             string usedLtoken = _ltoken;
             var raw = await SendWithTransientRetryAsync(() =>
             {
@@ -291,13 +295,21 @@ public sealed partial class AccountService : IDisposable
                 return NetworkErrorResult<T>();
             }
 
-            if (raw.StatusCode == 403 && attempt == 0 && IsLoggedIn)
+            if (raw.StatusCode == 403 && !rotatedToken && IsLoggedIn)
             {
+                rotatedToken = true;
                 var rotate = await RotateLtokenInternalAsync(usedLtoken);
                 if (rotate.Ok) continue;
             }
 
-            return ParseEnvelope<T>(raw.StatusCode, raw.Body, raw.RetryAfter);
+            var result = ParseEnvelope<T>(raw.StatusCode, raw.Body, raw.RetryAfter);
+            if (method == HttpMethod.Get && !solvedCaptcha && result.RequiresCaptcha &&
+                SolveReadCaptchaAsync is { } solve && await solve(result.Challenge!))
+            {
+                solvedCaptcha = true;
+                continue;
+            }
+            return CurrentUserId == accountId ? result : UnauthorizedResult<T>();
         }
 
         return UnauthorizedResult<T>();
@@ -316,7 +328,8 @@ public sealed partial class AccountService : IDisposable
 
     private async Task<RawHttpResponse> SendWithTransientRetryAsync(
         Func<HttpRequestMessage> requestFactory,
-        bool retryOnTransientFailure)
+        bool retryOnTransientFailure,
+        CancellationToken cancellationToken = default)
     {
         int maxRetries = retryOnTransientFailure ? TransientRetryDelays.Length : 0;
         for (int attempt = 0; attempt <= maxRetries; attempt++)
@@ -324,8 +337,8 @@ public sealed partial class AccountService : IDisposable
             try
             {
                 using var req = requestFactory();
-                using var resp = await _httpClient.SendAsync(req);
-                string body = await resp.Content.ReadAsStringAsync();
+                using var resp = await _httpClient.SendAsync(req, cancellationToken);
+                string body = await resp.Content.ReadAsStringAsync(cancellationToken);
 
                 bool isStructuredJson = !string.IsNullOrWhiteSpace(body) && body.TrimStart().StartsWith('{');
                 if (attempt < maxRetries &&
@@ -333,7 +346,7 @@ public sealed partial class AccountService : IDisposable
                     resp.StatusCode is HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable
                         or HttpStatusCode.GatewayTimeout)
                 {
-                    await Task.Delay(TransientRetryDelays[attempt]);
+                    await Task.Delay(TransientRetryDelays[attempt], cancellationToken);
                     continue;
                 }
 
@@ -346,7 +359,11 @@ public sealed partial class AccountService : IDisposable
             }
             catch (HttpRequestException) when (attempt < maxRetries)
             {
-                await Task.Delay(TransientRetryDelays[attempt]);
+                await Task.Delay(TransientRetryDelays[attempt], cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch
             {

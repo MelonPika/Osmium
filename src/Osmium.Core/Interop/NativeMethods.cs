@@ -668,6 +668,10 @@ public static partial class NativeMethods
 
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void Osmium_HostSetVirtualKeyboardPermission(IntPtr hostHandle, int allowed);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial int Osmium_HostSendAuxData(IntPtr hostHandle, byte[] data, int length);
 
     public static int Osmium_StartClientEmbedded(
@@ -752,8 +756,30 @@ public static partial class NativeMethods
 
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void Osmium_ClientSendKeyboardKey(
+        IntPtr clientHandle, ushort scanCode, ushort vkCode, int edge, int mapping);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void Osmium_ClientResetKeyboard(IntPtr clientHandle);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void Osmium_ClientPreferVirtualKeyboard(IntPtr clientHandle, int preferred);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void Osmium_ClientSendUnicodeText(
+        IntPtr clientHandle, [MarshalUsing(CountElementName = nameof(length))] byte[] text, int length);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial void Osmium_ClientSendMouseMove(IntPtr clientHandle, int isAbsolute, float xOrDeltaX,
         float yOrDeltaY);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void Osmium_ClientSetMouseMotionMode(IntPtr clientHandle, int isAbsolute);
 
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]

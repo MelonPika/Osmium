@@ -883,6 +883,8 @@ class AppController extends ChangeNotifier {
         return '目标目录中未找到有效的可执行二进制文件';
       case OsmiumErrorCode.selfConnect:
         return '无法对当前设备发起远程控制';
+      case OsmiumErrorCode.reverseSession:
+        return reverseSessionMessage;
       case OsmiumErrorCode.accountLocked:
         return '账号已锁定，请先解锁';
       case OsmiumErrorCode.accountAuthRequired:
@@ -919,6 +921,14 @@ class AppController extends ChangeNotifier {
     final targetId = DeviceIdentity.normalizeDeviceId(app.deviceId);
     final peer = findAccountDevice(targetId);
     final displayName = peer?.displayName ?? app.deviceName;
+    if (host.isControlledByDevice(targetId)) {
+      return (
+        ok: false,
+        message: reverseSessionMessage,
+        deviceName: displayName,
+        cancelled: false,
+      );
+    }
     if (peer == null) {
       return (
         ok: false,

@@ -58,41 +58,107 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private Task<bool> ConfirmIncomingConnectionOnUiAsync(IncomingConnectEventArgs args)
+    private Task<bool> ConfirmIncomingConnectionOnUiAsync(IncomingConnectEventArgs args, CancellationToken cancellation)
     {
-        var tcs = new TaskCompletionSource<bool>();
-        DispatcherQueue.TryEnqueue(async () =>
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!DispatcherQueue.TryEnqueue(async () =>
         {
             try
             {
-                if (_isHiddenInTray) RestoreFromTray();
-                for (int i = 0; i < 15 && Content.XamlRoot == null; i++) await Task.Delay(30);
-
+                cancellation.ThrowIfCancellationRequested();
+                string title = LocalizationService.GetString("Dialog_IncomingTitle");
                 string body = LocalizationService.Format(
                     "Dialog_IncomingBody",
                     args.ClientName,
                     DeviceIdentity.FormatDeviceId(args.ClientDeviceId),
                     args.ObservedClientIp);
 
+                if (App.Engine.Coordinator.IsClientSessionActive)
+                {
+                    tcs.TrySetResult(await ConfirmIncomingInSeparateWindowAsync(title, body, cancellation));
+                    return;
+                }
+
+                if (_isHiddenInTray) RestoreFromTray();
+                for (int i = 0; i < 15 && Content.XamlRoot == null; i++) await Task.Delay(30, cancellation);
+
                 var dlg = new ContentDialog
                 {
                     XamlRoot = Content.XamlRoot,
                     RequestedTheme = RootShellGrid.RequestedTheme,
-                    Title = LocalizationService.GetString("Dialog_IncomingTitle"),
+                    Title = title,
                     Content = body,
                     PrimaryButtonText = LocalizationService.GetString("Dialog_Allow"),
                     CloseButtonText = LocalizationService.GetString("Dialog_Deny"),
                     DefaultButton = ContentDialogButton.Primary
                 };
+                using var registration = cancellation.Register(() => DispatcherQueue.TryEnqueue(() => dlg.Hide()));
+                cancellation.ThrowIfCancellationRequested();
                 var res = await dlg.ShowAsync();
-                tcs.TrySetResult(res == ContentDialogResult.Primary);
+                tcs.TrySetResult(!cancellation.IsCancellationRequested && res == ContentDialogResult.Primary);
             }
             catch
             {
                 tcs.TrySetResult(false);
             }
-        });
+        }))
+        {
+            tcs.TrySetResult(false);
+        }
+
         return tcs.Task;
+    }
+
+    private async Task<bool> ConfirmIncomingInSeparateWindowAsync(string title, string message,
+        CancellationToken cancellation)
+    {
+        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allow = new Button { Content = LocalizationService.GetString("Dialog_Allow") };
+        var deny = new Button { Content = LocalizationService.GetString("Dialog_Deny") };
+        allow.Click += (_, _) => answer.TrySetResult(!cancellation.IsCancellationRequested);
+        deny.Click += (_, _) => answer.TrySetResult(false);
+
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8,
+            Children = { allow, deny }
+        };
+        var body = new StackPanel
+        {
+            RequestedTheme = RootShellGrid.RequestedTheme,
+            Padding = new Thickness(24),
+            Spacing = 20,
+            Children = { new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap }, actions }
+        };
+        var prompt = new Window { Title = title, Content = body };
+        bool closed = false;
+        prompt.Closed += (_, _) =>
+        {
+            closed = true;
+            answer.TrySetResult(false);
+        };
+        deny.Loaded += (_, _) => deny.Focus(FocusState.Programmatic);
+        using var registration = cancellation.Register(() => answer.TrySetResult(false));
+        try
+        {
+            if (prompt.AppWindow.Presenter is OverlappedPresenter presenter)
+            {
+                presenter.IsAlwaysOnTop = true;
+                presenter.IsMaximizable = false;
+                presenter.IsMinimizable = false;
+            }
+
+            WindowManagerHelper.ResizeWithDpi(prompt.AppWindow, prompt, 460, 250);
+            WindowManagerHelper.CenterWindowOnScreen(prompt.AppWindow);
+            if (!cancellation.IsCancellationRequested) prompt.Activate();
+            return await answer.Task;
+        }
+        finally
+        {
+            if (!closed) prompt.Close();
+        }
     }
 
     private Task<bool> ConfirmShellOnUiAsync(string peer, CancellationToken cancellation) =>

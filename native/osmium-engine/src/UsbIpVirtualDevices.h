@@ -96,6 +96,10 @@ namespace osmium
         /// leaving the host mouse mode cannot leave a button stuck down (#40).
         void ReleaseVirtualMouseButtons();
 
+        bool StartVirtualKeyboard();
+        bool HasActiveKeyboardConsumer() const { return m_KeyboardActive.load() && m_KeyboardHidReady.load(); }
+        bool PushKeyboardKey(uint8_t usage, bool isDown);
+
         bool SetVirtualMicEnabled(bool enabled);
         bool IsVirtualMicActive() const { return m_MicActive.load(); }
         void PushMicPcm48kStereo(const int16_t* samples, size_t frameCount);
@@ -115,7 +119,7 @@ namespace osmium
     private:
         struct PendingMouseSubmit;
         class VirtualDeviceBase;
-        class HidMouseDevice;
+        class HidInputDevice;
         class XusbGamepadDevice;
         class Uac1AudioBase;
         class UacMicDevice;
@@ -124,7 +128,7 @@ namespace osmium
         void AcceptLoop();
         void HandleClientSocket(SOCKET clientSock);
 
-        bool AttachBusId(const char* busId, bool lowLatency, int& outPort);
+        bool AttachBusId(const char* busId, bool lowLatency, int& outPort, bool allowDriverInstall = true);
         void DetachPort(int& ioPort);
         void DetachAllOsmiumPorts();
 
@@ -134,6 +138,7 @@ namespace osmium
         static bool SetDefaultAudioEndpoint(const std::wstring& deviceId);
 
         std::atomic<bool> m_ServerRunning{false};
+        std::mutex m_ServerMutex;
         SOCKET m_ListenSock = INVALID_SOCKET;
         uint16_t m_ListenPort = 0;
         std::thread m_AcceptThread;
@@ -143,23 +148,28 @@ namespace osmium
         std::unordered_set<SOCKET> m_ConnSockets;
 
         std::mutex m_DeviceMutex;
-        HidMouseDevice* m_MouseDev = nullptr;
+        HidInputDevice* m_MouseDev = nullptr;
+        HidInputDevice* m_KeyboardDev = nullptr;
         UacMicDevice* m_MicDev = nullptr;
         UacSpeakerDevice* m_SpeakerDev = nullptr;
         XusbGamepadDevice* m_GamepadDevs[kMaxVirtualGamepads]{};
 
         int m_MousePort = 0;
+        int m_KeyboardPort = 0;
         int m_MicPort = 0;
         int m_SpeakerPort = 0;
         int m_GamepadPorts[kMaxVirtualGamepads]{};
 
         std::atomic<bool> m_MouseActive{false};
         std::atomic<bool> m_MouseHidReady{false};
+        std::atomic<bool> m_KeyboardActive{false};
+        std::atomic<bool> m_KeyboardHidReady{false};
+        std::mutex m_KeyboardAttachMutex;
         std::atomic<bool> m_MicActive{false};
         std::atomic<bool> m_SpeakerActive{false};
         std::atomic<bool> m_GamepadActive[kMaxVirtualGamepads]{};
         std::atomic<uint16_t> m_GamepadRumble[kMaxVirtualGamepads]{};
-        std::atomic<uint8_t> m_MouseButtons{0};
+        uint8_t m_MouseButtons = 0;
 
         std::mutex m_GamepadAttachMutex;
         uint64_t m_GamepadRetryAfterMs[kMaxVirtualGamepads]{};

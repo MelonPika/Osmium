@@ -368,6 +368,8 @@
   <data name="Home_SystemServiceEnableBtn" xml:space="preserve"><value>Enable Now</value></data>
   <data name="Host_RowAllowDriverMgmt" xml:space="preserve"><value>Allow remote virtual driver install / uninstall</value></data>
   <data name="Host_RowAllowDriverMgmtDesc" xml:space="preserve"><value>Allow connected controller to deploy or remove virtual drivers on this host</value></data>
+  <data name="Host_RowAllowVirtualKeyboard" xml:space="preserve"><value>Allow virtual keyboard</value></data>
+  <data name="Host_RowAllowVirtualKeyboardDesc" xml:space="preserve"><value>Allow new remote control sessions to use the virtual keyboard when its driver is installed</value></data>
   <data name="Host_RowRequireDriverConfirm" xml:space="preserve"><value>Require local confirmation before remote driver change</value></data>
   <data name="Host_RowRequireDriverConfirmDesc" xml:space="preserve"><value>Show an explicit confirmation dialog on this PC before approving remote driver install/uninstall</value></data>
   <data name="Dialog_DriverConfirmTitle" xml:space="preserve"><value>Remote Driver Security Prompt</value></data>
@@ -465,6 +467,7 @@
   <data name="Session_ToastLinkRestored" xml:space="preserve"><value>Connection restored</value></data>
   <data name="Session_LinkLostReason" xml:space="preserve"><value>connection did not recover within {0} seconds</value></data>
   <data name="Session_ToastCursorCaptured" xml:space="preserve"><value>Cursor locked to host virtual mouse - Press Ctrl+Alt+Shift+M to release</value></data>
+  <data name="Session_ToastSmartCursorCaptured" xml:space="preserve"><value>Relative mouse active. Press Ctrl+Alt+Shift+M to release.</value></data>
   <data name="Session_ToastDriverInstallSent" xml:space="preserve"><value>Requested remote virtual driver install...</value></data>
   <data name="Session_ToastDriverUninstallSent" xml:space="preserve"><value>Requested remote virtual driver uninstall...</value></data>
   <data name="Session_ToastDebugCopied" xml:space="preserve"><value>Diagnostics copied to clipboard</value></data>
@@ -496,8 +499,9 @@
   <data name="Session_OsdCodecFmt" xml:space="preserve"><value>Codec: {0} / {1} - {2} {3}</value></data>
   <data name="Session_OsdMouseVirtual" xml:space="preserve"><value>Host Virtual Mouse</value></data>
   <data name="Session_OsdMouseSmartVirtual" xml:space="preserve"><value>Smart Virtual</value></data>
-  <data name="Session_OsdMouseSmartSoftware" xml:space="preserve"><value>Smart (drawn cursor)</value></data>
-  <data name="Session_OsdMouseSmartController" xml:space="preserve"><value>Smart Controller</value></data>
+  <data name="Session_OsdMouseSmartRelative" xml:space="preserve"><value>Smart (relative)</value></data>
+  <data name="Session_OsdMouseSmartConfined" xml:space="preserve"><value>Smart (confined pointer)</value></data>
+  <data name="Session_OsdMouseSmartController" xml:space="preserve"><value>Smart (pointer)</value></data>
   <data name="Session_OsdMouseController" xml:space="preserve"><value>Controller Mouse</value></data>
   <data name="Session_OsdMouseFmt" xml:space="preserve"><value>Mouse Mode: {0}</value></data>
   <data name="Session_OsdPeerFmt" xml:space="preserve"><value>Peer: {0}</value></data>
@@ -563,7 +567,7 @@
   <data name="Acc_SubmitReset" xml:space="preserve"><value>Reset Password</value></data>
   <data name="Acc_TabProfile" xml:space="preserve"><value>Profile &amp; Security</value></data>
   <data name="Acc_TabDevices" xml:space="preserve"><value>Logged-in Devices</value></data>
-  <data name="Acc_TabHistory" xml:space="preserve"><value>30-Day Login History</value></data>
+  <data name="Acc_TabHistory" xml:space="preserve"><value>Login history (past year)</value></data>
   <data name="Acc_RowAvatar" xml:space="preserve"><value>Avatar</value></data>
   <data name="Acc_ChangeAvatarBtn" xml:space="preserve"><value>Change Avatar</value></data>
   <data name="Acc_SaveBtn" xml:space="preserve"><value>Save</value></data>
@@ -582,7 +586,9 @@
   <data name="Acc_LogoutRevokeAllCheck" xml:space="preserve"><value>Also sign out of all other devices</value></data>
   <data name="Acc_DeleteAccountBtn" xml:space="preserve"><value>Delete Account</value></data>
   <data name="Acc_RemoveDeviceBtn" xml:space="preserve"><value>Remove Device</value></data>
-  <data name="Acc_HistoryEmpty" xml:space="preserve"><value>No login records in the last 30 days</value></data>
+  <data name="Acc_HistoryEmpty" xml:space="preserve"><value>No login records in the past year</value></data>
+  <data name="Acc_PreviousPage" xml:space="preserve"><value>Previous page</value></data>
+  <data name="Acc_NextPage" xml:space="preserve"><value>Next page</value></data>
   <data name="Acc_OtpSentFmt" xml:space="preserve"><value>Verification code sent to {0}; valid for 10 minutes</value></data>
   <data name="Acc_MsgLoginSuccess" xml:space="preserve"><value>Signed in successfully</value></data>
   <data name="Acc_MsgRegisterSuccess" xml:space="preserve"><value>Account created and signed in</value></data>
@@ -631,6 +637,7 @@
   <data name="Conn_TargetOffline" xml:space="preserve"><value>Target device is currently offline</value></data>
   <data name="Conn_TargetRemoteDisabled" xml:space="preserve"><value>Target device has disabled remote control</value></data>
   <data name="Conn_SelfConnect" xml:space="preserve"><value>Cannot connect to this device itself</value></data>
+  <data name="Conn_ReverseSession" xml:space="preserve"><value>This device is currently controlling yours. Disconnect that session first.</value></data>
   <data name="Conn_RejectedCode" xml:space="preserve"><value>Connection rejected - {0}</value></data>
   <data name="Assist_LoginRequiredHint" xml:space="preserve"><value>Sign in to initiate remote control</value></data>
   <data name="Assist_GoLoginBtn" xml:space="preserve"><value>Sign In</value></data>
@@ -763,6 +770,16 @@
   <data name="Session_MenuFps" xml:space="preserve"><value>Frame Rate</value></data>
   <data name="Session_HdrUnavailableShort" xml:space="preserve"><value>Unavailable</value></data>
   <data name="Session_MenuMouse" xml:space="preserve"><value>Mouse &amp; Input</value></data>
+  <data name="Session_MenuKeyboard" xml:space="preserve"><value>Keyboard</value></data>
+  <data name="Session_KeyboardPhysical" xml:space="preserve"><value>Physical key positions</value></data>
+  <data name="Session_KeyboardLayout" xml:space="preserve"><value>Key symbols with host layout</value></data>
+  <data name="Session_KeyboardSendText" xml:space="preserve"><value>Send text</value></data>
+  <data name="Session_KeyboardSend" xml:space="preserve"><value>Send</value></data>
+  <data name="Session_VirtualKeyboard" xml:space="preserve"><value>Use virtual keyboard</value></data>
+  <data name="Session_VirtualKeyboardPreparing" xml:space="preserve"><value>Preparing virtual keyboard</value></data>
+  <data name="Session_VirtualKeyboardActive" xml:space="preserve"><value>Virtual keyboard active</value></data>
+  <data name="Session_VirtualKeyboardUnavailable" xml:space="preserve"><value>Virtual keyboard unavailable, using standard input</value></data>
+  <data name="Session_FullscreenShortcut" xml:space="preserve"><value>Ctrl+Alt+Shift+F</value></data>
   <data name="Session_MenuAudio" xml:space="preserve"><value>Audio</value></data>
   <data name="Session_MenuTools" xml:space="preserve"><value>Tools &amp; Drivers</value></data>
   <data name="Session_MenuMore" xml:space="preserve"><value>More</value></data>
@@ -901,8 +918,8 @@
   <data name="Power_RowNicInfoTitle" xml:space="preserve"><value>Detected Network Adapter</value></data>
   <data name="Power_RowBiosTipTitle" xml:space="preserve"><value>Remote Wake Notes</value></data>
   <data name="Power_RowBiosTipDesc" xml:space="preserve"><value>Remote wake requires Wake-on-LAN or PCIe wake enabled in your motherboard BIOS. Across different networks, another online device signed into the same account on the target LAN is needed to relay the wake signal. Enabling system service auto-start under General is also recommended so you can connect right from the lock screen.</value></data>
-  <data name="Acc_TabRemoteHistory" xml:space="preserve"><value>30-Day Remote History</value></data>
-  <data name="Acc_RemoteHistoryEmpty" xml:space="preserve"><value>No remote control records in the last 30 days</value></data>
+  <data name="Acc_TabRemoteHistory" xml:space="preserve"><value>Remote history (past year)</value></data>
+  <data name="Acc_RemoteHistoryEmpty" xml:space="preserve"><value>No remote control records in the past year</value></data>
   <data name="Acc_RemoteRoleSameAccount" xml:space="preserve"><value>Same Account</value></data>
   <data name="Acc_RemoteRoleController" xml:space="preserve"><value>Outgoing</value></data>
   <data name="Acc_RemoteRoleHost" xml:space="preserve"><value>Incoming</value></data>
@@ -1356,4 +1373,16 @@
   <data name="Gamepad_LabelX" xml:space="preserve"><value>X</value></data>
   <data name="Gamepad_LabelY" xml:space="preserve"><value>Y</value></data>
   <data name="Shell_TerminalLabel" xml:space="preserve"><value>Remote terminal</value></data>
+  <data name="FastUpdate_Title" xml:space="preserve"><value>Osmium Updater</value></data>
+  <data name="FastUpdate_Starting" xml:space="preserve"><value>Preparing the update</value></data>
+  <data name="FastUpdate_Version" xml:space="preserve"><value>Version {0}</value></data>
+  <data name="FastUpdate_Downloading" xml:space="preserve"><value>Downloading and assembling update files</value></data>
+  <data name="FastUpdate_Verifying" xml:space="preserve"><value>Verifying all application files</value></data>
+  <data name="FastUpdate_Repairing" xml:space="preserve"><value>Repairing missing or damaged files</value></data>
+  <data name="FastUpdate_Installing" xml:space="preserve"><value>Installing the update</value></data>
+  <data name="FastUpdate_Waiting" xml:space="preserve"><value>Waiting for Osmium to become idle</value></data>
+  <data name="FastUpdate_Cancel" xml:space="preserve"><value>Cancel and exit</value></data>
+  <data name="FastUpdate_Cancelling" xml:space="preserve"><value>Exiting safely</value></data>
+  <data name="FastUpdate_Retry" xml:space="preserve"><value>Retry</value></data>
+  <data name="FastUpdate_Failed" xml:space="preserve"><value>Update incomplete. Error code {0}</value></data>
 </root>

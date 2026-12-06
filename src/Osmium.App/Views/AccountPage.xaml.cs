@@ -307,6 +307,13 @@ public sealed partial class AccountPage : Page
         if (!loggedIn)
         {
             _cachedRemoteHistory = null;
+            _loginPager.Move(0, null, null);
+            _remotePager.Move(0, null, null);
+            _devicePageOffset = 0;
+            _nextDeviceOffset = null;
+            _totalDevices = null;
+            HistoryListPanel?.Children.Clear();
+            RemoteHistoryListPanel?.Children.Clear();
             _oauthBindings = null;
             _oauthBindingsLoading = false;
             _oauthBindingsFailed = false;

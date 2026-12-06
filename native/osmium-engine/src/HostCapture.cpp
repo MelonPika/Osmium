@@ -435,8 +435,10 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         m_DeviceName.clear();
         SetCaptureCursor(captureCursor);
 
+        const bool secureDesktop = targetDeviceName.empty() &&
+            (HostSystemAgent::IsSessionLocked() || HostSystemAgent::IsInputDesktopSecure());
         const bool forceGdi = (GetAdvancedTuning().hostCaptureMode.load(std::memory_order_relaxed) == 1);
-        if (!forceGdi && InitDuplication())
+        if (!secureDesktop && !forceGdi && InitDuplication())
         {
             OSM_LOG_INFO("HostCapture initialized DXGI Desktop Duplication on display %d (%dx%d)",
                          m_DisplayIndex, m_Width, m_Height);
@@ -2583,6 +2585,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             {
                 m_HasLastFrame = false;
                 m_SecureFrame.clear();
+                m_LastSecureFrameMs = 0;
                 m_SecureCaptureFailureLogged = false;
                 m_SecureCaptureAttempts = 0;
                 ReleaseCursorScratch();
@@ -2611,9 +2614,11 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         // leave the controller staring at a frozen frame for seconds.
         const bool haveFrame = !m_SecureFrame.empty();
         const uint64_t minIntervalMs = haveFrame ? 66 : 120;
-        const bool fresh = !haveFrame || nowMs - m_LastSecureFrameMs >= minIntervalMs;
+        const bool fresh = m_LastSecureFrameMs == 0 || nowMs - m_LastSecureFrameMs >= minIntervalMs;
         if (fresh)
         {
+            m_LastSecureFrameMs = nowMs;
+            if (!haveFrame) RefreshMonitorBoundsForGdi();
             static const bool s_RunningAsSystem = DriverSetupHelper::IsRunningAsSystem();
             bool captured;
             if (s_RunningAsSystem)
@@ -2649,8 +2654,8 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                 m_SecureCaptureFailureLogged = false;
                 OSM_LOG_INFO("Host secure desktop capture recovered after %u attempts", m_SecureCaptureAttempts);
             }
-            m_LastSecureFrameMs = nowMs;
         }
+        if (m_SecureFrame.empty()) return false;
         outFrame.pixels = m_SecureFrame;
         outFrame.width = m_Width;
         outFrame.height = m_Height;

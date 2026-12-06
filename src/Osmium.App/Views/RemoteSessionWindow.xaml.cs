@@ -131,7 +131,8 @@ public sealed partial class RemoteSessionWindow : Window
     private WndProcDelegate? _wndProcDel;
     private EnumWindowsProc? _enumChildDel;
     private IntPtr _wndProcPtr = IntPtr.Zero;
-    private bool _rawInputRegistered;
+    private static readonly object RawMouseRegistrationLock = new();
+    private static IntPtr _rawMouseTarget;
     private IntPtr _blankCursor = IntPtr.Zero;
     private IntPtr _reverseArrowHCursor = IntPtr.Zero;
     private InputCursor? _winUiBlankCursor;
@@ -140,8 +141,6 @@ public sealed partial class RemoteSessionWindow : Window
 
     private LowLevelKeyboardProc? _llKeyProcDel;
     private IntPtr _llKeyHook = IntPtr.Zero;
-    private readonly Dictionary<(ushort Vk, ushort Scan, bool Ext), bool> _hookSwallowedKeys = new();
-    private readonly HashSet<(ushort Vk, ushort Scan, bool Ext)> _shortcutConsumedKeys = new();
     private volatile bool _llLCtrlDown;
     private volatile bool _llRCtrlDown;
     private volatile bool _llLAltDown;
@@ -239,7 +238,6 @@ public sealed partial class RemoteSessionWindow : Window
     private List<OsmiumAudioDeviceInfo> _localMicDevices = [];
     private bool _firstVideoFrameSeen;
     private bool _pipelineInitFailed;
-    private string? _endedReasonMsg;
     private int _lastScaleNativeW = 1920;
     private int _lastScaleNativeH = 1080;
     private bool _hasAdaptedToStreamAspect;
@@ -287,6 +285,12 @@ public sealed partial class RemoteSessionWindow : Window
         _displayMode = InitialDisplayMode();
         InitializeOutputVolume();
         _savedProfile = App.Engine.SettingsService.GetSessionProfile(launchArgs.TargetDeviceId);
+        if (_savedProfile is { } keyboardProfile)
+        {
+            _keyboardMapping = Enum.IsDefined(keyboardProfile.KeyboardMapping)
+                ? keyboardProfile.KeyboardMapping : RemoteKeyboardMapping.Physical;
+            _preferVirtualKeyboard = keyboardProfile.PreferVirtualKeyboard;
+        }
         _hasSessionFpsOverride = _savedProfile is { Fps: not 0 };
         _fpsPreference = _savedProfile is { Fps: not 0 } ? _savedProfile.Fps : s.Fps;
         _currentFps = Math.Clamp(launchArgs.InitialConfig.Fps > 0 ? launchArgs.InitialConfig.Fps : 60,
@@ -551,11 +555,7 @@ public sealed partial class RemoteSessionWindow : Window
                 RemoteHostTitleText.Text = LocalizationService.GetString("Session_DefaultHostTitle");
             }
 
-            if (_remoteSessionEnded)
-            {
-                WaitingVideoText.Text = BuildSessionEndedText(_endedReasonMsg);
-            }
-            else if (_pipelineInitFailed)
+            if (_pipelineInitFailed)
             {
                 WaitingVideoText.Text = LocalizationService.GetString("Session_PipelineInitFailed");
             }
@@ -596,6 +596,7 @@ public sealed partial class RemoteSessionWindow : Window
 
             MenuSubMouse.Text = LocalizationService.GetString("Session_MenuMouse");
             MouseModeControllerMenuItem.Text = LocalizationService.GetString("Session_UseControllerMouse");
+        ApplyKeyboardMenuText();
             MouseModeVirtualMenuItem.Text = LocalizationService.GetString("Session_UseVirtualMouse");
             MouseModeSmartMenuItem.Text = LocalizationService.GetString("Session_SmartMode");
             ReleaseCursorLockMenuItem.Text = LocalizationService.GetString("Session_ReleaseCursorLock");
@@ -673,7 +674,7 @@ public sealed partial class RemoteSessionWindow : Window
 
     private void StartEmbeddedNativeSession()
     {
-        if (_clientHandle != IntPtr.Zero || _isClosed) return;
+        if (_clientHandle != IntPtr.Zero || _isClosed || _remoteSessionEnded) return;
 
         float scaleX = VideoSwapChainPanel.CompositionScaleX > 0.1f
             ? VideoSwapChainPanel.CompositionScaleX
@@ -802,6 +803,7 @@ public sealed partial class RemoteSessionWindow : Window
             WaitingProgressRing.IsActive = false;
             WaitingProgressRing.Visibility = Visibility.Collapsed;
             WaitingVideoText.Text = LocalizationService.GetString("Session_PipelineInitFailed");
+            DispatcherQueue.TryEnqueue(() => HandleRemoteSessionEnded(WaitingVideoText.Text));
             return;
         }
 
@@ -868,10 +870,11 @@ public sealed partial class RemoteSessionWindow : Window
             }
 
             _hostStatus = dto;
+            UpdateKeyboardStatus();
+            UpdateSmartMouseStatus(dto);
             SyncHostDisplaySettingsMenu();
             if (_fpsPreference is OsmiumSettings.FollowHostFps or OsmiumSettings.LocalDisplayFps)
                 UpdateEffectiveFps();
-            UpdateSoftwareCursorVisual();
             RefreshVideoParamsForRoute();
             if (dto.StreamWidth > 0 && dto.StreamHeight > 0 && _cachedStreamWidth <= 0)
             {
@@ -999,6 +1002,8 @@ public sealed partial class RemoteSessionWindow : Window
             EnableYuv444 = _enableYuv444,
             EnableVsync = _enableVsync,
             MouseMode = (RemoteMouseMode)_mouseMode,
+            KeyboardMapping = _keyboardMapping,
+            PreferVirtualKeyboard = _preferVirtualKeyboard,
             VirtualSpeaker = _virtualSpeakerEnabled,
             VirtualMic = _virtualMicEnabled,
             LocalMicDeviceId = _selectedLocalMicId,

@@ -187,7 +187,21 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 11
+          dotnet-version: '11.0.x'
+
+      - name: Configure Windows update trust key
+        shell: pwsh
+        env:
+          OSMIUM_WINDOWS_UPDATE_PUBLIC_KEY: ${{ vars.OSMIUM_WINDOWS_UPDATE_PUBLIC_KEY }}
+        run: |
+          if ($env:OSMIUM_WINDOWS_UPDATE_PUBLIC_KEY) {
+              if ($env:OSMIUM_WINDOWS_UPDATE_PUBLIC_KEY.Trim() -cnotmatch '^-----BEGIN PUBLIC KEY-----[\r\nA-Za-z0-9+/=]+-----END PUBLIC KEY-----$') {
+                  throw 'The update trust key must contain a PEM public key.'
+              }
+              $updateKeyPath = Join-Path $env:RUNNER_TEMP 'osmium-windows-update-public.pem'
+              [IO.File]::WriteAllText($updateKeyPath, $env:OSMIUM_WINDOWS_UPDATE_PUBLIC_KEY, [Text.UTF8Encoding]::new($false))
+              "OSMIUM_WINDOWS_UPDATE_PUBLIC_KEY_FILE=$updateKeyPath" >> $env:GITHUB_ENV
+          }
 
       - name: Build Osmium.App
         shell: pwsh
@@ -197,18 +211,13 @@ jobs:
         id: locate
         shell: pwsh
         run: |
-          $rootBin = "src\Osmium.App\bin\$($env:TARGET_PLATFORM)\$($env:BUILD_CONFIGURATION)"
-          $dir = Get-ChildItem -Path $rootBin -Recurse -Directory |
-                 Where-Object {
-                     $_.FullName -match "net10\.0-windows" -and
-                     $_.FullName -match [regex]::Escape($env:TARGET_RID) -and
-                     (Test-Path (Join-Path $_.FullName "Osmium.exe"))
-                 } |
-                 Select-Object -First 1
-          if (-not $dir) {
-              Write-Output "::error::Failed to locate Osmium.App build output directory for $($env:TARGET_RID) under $rootBin"
+          $outputDir = dotnet msbuild src/Osmium.App/Osmium.App.csproj -nologo -getProperty:TargetDir `
+              "/p:Configuration=$env:BUILD_CONFIGURATION" "/p:Platform=$env:TARGET_PLATFORM" "/p:RuntimeIdentifier=$env:TARGET_RID"
+          if ($LASTEXITCODE -ne 0 -or -not $outputDir -or -not (Test-Path -LiteralPath $outputDir -PathType Container)) {
+              Write-Output "::error::Failed to locate Osmium.App build output directory for $env:TARGET_RID"
               exit 1
           }
+          $dir = Get-Item -LiteralPath $outputDir
 
           $requiredFiles = @(
               "Osmium.exe",
@@ -248,6 +257,15 @@ jobs:
           "output_dir=$relPath" >> $env:GITHUB_OUTPUT
           Write-Output "Build output directory ($($env:TARGET_RID)): $relPath"
 
+      - name: Prepare Windows update artifacts
+        shell: pwsh
+        env:
+          APP_OUTPUT: ${{ steps.locate.outputs.output_dir }}
+          APP_VERSION: ${{ needs.prepare.outputs.version }}
+          APP_BUILD_ID: ${{ needs.prepare.outputs.short_sha }}
+        run: |
+          & .\scripts\prepare-windows-update.ps1 -AppDirectory $env:APP_OUTPUT -Runtime $env:TARGET_RID -Version $env:APP_VERSION -BuildId $env:APP_BUILD_ID -Configuration $env:BUILD_CONFIGURATION
+
       - name: Upload app build output
         uses: actions/upload-artifact@v7
         with:
@@ -267,7 +285,6 @@ jobs:
     env:
       TARGET_RID: ${{ matrix.rid }}
       TARGET_ARCH: ${{ matrix.rid == 'win-arm64' && 'arm64' || 'x64' }}
-      TARGET_PLATFORM: ${{ matrix.rid == 'win-arm64' && 'ARM64' || 'x64' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -276,7 +293,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: app-build-${{ matrix.rid }}
-          path: src/Osmium.App/bin/${{ matrix.rid == 'win-arm64' && 'ARM64' || 'x64' }}/${{ env.BUILD_CONFIGURATION }}/net10.0-windows10.0.26100.0/${{ matrix.rid }}
+          path: app-build
 
       - name: Ensure Inno Setup is installed
         shell: pwsh
@@ -287,7 +304,9 @@ jobs:
 
       - name: Compile Inno Setup script
         shell: pwsh
-        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DTargetArch=$($env:TARGET_ARCH)" Osmium.Installer\setup.iss'
+        run: |
+          $sourceDirectory = Join-Path $env:GITHUB_WORKSPACE "app-build"
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DTargetArch=$env:TARGET_ARCH" "/DSrcDir=$sourceDirectory" Osmium.Installer\setup.iss
 
       - name: Stage installer artifact
         id: meta

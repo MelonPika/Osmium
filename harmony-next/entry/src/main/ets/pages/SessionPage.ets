@@ -167,9 +167,8 @@ struct SessionPage {
       this.errorText = this.friendlyError(message);
       this.connecting = false;
     };
-    ctrl.onEnded = (reason: string) => {
-      this.errorText = this.friendlyError(reason);
-      this.connecting = false;
+    ctrl.onEnded = (_reason: string) => {
+      if (this.controller === ctrl) router.back();
     };
     const resolution = Store.getString('resolution', '1080p');
     let targetW = 1920;

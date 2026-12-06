@@ -112,11 +112,14 @@ class OsmiumErrorCode {
   static const int deviceIdConflict = 4024;
   static const int recoveryEmailChangeCooldown = 4025;
   static const int registrationDailyLimit = 4026;
+  static const int reverseSession = 4028;
   static const int smtpNotConfigured = 5004;
   static const int smtpSendFailed = 5005;
   static const int smtpTimeout = 5006;
   static const int oauthNotConfigured = 5007;
 }
+
+const String reverseSessionMessage = '无法连接到本机当前的主控设备，请先断开该会话。';
 
 class WinKeySpec {
   const WinKeySpec({

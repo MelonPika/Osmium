@@ -681,6 +681,23 @@
   "theHostRefusedTheTransfer": "主机拒绝接收",
   "sessionEnded": "会话已结束",
   "portMappingSummary": "本机 :{localPort} → {targetAddress}:{targetPort}",
+  "touchLayoutLimit": "最多可保存{limit}个方案。",
+  "touchLayoutTooLarge": "每个方案不得超过16KB。",
+  "touchLayoutButtonLimit": "每个方案最多100个控件。",
+  "touchLayoutsOffline": "暂时无法连接云端，仍可使用本机保存的方案。",
+  "touchLayoutsConflict": "已同步最新方案，请重新应用本次修改。",
+  "touchLayoutsSaveFailed": "方案保存失败，请重试。",
+  "touchLayoutsSync": "刷新云端方案",
+  "touchLayoutsOnDevice": "导入本机方案",
+  "touchLayoutsMy": "我的方案",
+  "touchLayoutsBuiltIn": "内置方案",
+  "touchLayoutsSearch": "搜索方案",
+  "touchLayoutsCount": "{count}/{limit}个方案",
+  "touchLayoutsNone": "没有匹配的方案",
+  "touchLayoutToggle": "点按锁定或松开",
+  "touchLayoutAimDrag": "按住时可拖动视角",
+  "touchLayoutConfirmDelete": "删除此方案？",
+  "@touchLayoutsCount": {"placeholders":{"count":{"type":"int"}}},
   "@portMappingSummary": {
     "placeholders": {
       "localPort": {

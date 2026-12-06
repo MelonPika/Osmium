@@ -368,6 +368,8 @@
   <data name="Home_SystemServiceEnableBtn" xml:space="preserve"><value>一键启用</value></data>
   <data name="Host_RowAllowDriverMgmt" xml:space="preserve"><value>允许远控端远程安装 / 卸载驱动</value></data>
   <data name="Host_RowAllowDriverMgmtDesc" xml:space="preserve"><value>开启远控后允许主控端为本机部署或清理虚拟外设驱动</value></data>
+  <data name="Host_RowAllowVirtualKeyboard" xml:space="preserve"><value>允许使用虚拟键盘</value></data>
+  <data name="Host_RowAllowVirtualKeyboardDesc" xml:space="preserve"><value>允许新的远控会话使用已安装驱动的虚拟键盘</value></data>
   <data name="Host_RowRequireDriverConfirm" xml:space="preserve"><value>远程驱动管理前需本机弹窗确认</value></data>
   <data name="Host_RowRequireDriverConfirmDesc" xml:space="preserve"><value>开启后，每次远端请求安装或卸载驱动时均需本机人工点击允许</value></data>
   <data name="Dialog_DriverConfirmTitle" xml:space="preserve"><value>远程驱动管理安全确认</value></data>
@@ -465,6 +467,7 @@
   <data name="Session_ToastLinkRestored" xml:space="preserve"><value>连接已恢复</value></data>
   <data name="Session_LinkLostReason" xml:space="preserve"><value>{0}秒内未能恢复连接</value></data>
   <data name="Session_ToastCursorCaptured" xml:space="preserve"><value>已捕获光标至被控端虚拟鼠标 - 按Ctrl+Alt+Shift+M退出锁定</value></data>
+  <data name="Session_ToastSmartCursorCaptured" xml:space="preserve"><value>鼠标已切换至相对位移，按Ctrl+Alt+Shift+M释放</value></data>
   <data name="Session_ToastDriverInstallSent" xml:space="preserve"><value>已向被控端发起虚拟驱动安装请求...</value></data>
   <data name="Session_ToastDriverUninstallSent" xml:space="preserve"><value>已向被控端发起虚拟驱动卸载请求...</value></data>
   <data name="Session_ToastDebugCopied" xml:space="preserve"><value>已复制连接调试信息</value></data>
@@ -496,8 +499,9 @@
   <data name="Session_OsdCodecFmt" xml:space="preserve"><value>编解码: {0} / {1} - {2} {3}</value></data>
   <data name="Session_OsdMouseVirtual" xml:space="preserve"><value>被控端虚拟鼠标</value></data>
   <data name="Session_OsdMouseSmartVirtual" xml:space="preserve"><value>智能虚拟</value></data>
-  <data name="Session_OsdMouseSmartSoftware" xml:space="preserve"><value>智能（自绘光标）</value></data>
-  <data name="Session_OsdMouseSmartController" xml:space="preserve"><value>智能主控</value></data>
+  <data name="Session_OsdMouseSmartRelative" xml:space="preserve"><value>智能（相对位移）</value></data>
+  <data name="Session_OsdMouseSmartConfined" xml:space="preserve"><value>智能（限域点选）</value></data>
+  <data name="Session_OsdMouseSmartController" xml:space="preserve"><value>智能（点选）</value></data>
   <data name="Session_OsdMouseController" xml:space="preserve"><value>主控端鼠标</value></data>
   <data name="Session_OsdMouseFmt" xml:space="preserve"><value>鼠标模式: {0}</value></data>
   <data name="Session_OsdPeerFmt" xml:space="preserve"><value>对端节点: {0}</value></data>
@@ -563,7 +567,9 @@
   <data name="Acc_SubmitReset" xml:space="preserve"><value>确认重置密码</value></data>
   <data name="Acc_TabProfile" xml:space="preserve"><value>个人资料与安全</value></data>
   <data name="Acc_TabDevices" xml:space="preserve"><value>已登录设备</value></data>
-  <data name="Acc_TabHistory" xml:space="preserve"><value>近30天登录记录</value></data>
+  <data name="Acc_TabHistory" xml:space="preserve"><value>近1年登录记录</value></data>
+  <data name="Acc_PreviousPage" xml:space="preserve"><value>上一页</value></data>
+  <data name="Acc_NextPage" xml:space="preserve"><value>下一页</value></data>
   <data name="Acc_RowAvatar" xml:space="preserve"><value>用户头像</value></data>
   <data name="Acc_ChangeAvatarBtn" xml:space="preserve"><value>更换头像</value></data>
   <data name="Acc_SaveBtn" xml:space="preserve"><value>保存</value></data>
@@ -582,7 +588,7 @@
   <data name="Acc_LogoutRevokeAllCheck" xml:space="preserve"><value>同时退出所有已登录设备</value></data>
   <data name="Acc_DeleteAccountBtn" xml:space="preserve"><value>注销账户</value></data>
   <data name="Acc_RemoveDeviceBtn" xml:space="preserve"><value>移除设备</value></data>
-  <data name="Acc_HistoryEmpty" xml:space="preserve"><value>最近30天内暂无登录记录</value></data>
+  <data name="Acc_HistoryEmpty" xml:space="preserve"><value>最近1年内暂无登录记录</value></data>
   <data name="Acc_OtpSentFmt" xml:space="preserve"><value>验证码已发送至{0}，10分钟内有效</value></data>
   <data name="Acc_MsgLoginSuccess" xml:space="preserve"><value>账户登录成功</value></data>
   <data name="Acc_MsgRegisterSuccess" xml:space="preserve"><value>账户注册并登录成功</value></data>
@@ -631,6 +637,7 @@
   <data name="Conn_TargetOffline" xml:space="preserve"><value>目标设备当前不在线</value></data>
   <data name="Conn_TargetRemoteDisabled" xml:space="preserve"><value>目标设备已关闭允许远程控制</value></data>
   <data name="Conn_SelfConnect" xml:space="preserve"><value>不能连接本机自身</value></data>
+  <data name="Conn_ReverseSession" xml:space="preserve"><value>无法连接到本机当前的主控设备，请先断开该会话。</value></data>
   <data name="Conn_RejectedCode" xml:space="preserve"><value>连接被拒绝 - {0}</value></data>
   <data name="Assist_LoginRequiredHint" xml:space="preserve"><value>请先登录后发起远程控制</value></data>
   <data name="Assist_GoLoginBtn" xml:space="preserve"><value>前往登录</value></data>
@@ -763,6 +770,16 @@
   <data name="Session_MenuFps" xml:space="preserve"><value>帧率</value></data>
   <data name="Session_HdrUnavailableShort" xml:space="preserve"><value>被控端未开启</value></data>
   <data name="Session_MenuMouse" xml:space="preserve"><value>鼠标与操控</value></data>
+  <data name="Session_MenuKeyboard" xml:space="preserve"><value>键盘</value></data>
+  <data name="Session_KeyboardPhysical" xml:space="preserve"><value>按物理键位</value></data>
+  <data name="Session_KeyboardLayout" xml:space="preserve"><value>按键符与被控端布局</value></data>
+  <data name="Session_KeyboardSendText" xml:space="preserve"><value>发送文本</value></data>
+  <data name="Session_KeyboardSend" xml:space="preserve"><value>发送</value></data>
+  <data name="Session_VirtualKeyboard" xml:space="preserve"><value>使用虚拟键盘</value></data>
+  <data name="Session_VirtualKeyboardPreparing" xml:space="preserve"><value>虚拟键盘正在准备</value></data>
+  <data name="Session_VirtualKeyboardActive" xml:space="preserve"><value>虚拟键盘已启用</value></data>
+  <data name="Session_VirtualKeyboardUnavailable" xml:space="preserve"><value>虚拟键盘不可用，正使用常规输入</value></data>
+  <data name="Session_FullscreenShortcut" xml:space="preserve"><value>Ctrl+Alt+Shift+F</value></data>
   <data name="Session_MenuAudio" xml:space="preserve"><value>声音</value></data>
   <data name="Session_MenuTools" xml:space="preserve"><value>工具与驱动</value></data>
   <data name="Session_MenuMore" xml:space="preserve"><value>更多</value></data>
@@ -901,8 +918,8 @@
   <data name="Power_RowNicInfoTitle" xml:space="preserve"><value>已识别物理网卡</value></data>
   <data name="Power_RowBiosTipTitle" xml:space="preserve"><value>远程开机使用说明</value></data>
   <data name="Power_RowBiosTipDesc" xml:space="preserve"><value>远程开机需在主板BIOS中开启Wake-on-LAN或PCIe设备唤醒；跨网络唤醒时，目标局域网内需有同账户在线设备协助唤醒。建议在常规中开启系统服务进程开机自启动，以便开机后无需登录桌面即可连接。</value></data>
-  <data name="Acc_TabRemoteHistory" xml:space="preserve"><value>近30天远控记录</value></data>
-  <data name="Acc_RemoteHistoryEmpty" xml:space="preserve"><value>最近30天内暂无远控记录</value></data>
+  <data name="Acc_TabRemoteHistory" xml:space="preserve"><value>近1年远控记录</value></data>
+  <data name="Acc_RemoteHistoryEmpty" xml:space="preserve"><value>最近1年内暂无远控记录</value></data>
   <data name="Acc_RemoteRoleSameAccount" xml:space="preserve"><value>同账号</value></data>
   <data name="Acc_RemoteRoleController" xml:space="preserve"><value>主控</value></data>
   <data name="Acc_RemoteRoleHost" xml:space="preserve"><value>被控</value></data>
@@ -1356,4 +1373,16 @@
   <data name="Gamepad_LabelX" xml:space="preserve"><value>X</value></data>
   <data name="Gamepad_LabelY" xml:space="preserve"><value>Y</value></data>
   <data name="Shell_TerminalLabel" xml:space="preserve"><value>远程终端</value></data>
+  <data name="FastUpdate_Title" xml:space="preserve"><value>Osmium更新程序</value></data>
+  <data name="FastUpdate_Starting" xml:space="preserve"><value>正在准备更新</value></data>
+  <data name="FastUpdate_Version" xml:space="preserve"><value>目标版本{0}</value></data>
+  <data name="FastUpdate_Downloading" xml:space="preserve"><value>正在下载和重建更新文件</value></data>
+  <data name="FastUpdate_Verifying" xml:space="preserve"><value>正在校验全部程序文件</value></data>
+  <data name="FastUpdate_Repairing" xml:space="preserve"><value>正在修复缺失或损坏的文件</value></data>
+  <data name="FastUpdate_Installing" xml:space="preserve"><value>正在安装更新</value></data>
+  <data name="FastUpdate_Waiting" xml:space="preserve"><value>等待Osmium空闲后更新</value></data>
+  <data name="FastUpdate_Cancel" xml:space="preserve"><value>取消并退出</value></data>
+  <data name="FastUpdate_Cancelling" xml:space="preserve"><value>正在安全退出</value></data>
+  <data name="FastUpdate_Retry" xml:space="preserve"><value>重试</value></data>
+  <data name="FastUpdate_Failed" xml:space="preserve"><value>更新未完成。错误码{0}</value></data>
 </root>

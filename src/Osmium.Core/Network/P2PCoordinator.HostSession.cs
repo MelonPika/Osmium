@@ -11,6 +11,8 @@ namespace Osmium.Core.Network;
 
 public sealed partial class P2PCoordinator : IDisposable
 {
+    private const string ApprovalTimeoutCode = "APPROVAL_TIMEOUT";
+
     private void OnIncomingConnect(IncomingConnectEventArgs args)
     {
         _ = Task.Run(() => HandleIncomingConnectAsync(args));
@@ -18,12 +20,57 @@ public sealed partial class P2PCoordinator : IDisposable
 
     private async Task HandleIncomingConnectAsync(IncomingConnectEventArgs args)
     {
-        if (args.ExtendedDisplay)
+        string peerId = DeviceIdentity.NormalizeDeviceId(args.ClientDeviceId);
+        using var lifetime = new CancellationTokenSource();
+        string? rejectionCode = null;
+        string rejectionReason = string.Empty;
+        lock (_clientLock)
         {
-            await HandleIncomingExtendedDisplayConnectAsync(args);
+            if (_pendingIncomingPeers.ContainsKey(args.SessionId)) return;
+            if (IsControllingDeviceLocked(peerId))
+            {
+                rejectionCode = OsmiumErrorCode.ReverseSession.ToString();
+            }
+            else if (!args.ExtendedDisplay && _pendingIncomingPeers.Values.Any(peer => !peer.ExtendedDisplay))
+            {
+                rejectionCode = "HOST_BUSY";
+                rejectionReason = "Another remote control session is already active";
+            }
+            else
+            {
+                _pendingIncomingPeers.Add(args.SessionId, (peerId, args.ExtendedDisplay, lifetime));
+            }
+        }
+
+        if (rejectionCode != null)
+        {
+            await _signaling.SendConnectRejectAsync(args.SessionId, args.ClientDeviceId, rejectionCode, rejectionReason);
             return;
         }
 
+        try
+        {
+            if (args.ExtendedDisplay)
+            {
+                await HandleIncomingExtendedDisplayConnectAsync(args);
+            }
+            else
+            {
+                await HandleIncomingHostConnectAsync(args, peerId, lifetime.Token);
+            }
+        }
+        finally
+        {
+            lock (_clientLock)
+            {
+                _pendingIncomingPeers.Remove(args.SessionId);
+            }
+        }
+    }
+
+    private async Task HandleIncomingHostConnectAsync(IncomingConnectEventArgs args, string peerId,
+        CancellationToken lifetime)
+    {
         try
         {
             if (!EffectiveAllowRemoteControl)
@@ -65,9 +112,26 @@ public sealed partial class P2PCoordinator : IDisposable
             }
 
             if (!args.SameAccountVerified && _settings.Settings.RequireApprovalDialog &&
-                ConfirmIncomingConnectionAsync != null)
+                ConfirmIncomingConnectionAsync is { } confirmIncoming)
             {
-                bool allowed = await ConfirmIncomingConnectionAsync(args);
+                using var approvalTimeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+                approvalTimeout.CancelAfter(TimeSpan.FromSeconds(20));
+                bool allowed = false;
+                try
+                {
+                    allowed = await confirmIncoming(args, approvalTimeout.Token).WaitAsync(approvalTimeout.Token);
+                }
+                catch (OperationCanceledException) when (approvalTimeout.IsCancellationRequested)
+                {
+                }
+
+                if (approvalTimeout.IsCancellationRequested)
+                {
+                    await _signaling.SendConnectRejectAsync(args.SessionId, args.ClientDeviceId,
+                        ApprovalTimeoutCode, string.Empty);
+                    return;
+                }
+
                 if (!allowed)
                 {
                     await _signaling.SendConnectRejectAsync(args.SessionId, args.ClientDeviceId, "USER_DECLINED",
@@ -208,9 +272,10 @@ public sealed partial class P2PCoordinator : IDisposable
                     TaskScheduler.Default);
 
                 ConnectAuthEventArgs authMsg;
-                using (var authTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
+                using (var authTimeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime))
                 using (authTimeout.Token.Register(() => authTcs.TrySetCanceled()))
                 {
+                    authTimeout.CancelAfter(TimeSpan.FromSeconds(15));
                     try
                     {
                         authMsg = await authTcs.Task;
@@ -346,9 +411,10 @@ public sealed partial class P2PCoordinator : IDisposable
                     }
 
                     WebRtcSdpEventArgs offer;
-                    using (var offerTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(18)))
+                    using (var offerTimeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime))
                     using (offerTimeout.Token.Register(() => webrtcOfferTcs.TrySetCanceled()))
                     {
+                        offerTimeout.CancelAfter(TimeSpan.FromSeconds(18));
                         try
                         {
                             offer = await webrtcOfferTcs.Task;
@@ -370,7 +436,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
                     await _signaling.SendWebRtcAnswerAsync(args.SessionId, answerSdp);
 
-                    bool rtcReady = await rtc.WaitForChannelsReadyAsync(18000, CancellationToken.None);
+                    bool rtcReady = await rtc.WaitForChannelsReadyAsync(18000, lifetime);
                     if (!rtcReady)
                     {
                         _log.Warn($"WebRTC P2P channels failed to open for session {args.SessionId}");
@@ -414,9 +480,10 @@ public sealed partial class P2PCoordinator : IDisposable
                 else
                 {
                     BridgeReadyEventArgs bridge;
-                    using (var bridgeTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(18)))
+                    using (var bridgeTimeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime))
                     using (bridgeTimeout.Token.Register(() => bridgeReadyTcs.TrySetCanceled()))
                     {
+                        bridgeTimeout.CancelAfter(TimeSpan.FromSeconds(18));
                         try
                         {
                             while (!bridgeReadyTcs.Task.IsCompleted && !bridgeTimeout.IsCancellationRequested)
@@ -767,7 +834,7 @@ public sealed partial class P2PCoordinator : IDisposable
                             try
                             {
                                 var rf = allocation = await _signaling.WaitForRelayAllocationAsync(
-                                    relayFallbackTcs.Task, args.SessionId, "video", CancellationToken.None);
+                                    relayFallbackTcs.Task, args.SessionId, "video", lifetime);
                                 rToken = rf.RelayToken;
                                 if (!string.IsNullOrWhiteSpace(rf.RelayPath)) rPath = rf.RelayPath;
                             }
@@ -784,7 +851,7 @@ public sealed partial class P2PCoordinator : IDisposable
                             CloudRelayTransport.BuildRelayUri(sigNorm, rPath, args.SessionId, "host", rToken);
                         hostRelay = new CloudRelayTransport(transport, "Relay", _log);
                         bool relayOk = await hostRelay.ConnectAndBindAsync(relayUri, sessionToken, 2,
-                            GetEffectiveRelayConnectTimeoutMs(), CancellationToken.None, _signaling, allocation);
+                            GetEffectiveRelayConnectTimeoutMs(), lifetime, _signaling, allocation);
                         if (!relayOk)
                         {
                             hostRelay.Dispose();
@@ -1031,7 +1098,8 @@ public sealed partial class P2PCoordinator : IDisposable
                 _hostEndedDelegate = (code, msg) =>
                 {
                     _log.Info($"Host session ended ({code}): {msg}");
-                    _ = Task.Run(() => StopHostSession(notifyPeer: true, notifyEndedReason: msg));
+                    _ = Task.Run(() => StopHostSession(notifyPeer: true, notifyEndedReason: msg,
+                        expectedSessionId: args.SessionId));
                 };
                 _hostDriverConfirmDelegate = actionType =>
                 {
@@ -1083,6 +1151,11 @@ public sealed partial class P2PCoordinator : IDisposable
                     return;
                 }
 
+                if (lifetime.IsCancellationRequested)
+                {
+                    auxChannel.Dispose();
+                    return;
+                }
                 Volatile.Write(ref _hostAuxChannel, auxChannel);
                 if (NativeMethods.Osmium_StartHostSession(transport, in hostCfg, in negotiatedProfile, in callbacks,
                         out IntPtr hostHandle) == 0)
@@ -1090,6 +1163,9 @@ public sealed partial class P2PCoordinator : IDisposable
                     Interlocked.Exchange(ref _hostAuxChannel, null)?.Dispose();
                     return;
                 }
+
+                if (s.HostAllowVirtualKeyboard && hostCfg.AllowInputControl != 0)
+                    NativeMethods.Osmium_HostSetVirtualKeyboardPermission(hostHandle, 1);
 
                 if (WindowsCompatibility.SupportsPrivacyScreen && s.HostAllowPrivacyScreen &&
                     hostCfg.AllowInputControl != 0)
@@ -1173,7 +1249,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     _activeHostAudioTask = hostAudioTask;
                     _activeHostWebRtc = hostWebRtc;
                     _activeHostSessionId = args.SessionId;
-                    _activeHostPeerId = args.ClientDeviceId;
+                    Volatile.Write(ref _activeHostPeerId, peerId);
                     _hostSessionEstablished = false;
                     _pendingHostSessionInfo = activeInfo;
                     _pendingHostRefreshTempCode = !args.SameAccountVerified &&
@@ -1186,6 +1262,12 @@ public sealed partial class P2PCoordinator : IDisposable
                     ActiveHostSessionInfo = null;
                 }
 
+
+                if (lifetime.IsCancellationRequested)
+                {
+                    StopHostSession(notifyPeer: false, notifyEndedReason: string.Empty, expectedSessionId: args.SessionId);
+                    return;
+                }
 
                 bool attachAudioNow = false;
                 lock (hostAudioAttachLock)
@@ -1250,7 +1332,8 @@ public sealed partial class P2PCoordinator : IDisposable
                         {
                             _log.Warn(
                                 $"Host session {confirmSid} timed out waiting for controller mutual confirmation");
-                            StopHostSession(notifyPeer: true, notifyEndedReason: "Mutual confirmation timed out");
+                            StopHostSession(notifyPeer: true, notifyEndedReason: "Mutual confirmation timed out",
+                                expectedSessionId: confirmSid);
                         }
                     }
                     catch (OperationCanceledException)
@@ -1326,6 +1409,9 @@ public sealed partial class P2PCoordinator : IDisposable
                     }
                 }
             }
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+        {
         }
         catch (Exception ex)
         {
@@ -1430,16 +1516,29 @@ public sealed partial class P2PCoordinator : IDisposable
                          NativeMethods.Osmium_GetTransportRoute(_activeHostTransport) is >= 1 and <= 3;
         }
 
-        if (matchesHost && peerSignalingOffline && hostDirect)
+        bool keepHostMedia = matchesHost && peerSignalingOffline && hostDirect;
+        if (keepHostMedia)
         {
             _log.Info($"Peer signaling dropped ({sessionId}); keeping direct media session alive");
             matchesHost = false;
         }
 
+        if (!keepHostMedia)
+        {
+            CancellationTokenSource? incomingLifetime = null;
+            lock (_clientLock)
+            {
+                if (_pendingIncomingPeers.TryGetValue(sessionId, out var pending))
+                    incomingLifetime = pending.Lifetime;
+            }
+            if (incomingLifetime != null) CancelSessionLifetime(incomingLifetime);
+        }
+
         if (matchesHost)
         {
             _log.Info($"Peer signaled session_end ({sessionId}): {reason}");
-            _ = Task.Run(() => StopHostSession(notifyPeer: false, notifyEndedReason: reason));
+            _ = Task.Run(() => StopHostSession(notifyPeer: false, notifyEndedReason: reason,
+                expectedSessionId: sessionId));
         }
 
         bool matchesClient = false;
@@ -1455,17 +1554,33 @@ public sealed partial class P2PCoordinator : IDisposable
                 matchesClient = false;
             }
 
-            if (matchesClient)
+            if (matchesClient && !endedClientState!.PeerEnded)
             {
-                endedClientState!.PeerEnded = true;
+                endedClientState.PeerEnded = true;
+            }
+            else
+            {
+                matchesClient = false;
             }
         }
 
         if (matchesClient)
         {
+            CancelSessionLifetime(endedClientState!.Lifetime);
             clientEndReason = string.IsNullOrWhiteSpace(reason) ? "Host ended the session" : reason;
             _log.Info($"Host signaled session_end ({sessionId}): {clientEndReason}");
             ClientSessionEnded?.Invoke(sessionId, clientEndReason);
+        }
+    }
+
+    private static void CancelSessionLifetime(CancellationTokenSource lifetime)
+    {
+        try
+        {
+            _ = lifetime.CancelAsync();
+        }
+        catch (ObjectDisposedException)
+        {
         }
     }
 
@@ -1587,7 +1702,7 @@ public sealed partial class P2PCoordinator : IDisposable
         }
     }
 
-    private void StopHostSession(bool notifyPeer, string notifyEndedReason)
+    private void StopHostSession(bool notifyPeer, string notifyEndedReason, string? expectedSessionId = null)
     {
         IntPtr handle;
         IntPtr transport;
@@ -1605,6 +1720,8 @@ public sealed partial class P2PCoordinator : IDisposable
         bool wasEstablished;
         lock (_hostLock)
         {
+            if (expectedSessionId != null &&
+                !string.Equals(_activeHostSessionId, expectedSessionId, StringComparison.Ordinal)) return;
             handle = _activeHostHandle;
             transport = _activeHostTransport;
             audioTransport = _activeHostAudioTransport;
@@ -1620,6 +1737,7 @@ public sealed partial class P2PCoordinator : IDisposable
             wasEstablished = _hostSessionEstablished;
             hadSession = handle != IntPtr.Zero || transport != IntPtr.Zero || audioTransport != IntPtr.Zero ||
                          hostRelay != null || hostAudioRelay != null || hostWebRtc != null;
+            if (hadSession) _stoppingHost = true;
             _activeHostHandle = IntPtr.Zero;
             _activeHostTransport = IntPtr.Zero;
             _activeHostAudioTransport = IntPtr.Zero;
@@ -1631,7 +1749,7 @@ public sealed partial class P2PCoordinator : IDisposable
             _activeHostWebRtc = null;
             _hostConfirmTimeoutCts = null;
             _activeHostSessionId = null;
-            _activeHostPeerId = null;
+            Volatile.Write(ref _activeHostPeerId, null);
             _hostSessionEstablished = false;
             _pendingHostSessionInfo = null;
             _pendingHostRefreshTempCode = false;
@@ -1669,66 +1787,72 @@ public sealed partial class P2PCoordinator : IDisposable
             return;
         }
 
-        StopHostClipboardWatcher();
-        Interlocked.Exchange(ref _hostAuxChannel, null)?.Dispose();
-
-        if (handle != IntPtr.Zero)
-        {
-            _hostNativeHandleLock.EnterWriteLock();
-            _hostNativeHandleLock.ExitWriteLock();
-
-            try
-            {
-                NativeMethods.Osmium_StopHostSession(handle);
-            }
-            catch (Exception ex)
-            {
-                _log.Error($"Osmium_StopHostSession failed: {ex}");
-            }
-        }
-
-        hostRecovery?.Dispose();
-        hostRelay?.Dispose();
-        hostWebRtc?.Dispose();
-
-        if (audioTransport != IntPtr.Zero)
-        {
-            if (hostAudioTask != null && !hostAudioTask.IsCompleted)
-            {
-                _ = hostAudioTask.ContinueWith(_ =>
-                {
-                    hostAudioRelay?.Dispose();
-                    hostAudioCts?.Dispose();
-                    NativeMethods.Osmium_DestroyTransport(audioTransport);
-                }, TaskScheduler.Default);
-            }
-            else
-            {
-                hostAudioRelay?.Dispose();
-                hostAudioCts?.Dispose();
-                NativeMethods.Osmium_DestroyTransport(audioTransport);
-            }
-        }
-        else
-        {
-            hostAudioRelay?.Dispose();
-            hostAudioCts?.Dispose();
-        }
-
-        if (transport != IntPtr.Zero)
-        {
-            NativeMethods.Osmium_DestroyTransport(transport);
-        }
-
         if (notifyPeer && !string.IsNullOrEmpty(sid) && !string.IsNullOrEmpty(peerId))
         {
             _ = _signaling.SendSessionEndAsync(sid, peerId, notifyEndedReason, role: "host", failed: !wasEstablished);
         }
 
-        if (wasEstablished)
+        try
         {
-            HostSessionEnded?.Invoke(notifyEndedReason);
-            RemoteSessionStateChanged?.Invoke();
+            StopHostClipboardWatcher();
+            Interlocked.Exchange(ref _hostAuxChannel, null)?.Dispose();
+
+            if (handle != IntPtr.Zero)
+            {
+                _hostNativeHandleLock.EnterWriteLock();
+                _hostNativeHandleLock.ExitWriteLock();
+
+                try
+                {
+                    NativeMethods.Osmium_StopHostSession(handle);
+                }
+                catch (Exception ex)
+                {
+                    _log.Error($"Osmium_StopHostSession failed: {ex}");
+                }
+            }
+
+            hostRecovery?.Dispose();
+            hostRelay?.Dispose();
+            hostWebRtc?.Dispose();
+
+            if (audioTransport != IntPtr.Zero)
+            {
+                if (hostAudioTask != null && !hostAudioTask.IsCompleted)
+                {
+                    _ = hostAudioTask.ContinueWith(_ =>
+                    {
+                        hostAudioRelay?.Dispose();
+                        hostAudioCts?.Dispose();
+                        NativeMethods.Osmium_DestroyTransport(audioTransport);
+                    }, TaskScheduler.Default);
+                }
+                else
+                {
+                    hostAudioRelay?.Dispose();
+                    hostAudioCts?.Dispose();
+                    NativeMethods.Osmium_DestroyTransport(audioTransport);
+                }
+            }
+            else
+            {
+                hostAudioRelay?.Dispose();
+                hostAudioCts?.Dispose();
+            }
+
+            if (transport != IntPtr.Zero)
+            {
+                NativeMethods.Osmium_DestroyTransport(transport);
+            }
+        }
+        finally
+        {
+            _stoppingHost = false;
+            if (wasEstablished)
+            {
+                HostSessionEnded?.Invoke(notifyEndedReason);
+                RemoteSessionStateChanged?.Invoke();
+            }
         }
     }
 

@@ -362,6 +362,14 @@ class SignalingClient {
 
   String _serverUrl = OsmiumConstants.defaultSignalingUrl;
   String _deviceId = '';
+  bool _supportsSessionEndAck = false;
+  final _liveSessions = <String, (String, String)>{};
+  final _pendingSessionEnds = <String, ({
+    Map<String, dynamic> payload,
+    String server,
+    String device,
+    DateTime expiresAt,
+  })>{};
   String _deviceSecret = '';
   String _pendingFallbackDeviceSecret = '';
   final String _instanceId = DeviceIdentity.generateDeviceSecret().substring(
@@ -903,7 +911,9 @@ class SignalingClient {
           'type': 'ping',
           'clientTs': now.millisecondsSinceEpoch,
           if (_lastSignalingRttMs > 0) 'rttMs': _lastSignalingRttMs,
+          'sessionIds': _liveSessionIds(),
         };
+        _flushSessionEnds();
         if (sendJson(pingPayload)) {
           if (!_awaitingPong) {
             _awaitingPong = true;
@@ -1144,6 +1154,12 @@ class SignalingClient {
           _deviceIdReassignedCtrl.add((_deviceId, rotatedSecret));
         }
         _registered = true;
+        _supportsSessionEndAck = root['sessionEndAck'] == true;
+        _flushSessionEnds();
+        final sessionIds = _liveSessionIds();
+        if (sessionIds.isNotEmpty) {
+          sendJson({'type': 'ping', 'sessionIds': sessionIds});
+        }
         _accountAuthenticated = root['accountAuthenticated'] == true;
         _failures = 0;
         _registerTimer?.cancel();
@@ -1446,21 +1462,32 @@ class SignalingClient {
         break;
 
       case 'session_end':
-        final endedSid = (root['sessionId'] ?? '').toString().toUpperCase();
+        final sid = (root['sessionId'] ?? '').toString();
+        final endedSid = sid.toUpperCase();
+        _liveSessions.remove(sid);
+        _pendingSessionEnds.remove(sid);
         _relayQueues.remove('$endedSid:video');
         _relayQueues.remove('$endedSid:audio');
         _releaseRelayChannel(endedSid);
         _sessionEndedCtrl.add((
-          (root['sessionId'] ?? '').toString(),
+          sid,
           root['peerOffline'] == true
               ? peerOfflineReason
               : (root['reason'] ?? '会话已结束').toString(),
         ));
         break;
 
-      case 'session_established':
-        _sessionEstablishedCtrl.add((root['sessionId'] ?? '').toString());
+      case 'session_end_ack':
+        _pendingSessionEnds.remove(root['sessionId']);
         break;
+
+      case 'session_established': {
+        final sessionId = (root['sessionId'] ?? '').toString();
+        if (sessionId.isEmpty || _pendingSessionEnds.containsKey(sessionId)) break;
+        _liveSessions[sessionId] = (_serverUrl, _deviceId);
+        _sessionEstablishedCtrl.add(sessionId);
+        break;
+      }
 
       case 'power_command':
       case 'power_wol_relay':
@@ -1848,7 +1875,9 @@ class SignalingClient {
   }
 
   void sendSessionConfirm({required String sessionId}) {
-    if (sessionId.isEmpty) return;
+    if (sessionId.isEmpty || _pendingSessionEnds.containsKey(sessionId)) return;
+    _liveSessions[sessionId] = (_serverUrl, _deviceId);
+    if (!_registered) return;
     sendJson({'type': 'session_confirm', 'sessionId': sessionId});
   }
 
@@ -1859,15 +1888,48 @@ class SignalingClient {
     bool failed = false,
     String role = 'client',
   }) {
+    if (sessionId.isEmpty) return;
     _releaseRelayChannel(sessionId);
-    sendJson({
-      'type': 'session_end',
-      'sessionId': sessionId,
-      'targetDeviceId': DeviceIdentity.normalizeDeviceId(targetDeviceId),
-      'reason': reason,
-      'role': role,
-      'failed': failed,
-    });
+    _liveSessions.remove(sessionId);
+    if (_pendingSessionEnds.length >= 128 &&
+        !_pendingSessionEnds.containsKey(sessionId)) {
+      _pendingSessionEnds.remove(_pendingSessionEnds.keys.first);
+    }
+    _pendingSessionEnds.putIfAbsent(sessionId, () => (
+      payload: {
+        'type': 'session_end',
+        'sessionId': sessionId,
+        'targetDeviceId': DeviceIdentity.normalizeDeviceId(targetDeviceId),
+        'reason': reason,
+        'role': role,
+        'failed': failed,
+      },
+      server: _serverUrl,
+      device: _deviceId,
+      expiresAt: DateTime.now().add(const Duration(minutes: 2)),
+    ));
+    _flushSessionEnds();
+  }
+
+  List<String> _liveSessionIds() {
+    _liveSessions.removeWhere((_, scope) => scope != (_serverUrl, _deviceId));
+    return _liveSessions.keys.take(64).toList(growable: false);
+  }
+
+  void _flushSessionEnds() {
+    final now = DateTime.now();
+    _pendingSessionEnds.removeWhere((_, notice) =>
+        notice.server != _serverUrl || notice.device != _deviceId ||
+        !now.isBefore(notice.expiresAt));
+    if (!_registered) return;
+    for (final entry in _pendingSessionEnds.entries.toList(growable: false)) {
+      final sent = sendJson({
+        ...entry.value.payload,
+        'ack': _supportsSessionEndAck,
+      });
+      if (!sent) break;
+      if (!_supportsSessionEndAck) _pendingSessionEnds.remove(entry.key);
+    }
   }
 
   void sendForceDisconnect(String targetHostDeviceId) {

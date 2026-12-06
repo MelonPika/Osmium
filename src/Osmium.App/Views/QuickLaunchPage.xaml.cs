@@ -725,6 +725,14 @@ public sealed partial class QuickLaunchPage : Page
             return;
         }
 
+        if (App.Engine.Coordinator.IsControlledByDevice(targetId))
+        {
+            await ShowMessageDialogAsync(
+                LocalizationService.GetString("Assist_ErrorTitle"),
+                LocalizationService.GetString("Conn_ReverseSession"));
+            return;
+        }
+
         if (App.Engine.Coordinator.IsControllingDevice(targetId))
         {
             await ShowMessageDialogAsync(
@@ -1021,6 +1029,7 @@ public sealed partial class QuickLaunchPage : Page
             OsmiumErrorCode.QuickLaunchNotFound => LocalizationService.GetString("QL_ErrBinaryNotFound"),
             OsmiumErrorCode.QuickLaunchLimitExceeded => LocalizationService.GetString("QL_ErrLimitExceeded"),
             OsmiumErrorCode.SelfConnect => LocalizationService.GetString("QL_SelfDevicePrompt"),
+            OsmiumErrorCode.ReverseSession => LocalizationService.GetString("Conn_ReverseSession"),
             _ => LocalizationService.GetString("QL_ErrGeneric")
         };
     }

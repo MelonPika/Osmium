@@ -468,6 +468,15 @@
 
                                     <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
 
+                                    <controls:SettingsRowCard x:Name="RowHostAllowVirtualKeyboard" IsGrouped="True"
+                                                              Glyph="&#xE765;">
+                                        <ToggleSwitch x:Name="HostAllowVirtualKeyboardSwitch"
+                                                      Style="{StaticResource OsmiumCompactToggleStyle}"
+                                                      Toggled="HostPermissionSwitch_Toggled" />
+                                    </controls:SettingsRowCard>
+
+                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
                                     <controls:SettingsRowCard x:Name="RowHostAllowFileTransfer" IsGrouped="True"
                                                               Glyph="&#xF4C8;">
                                         <ToggleSwitch x:Name="HostAllowFileTransferSwitch"

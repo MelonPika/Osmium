@@ -170,16 +170,6 @@ class _QuickLaunchPageState extends ConsumerState<QuickLaunchPage> {
       await _launchLocal(app, entry);
       return;
     }
-    if (app.host.streaming) {
-      await showOsmiumAlert(
-        context,
-        title: _errorTitle,
-        message: '本机当前正在被远程控制，暂时无法发起快速启动',
-        okLabel: '确定',
-      );
-      return;
-    }
-
     final cooldown = app.signaling.remainingConnectCooldownMs;
     if (cooldown > 0) {
       await showOsmiumAlert(

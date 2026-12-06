@@ -2343,4 +2343,57 @@ class AppLocalizationsEn extends AppLocalizations {
   ) {
     return 'Local :$localPort → $targetAddress:$targetPort';
   }
+
+  @override
+  String touchLayoutLimit(int limit) => 'You can save up to $limit layouts.';
+
+  @override
+  String get touchLayoutTooLarge => 'Each layout must fit within 16 KB.';
+
+  @override
+  String get touchLayoutButtonLimit =>
+      'Each layout can have up to 100 controls.';
+
+  @override
+  String get touchLayoutsOffline =>
+      'Cloud layouts are unavailable. Saved layouts on this device can still be used.';
+
+  @override
+  String get touchLayoutsConflict =>
+      'Layouts were refreshed. Apply your changes again.';
+
+  @override
+  String get touchLayoutsSaveFailed => 'Couldn’t save the layout. Try again.';
+
+  @override
+  String get touchLayoutsSync => 'Refresh cloud layouts';
+
+  @override
+  String get touchLayoutsOnDevice => 'Import layouts from this device';
+
+  @override
+  String get touchLayoutsMy => 'My layouts';
+
+  @override
+  String get touchLayoutsBuiltIn => 'Built-in layouts';
+
+  @override
+  String get touchLayoutsSearch => 'Search layouts';
+
+  @override
+  String touchLayoutsCount(int count, int limit) {
+    return '$count / $limit layouts';
+  }
+
+  @override
+  String get touchLayoutsNone => 'No matching layouts';
+
+  @override
+  String get touchLayoutToggle => 'Tap to toggle';
+
+  @override
+  String get touchLayoutAimDrag => 'Aim while holding';
+
+  @override
+  String get touchLayoutConfirmDelete => 'Delete this layout?';
 }

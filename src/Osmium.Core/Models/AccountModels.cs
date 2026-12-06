@@ -126,6 +126,7 @@ public static class OsmiumErrorCode
     public const int DeviceIdConflict = 4024;
     public const int RecoveryEmailChangeCooldown = 4025;
     public const int RegistrationDailyLimit = 4026;
+    public const int ReverseSession = 4028;
 
     public const int InternalError = 5001;
     public const int ServerMisconfigured = 5002;
@@ -885,6 +886,12 @@ public sealed class AccountDevicesListData
         get;
         set;
     } = 1000;
+
+    [JsonPropertyName("total_devices")]
+    public int? TotalDevices { get; set; }
+
+    [JsonPropertyName("next_offset")]
+    public int? NextOffset { get; set; }
 }
 
 public sealed class AccountDevicePowerResultData
@@ -1027,6 +1034,9 @@ public sealed class AccountLoginHistoryData
         get;
         set;
     } = [];
+
+    [JsonPropertyName("next_cursor")]
+    public string? NextCursor { get; set; }
 }
 
 public sealed class AccountRemoteHistoryRecordDto
@@ -1146,6 +1156,9 @@ public sealed class AccountRemoteHistoryData
         get;
         set;
     } = [];
+
+    [JsonPropertyName("next_cursor")]
+    public string? NextCursor { get; set; }
 }
 
 public sealed class AccountBlacklistItemDto

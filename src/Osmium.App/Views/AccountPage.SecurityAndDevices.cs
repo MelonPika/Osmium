@@ -1650,27 +1650,48 @@ public sealed partial class AccountPage : Page
     private async void BtnRefreshDevices_Click(object sender, RoutedEventArgs e)
         => await LoadDevicesTabAsync();
 
-    private async Task LoadDevicesTabAsync()
+    private async Task LoadDevicesTabAsync(int offset = 0)
     {
-        var res = await App.Engine.AccountService.RefreshDevicesAsync();
-        if (res.Ok && res.Data != null)
+        if (_loadingDevicesPage) return;
+        _loadingDevicesPage = true;
+        try
         {
-            RenderDevicesList(res.Data.Devices);
+            var account = App.Engine.AccountService;
+            var res = offset == 0 ? await account.RefreshDevicesAsync() : await account.GetDevicesPageAsync(offset);
+            if (res.Ok && res.Data != null)
+            {
+                _devicePageOffset = offset;
+                _nextDeviceOffset = res.Data.NextOffset;
+                _totalDevices = res.Data.TotalDevices;
+                _maximumDevices = res.Data.MaxDevices;
+                RenderDevicesList(res.Data.Devices, explicitPage: true);
+            }
+            else
+            {
+                ShowStatus(InfoBarSeverity.Error, account.FormatFriendlyError(res.Code, res.HttpStatusCode));
+            }
+        }
+        finally
+        {
+            _loadingDevicesPage = false;
         }
     }
 
-    private void RenderDevicesList(IReadOnlyList<AccountDeviceDto> devices)
+    private void RenderDevicesList(IReadOnlyList<AccountDeviceDto> devices, bool explicitPage = false)
     {
-        if (DevicesListPanel == null) return;
-        DevicesCountText.Text = $"{devices.Count} / 1000";
+        if (DevicesListPanel == null || !explicitPage && _devicePageOffset > 0) return;
+        DevicesCountText.Text = $"{_totalDevices ?? devices.Count} / {_maximumDevices}";
         DevicesListPanel.Children.Clear();
+        AddAccountPagination(DevicesListPanel,
+            _devicePageOffset > 0 ? () => LoadDevicesTabAsync(Math.Max(0, _devicePageOffset - 100)) : null,
+            _nextDeviceOffset is int next ? () => LoadDevicesTabAsync(next) : null);
 
         bool hostControlled = App.Engine.Coordinator.IsHostStreaming;
         bool profileComplete = App.Engine.AccountService.IsProfileComplete;
         string localId = DeviceIdentity.NormalizeDeviceId(App.Engine.SettingsService.Identity.DeviceId);
         var criticalBrush = Application.Current.Resources["SystemFillColorCriticalBrush"] as Brush;
 
-        foreach (var dev in devices)
+        foreach (var dev in devices.Take(100))
         {
             string normId = DeviceIdentity.NormalizeDeviceId(dev.DeviceId);
             bool isCurrentDevice = string.Equals(normId, localId, StringComparison.Ordinal);
@@ -1722,7 +1743,7 @@ public sealed partial class AccountPage : Page
                         }
                         finally
                         {
-                            RenderDevicesList(App.Engine.AccountService.SameAccountDevices);
+                            await LoadDevicesTabAsync(_devicePageOffset);
                         }
                     };
                     rightStack.Children.Add(wakeBtn);
@@ -1761,7 +1782,7 @@ public sealed partial class AccountPage : Page
                         }
                         finally
                         {
-                            RenderDevicesList(App.Engine.AccountService.SameAccountDevices);
+                            await LoadDevicesTabAsync(_devicePageOffset);
                         }
                     };
                     shutdownBtn.Click += async (_, _) =>
@@ -1776,7 +1797,7 @@ public sealed partial class AccountPage : Page
                         }
                         finally
                         {
-                            RenderDevicesList(App.Engine.AccountService.SameAccountDevices);
+                            await LoadDevicesTabAsync(_devicePageOffset);
                         }
                     };
                     rightStack.Children.Add(restartBtn);
@@ -1832,10 +1853,7 @@ public sealed partial class AccountPage : Page
                         ShowStatus(
                             InfoBarSeverity.Success,
                             LocalizationService.GetString("Set_DeviceSignOutSuccess"));
-                        if (res.Data == null)
-                        {
-                            RenderDevicesList(App.Engine.AccountService.SameAccountDevices);
-                        }
+                        await LoadDevicesTabAsync(_devicePageOffset);
                     }
                     else
                     {
@@ -1861,13 +1879,18 @@ public sealed partial class AccountPage : Page
     private async void BtnRefreshHistory_Click(object sender, RoutedEventArgs e)
         => await LoadHistoryTabAsync();
 
-    private async Task LoadHistoryTabAsync()
+    private async Task LoadHistoryTabAsync(int direction = 0)
     {
         if (HistoryListPanel == null) return;
-        var res = await App.Engine.AccountService.GetLoginHistoryAsync();
+        var page = await ReadHistoryPageAsync(_loginPager, direction,
+            App.Engine.AccountService.GetLoginHistoryAsync, data => data.NextCursor);
+        if (page == null) return;
         HistoryListPanel.Children.Clear();
+        AddAccountPagination(HistoryListPanel,
+            _loginPager.Previous.Count > 0 ? () => LoadHistoryTabAsync(-1) : null,
+            _loginPager.Next != null ? () => LoadHistoryTabAsync(1) : null);
 
-        var records = res.Data?.Records ?? [];
+        var records = page.Records;
         if (records.Count == 0)
         {
             HistoryListPanel.Children.Add(new TextBlock
@@ -1880,7 +1903,7 @@ public sealed partial class AccountPage : Page
             return;
         }
 
-        foreach (var rec in records)
+        foreach (var rec in records.Take(100))
         {
             string resolvedName = App.Engine.AccountService.ResolveAccountDeviceName(rec.DeviceId, rec.DeviceName);
             var card = new Controls.SettingsRowCard
@@ -1911,11 +1934,13 @@ public sealed partial class AccountPage : Page
     private async void BtnRefreshRemoteHistory_Click(object sender, RoutedEventArgs e)
         => await LoadRemoteHistoryTabAsync();
 
-    private async Task LoadRemoteHistoryTabAsync()
+    private async Task LoadRemoteHistoryTabAsync(int direction = 0)
     {
         if (RemoteHistoryListPanel == null) return;
-        var res = await App.Engine.AccountService.GetRemoteHistoryAsync();
-        var records = res.Data?.Records ?? [];
+        var page = await ReadHistoryPageAsync(_remotePager, direction,
+            App.Engine.AccountService.GetRemoteHistoryAsync, data => data.NextCursor);
+        if (page == null) return;
+        var records = page.Records.Take(100).ToArray();
         _cachedRemoteHistory = records;
         RenderRemoteHistoryList(records);
     }
@@ -1924,6 +1949,9 @@ public sealed partial class AccountPage : Page
     {
         if (RemoteHistoryListPanel == null) return;
         RemoteHistoryListPanel.Children.Clear();
+        AddAccountPagination(RemoteHistoryListPanel,
+            _remotePager.Previous.Count > 0 ? () => LoadRemoteHistoryTabAsync(-1) : null,
+            _remotePager.Next != null ? () => LoadRemoteHistoryTabAsync(1) : null);
 
         if (records.Count == 0)
         {

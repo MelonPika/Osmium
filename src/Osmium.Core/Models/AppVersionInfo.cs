@@ -4,8 +4,8 @@ namespace Osmium.Core.Models;
 
 public static class AppVersionInfo
 {
-    public const string MinimumSupported = "1.3.0.0";
-    private static readonly Version MinimumSupportedVersion = new(1, 3, 0, 0);
+    public const string MinimumSupported = "1.3.1.0";
+    private static readonly Version MinimumSupportedVersion = Version.Parse(MinimumSupported);
 
     public static string Current
     {
@@ -72,7 +72,7 @@ public static class AppVersionInfo
             return $"{v.Major}.{Math.Max(0, v.Minor)}.{Math.Max(0, v.Build)}.{Math.Max(0, v.Revision)}";
         }
 
-        return "1.3.0.0";
+        return MinimumSupported;
     }
 
     private static string? ResolveAssemblyMetadata(string key)

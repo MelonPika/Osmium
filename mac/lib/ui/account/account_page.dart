@@ -33,11 +33,19 @@ class AccountPage extends ConsumerStatefulWidget {
 }
 
 class _AccountPageState extends ConsumerState<AccountPage> {
-  static const _tabs = ['个人资料与安全', '已登录设备', '近30天登录记录', '近30天远控记录'];
+  static const _tabs = ['个人资料与安全', '已登录设备', '近1年登录记录', '近1年远控记录'];
 
   int _tab = 0;
   Future<AccountApiResult<Map<String, dynamic>>>? _loginHistory;
   Future<AccountApiResult<Map<String, dynamic>>>? _remoteHistory;
+  final _historyPages = <bool, List<String?>>{false: [null], true: [null]};
+  List<AccountDeviceDto>? _devicePage;
+  int _deviceOffset = 0;
+  int? _deviceNextOffset;
+  int? _deviceTotal;
+  int _deviceMaximum = 1000;
+  bool _loadingDevicePage = false;
+  String? _visibleAccountId;
   bool _busy = false;
   final _name = TextEditingController();
 
@@ -55,13 +63,31 @@ class _AccountPageState extends ConsumerState<AccountPage> {
 
   void _select(int tab) {
     setState(() => _tab = tab);
+    if (tab == 1) unawaited(_loadDevicePage());
     if (tab >= 2) _loadHistory(remote: tab == 3);
   }
 
-  void _loadHistory({required bool remote}) {
-    final future = ref
+  void _loadHistory({required bool remote, int direction = 0, String? next}) {
+    final cursors = _historyPages[remote]!;
+    if ((direction < 0 && cursors.length < 2) || (direction > 0 && next == null)) return;
+    final cursor = direction > 0 ? next : direction < 0 ? cursors[cursors.length - 2] : null;
+    late final Future<AccountApiResult<Map<String, dynamic>>> future;
+    future = ref
         .read(accountServiceProvider)
-        .fetchAccountHistory(remote: remote);
+        .fetchAccountHistory(remote: remote, cursor: cursor).then((result) {
+          if (result.ok && identical(remote ? _remoteHistory : _loginHistory, future)) {
+            if (direction > 0) {
+              cursors.add(cursor);
+            } else if (direction < 0) {
+              cursors.removeLast();
+            } else {
+              cursors
+                ..clear()
+                ..add(null);
+            }
+          }
+          return result;
+        });
     setState(() {
       if (remote) {
         _remoteHistory = future;
@@ -69,6 +95,30 @@ class _AccountPageState extends ConsumerState<AccountPage> {
         _loginHistory = future;
       }
     });
+  }
+
+  Future<void> _loadDevicePage([int offset = 0]) async {
+    if (_loadingDevicePage) return;
+    final service = ref.read(accountServiceProvider);
+    final userId = service.session?.userId;
+    setState(() => _loadingDevicePage = true);
+    try {
+      final result = await service.fetchDevicesPage(offset);
+      if (!mounted || userId != service.session?.userId) return;
+      final data = result.data;
+      final devices = data?['devices'];
+      if (!result.ok || data == null || devices is! List) return;
+      setState(() {
+        _devicePage = devices.whereType<Map<String, dynamic>>().take(100)
+            .map(AccountDeviceDto.fromJson).toList();
+        _deviceOffset = offset;
+        _deviceNextOffset = data['next_offset'] as int?;
+        _deviceTotal = data['total_devices'] as int?;
+        _deviceMaximum = data['max_devices'] as int? ?? 1000;
+      });
+    } finally {
+      if (mounted) setState(() => _loadingDevicePage = false);
+    }
   }
 
   Widget _button(
@@ -617,6 +667,22 @@ class _AccountPageState extends ConsumerState<AccountPage> {
   Widget build(BuildContext context) {
     final app = ref.watch(appControllerProvider);
     final account = app.account;
+    final userId = app.isLoggedIn ? account?.userId : null;
+    if (_visibleAccountId != userId) {
+      _visibleAccountId = userId;
+      _tab = 0;
+      _loginHistory = null;
+      _remoteHistory = null;
+      for (final cursors in _historyPages.values) {
+        cursors
+          ..clear()
+          ..add(null);
+      }
+      _devicePage = null;
+      _deviceOffset = 0;
+      _deviceNextOffset = null;
+      _deviceTotal = null;
+    }
     if (!app.isLoggedIn || account == null) {
       return const OsmiumPage(title: _pageTitle, children: [AccountAuthView()]);
     }
@@ -938,6 +1004,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
   Widget _devices(AppController app) {
     final host = app.host.streaming;
     final complete = app.account?.isProfileComplete ?? false;
+    final devices = _devicePage ?? app.accountDevices;
     return _panel([
       AccountRowCard(
         row: AccountRow(
@@ -945,7 +1012,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
           title: '已登录设备',
           trailing: AccountTrailing(spacing: 10, [
             Text(
-              '${app.accountDevices.length} / 1000',
+              '${_deviceTotal ?? devices.length} / $_deviceMaximum',
               style: const TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -954,12 +1021,17 @@ class _AccountPageState extends ConsumerState<AccountPage> {
             ),
             _button(
               '刷新',
-              app.refreshingDevices ? null : () => app.refreshAccountDevices(),
+              _loadingDevicePage ? null : () => _loadDevicePage(),
             ),
           ]),
         ),
       ),
-      for (final d in app.accountDevices) _deviceCard(app, d, host, complete),
+      if (_deviceOffset > 0 || _deviceNextOffset != null)
+        AccountTrailing(spacing: 8, [
+          _button('上一页', _loadingDevicePage || _deviceOffset == 0 ? null : () => _loadDevicePage(_deviceOffset - 100)),
+          _button('下一页', _loadingDevicePage || _deviceNextOffset == null ? null : () => _loadDevicePage(_deviceNextOffset!)),
+        ]),
+      for (final d in devices.take(100)) _deviceCard(app, d, host, complete),
     ]);
   }
 
@@ -977,6 +1049,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
         : '离线';
     final inSidebar =
         d.supportsRemoteHost &&
+        app.findAccountDevice(d.deviceId) != null &&
         app.settings.showSidebarDevices &&
         !app.settings.hiddenSidebarDeviceIds.contains(d.deviceId);
     final power = !local && d.isComputerDevice && d.allowRemotePower;
@@ -1073,8 +1146,11 @@ class _AccountPageState extends ConsumerState<AccountPage> {
           final result = snap.data;
           final raw = result?.data?['records'];
           final rows = raw is List
-              ? raw.whereType<Map<String, dynamic>>().toList()
+              ? raw.whereType<Map<String, dynamic>>().take(100).toList()
               : const <Map<String, dynamic>>[];
+          final next = result?.data?['next_cursor'];
+          final nextCursor = next is String && next.isNotEmpty && next.length <= 256 ? next : null;
+          final hasPrevious = _historyPages[remote]!.length > 1;
           if (result?.ok != true || rows.isEmpty) {
             return EmptyState(
               icon: remote
@@ -1083,14 +1159,19 @@ class _AccountPageState extends ConsumerState<AccountPage> {
               title: result?.ok != true
                   ? '无法获取记录'
                   : remote
-                  ? '最近30天内暂无远控记录'
-                  : '最近30天内暂无登录记录',
+                  ? '最近1年内暂无远控记录'
+                  : '最近1年内暂无登录记录',
             );
           }
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 8,
             children: [
+              if (hasPrevious || nextCursor != null)
+                AccountTrailing(spacing: 8, [
+                  _button('上一页', hasPrevious ? () => _loadHistory(remote: remote, direction: -1) : null),
+                  _button('下一页', nextCursor != null ? () => _loadHistory(remote: remote, direction: 1, next: nextCursor) : null),
+                ]),
               for (final r in rows)
                 remote ? _remoteRecord(app, r) : _loginRecord(app, r),
             ],

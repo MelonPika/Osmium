@@ -766,67 +766,6 @@ namespace osmium
         return ok && _wcsicmp(name, L"Winlogon") == 0;
     }
 
-    bool HostSystemAgent::IsSmartFullscreenOrCursorLocked(RECT targetDisplayRect)
-    {
-        QUERY_USER_NOTIFICATION_STATE quns{};
-        if (SUCCEEDED(SHQueryUserNotificationState(&quns)))
-        {
-            if (quns == QUNS_RUNNING_D3D_FULL_SCREEN)
-            {
-                return true;
-            }
-        }
-
-        CURSORINFO ci{};
-        ci.cbSize = sizeof(ci);
-        if (GetCursorInfo(&ci) && !(ci.flags & CURSOR_SHOWING))
-        {
-            return true;
-        }
-
-        RECT clip{};
-        if (GetClipCursor(&clip))
-        {
-            int dispW = std::max(1L, targetDisplayRect.right - targetDisplayRect.left);
-            int dispH = std::max(1L, targetDisplayRect.bottom - targetDisplayRect.top);
-            int clipW = clip.right - clip.left;
-            int clipH = clip.bottom - clip.top;
-            if (clipW > 0 && clipH > 0 && (clipW < (dispW * 85) / 100 || clipH < (dispH * 85) / 100))
-            {
-                return true;
-            }
-        }
-
-        HWND fg = GetForegroundWindow();
-        if (fg)
-        {
-            wchar_t cls[64]{};
-            GetClassNameW(fg, cls, ARRAYSIZE(cls));
-            if (_wcsicmp(cls, L"Progman") != 0 &&
-                _wcsicmp(cls, L"WorkerW") != 0 &&
-                _wcsicmp(cls, L"Shell_TrayWnd") != 0 &&
-                _wcsicmp(cls, L"Windows.UI.Core.CoreWindow") != 0)
-            {
-                RECT wr{};
-                if (GetWindowRect(fg, &wr))
-                {
-                    LONG style = GetWindowLongW(fg, GWL_STYLE);
-                    bool noCaption = (style & WS_CAPTION) == 0;
-                    if (noCaption &&
-                        wr.left <= targetDisplayRect.left &&
-                        wr.top <= targetDisplayRect.top &&
-                        wr.right >= targetDisplayRect.right &&
-                        wr.bottom >= targetDisplayRect.bottom)
-                    {
-                        return true;
-                    }
-                }
-            }
-        }
-
-        return false;
-    }
-
     bool HostSystemAgent::EnsureSoftwareSasPolicyEnabled()
     {
         HKEY hKey = nullptr;

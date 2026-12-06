@@ -93,15 +93,19 @@ public sealed partial class RemoteSessionWindow : Window
                 _blankCursor = CreateBlankCursor();
             }
 
+            if (IsSmartMouse) VideoInputSurface.ReleasePointerCaptures();
             _hasPrevRawAbs = false;
             lock (_mousePacerLock)
             {
                 _isCursorCaptured = true;
+                _smartMousePointerCaptured = IsSmartMouse;
                 _hasPendingAbsMove = false;
                 if (_clientHandle != IntPtr.Zero)
                 {
-                    // A click before the first relative move must not replay an old absolute position.
-                    NativeMethods.Osmium_ClientSendMouseMove(_clientHandle, 0, 0, 0);
+                    if (_smartMousePointerCaptured)
+                        NativeMethods.Osmium_ClientSetMouseMotionMode(_clientHandle, 0);
+                    else
+                        NativeMethods.Osmium_ClientSendMouseMove(_clientHandle, 0, 0, 0);
                 }
             }
 
@@ -136,7 +140,13 @@ public sealed partial class RemoteSessionWindow : Window
             }
 
             UpdateMouseModeStatusLabel();
-            ShowTopToast(LocalizationService.GetString("Session_ToastCursorCaptured"));
+            if (!IsSmartMouse)
+                ShowTopToast(LocalizationService.GetString("Session_ToastCursorCaptured"));
+            else if (!_smartMouseShortcutShown)
+            {
+                _smartMouseShortcutShown = true;
+                ShowTopToast(LocalizationService.GetString("Session_ToastSmartCursorCaptured"));
+            }
         }
         catch
         {
@@ -149,14 +159,16 @@ public sealed partial class RemoteSessionWindow : Window
     {
         bool wasCapturedOrHidden = _isCursorCaptured || _cursorHidden;
         _hasPrevRawAbs = false;
-        if (_isCursorCaptured)
-        {
-            ClipCursor(IntPtr.Zero);
-            _isCursorCaptured = false;
-        }
-
         lock (_mousePacerLock)
         {
+            if (_isCursorCaptured)
+            {
+                ClipCursor(IntPtr.Zero);
+                _isCursorCaptured = false;
+                if (_smartMousePointerCaptured && _clientHandle != IntPtr.Zero)
+                    NativeMethods.Osmium_ClientSetMouseMotionMode(_clientHandle, 1);
+            }
+            _smartMousePointerCaptured = false;
             _pendingRelX = 0.0;
             _pendingRelY = 0.0;
             _hasPendingAbsMove = false;
@@ -268,7 +280,11 @@ public sealed partial class RemoteSessionWindow : Window
 
     private void ReleaseCursorCapture(bool manualPause)
     {
-        if (manualPause) _userPausedVirtualCapture = true;
+        if (manualPause)
+        {
+            _userPausedVirtualCapture = true;
+            if (_smartMousePointerCaptured) ReleaseHeldRemoteInput(includeKeys: false);
+        }
 
         ReleaseCursorCaptureWin32();
         ApplyRemoteCursorShapeToSurface();
@@ -289,6 +305,8 @@ public sealed partial class RemoteSessionWindow : Window
 
             _linkInterruptedSince = now - silentMs;
             _linkInterrupted = true;
+            _smartMouseStatus = null;
+            if (_smartMousePointerCaptured) ReleaseHeldRemoteInput(includeKeys: true);
             SyncKeyboardHookAndCursorCapture();
         }
 
@@ -515,9 +533,10 @@ public sealed partial class RemoteSessionWindow : Window
             string mText = _mouseMode switch
             {
                 1 => LocalizationService.GetString("Session_OsdMouseVirtual"),
-                2 => LocalizationService.GetString(_hostStatus.SmartFullscreenEngaged
-                    ? "Session_OsdMouseSmartSoftware"
-                    : "Session_OsdMouseSmartController"),
+                2 when _smartMousePointerCaptured => LocalizationService.GetString("Session_OsdMouseSmartRelative"),
+                2 when CurrentSmartMouseStatus is { Mode: SmartMouseMode.Confined } =>
+                    LocalizationService.GetString("Session_OsdMouseSmartConfined"),
+                2 => LocalizationService.GetString("Session_OsdMouseSmartController"),
                 _ => LocalizationService.GetString("Session_OsdMouseController")
             };
             OsdMouseText.Text = LocalizationService.Format("Session_OsdMouseFmt", mText);
@@ -657,6 +676,12 @@ public sealed partial class RemoteSessionWindow : Window
         bool changed = _hostStatus.ActiveDisplayIndex != idx;
         _pendingDisplaySwitchIndex = idx;
         _lastDisplaySwitchTickMs = Environment.TickCount64;
+        _smartMouseStatus = null;
+        if (_smartMousePointerCaptured)
+        {
+            ReleaseHeldRemoteInput(includeKeys: false);
+            ReleaseCursorCapture(manualPause: false);
+        }
         NativeMethods.Osmium_ClientSwitchDisplay(_clientHandle, idx);
         _hostStatus.ActiveDisplayIndex = idx;
         UpdateTabSelectionStyles();
@@ -855,9 +880,9 @@ public sealed partial class RemoteSessionWindow : Window
         }
 
         _mouseMode = Math.Clamp(mode, 0, 2);
+        _smartMouseStatus = null;
         _userPausedVirtualCapture = false;
         UpdateMouseModeStatusLabel();
-        UpdateSoftwareCursorVisual();
 
         App.Engine.SettingsService.Settings.PreferredMouseMode = (RemoteMouseMode)_mouseMode;
         SaveSessionProfile();

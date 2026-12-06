@@ -31,12 +31,6 @@
                                      PointerWheelChanged="VideoInputSurface_PointerWheelChanged"
                                      PointerExited="VideoInputSurface_PointerExited" />
 
-            <Canvas x:Name="SoftwareCursorCanvas"
-                    HorizontalAlignment="Stretch"
-                    VerticalAlignment="Stretch"
-                    IsHitTestVisible="False"
-                    Visibility="Collapsed" />
-
             <Border x:Name="WaitingVideoOverlay"
                     Background="#CC0B0D12"
                     IsHitTestVisible="False">
@@ -416,6 +410,19 @@
                                                 Click="ReleaseCursorLockItem_Click" />
                             </MenuFlyoutSubItem>
 
+                            <MenuFlyoutSubItem x:Name="MenuSubKeyboard">
+                                <MenuFlyoutSubItem.Icon>
+                                    <FontIcon Glyph="&#xE765;" />
+                                </MenuFlyoutSubItem.Icon>
+                                <RadioMenuFlyoutItem x:Name="KeyboardPhysicalMenuItem" GroupName="KeyboardMappingGroup"
+                                                     Tag="0" Click="KeyboardMappingMenuItem_Click" />
+                                <RadioMenuFlyoutItem x:Name="KeyboardLayoutMenuItem" GroupName="KeyboardMappingGroup"
+                                                     Tag="1" Click="KeyboardMappingMenuItem_Click" />
+                                <MenuFlyoutSeparator />
+                                <ToggleMenuFlyoutItem x:Name="VirtualKeyboardMenuItem" Click="VirtualKeyboardMenuItem_Click" />
+                                <MenuFlyoutItem x:Name="SendKeyboardTextMenuItem" Click="SendKeyboardTextMenuItem_Click" />
+                            </MenuFlyoutSubItem>
+
                             <MenuFlyoutSubItem x:Name="MenuSubAudio">
                                 <MenuFlyoutSubItem.Icon>
                                     <FontIcon FontFamily="{StaticResource FluentIconsFont}" Glyph="&#xEB43;" />
@@ -504,7 +511,6 @@
                                                      Click="FullscreenBarCorner_Click" />
                             </MenuFlyoutSubItem>
                             <MenuFlyoutItem x:Name="FullscreenMenuItem"
-                                            KeyboardAcceleratorTextOverride="F11"
                                             Click="FullscreenBtn_Click">
                                 <MenuFlyoutItem.Icon>
                                     <FontIcon FontFamily="{StaticResource FluentIconsFont}" Glyph="&#xF66F;" />

@@ -5,9 +5,9 @@ class OsmiumConstants {
 
   static const String defaultSignalingUrl = 'wss://api.osmiumremote.org';
   static const String defaultApiBaseUrl = 'https://api.osmiumremote.org';
-  static const String protocolVersion = '1.3.0.0';
+  static const String protocolVersion = '1.3.1.0';
   static const String minimumSupportedVersion = '1.3.0.0';
-  static const String userAgent = 'Osmium-Mobile/1.3.0.0';
+  static const String userAgent = 'Osmium-Mobile/$protocolVersion';
 
   static bool isVersionSupported(String? raw) {
     if (raw == null) return false;
@@ -86,6 +86,7 @@ class OsmiumErrorCode {
   static const int recoverySessionExpired = 3021;
   static const int emailConfirmTooManyAttempts = 3022;
   static const int rateLimited = 4001;
+  static const int concurrentOperation = 4003;
   static const int serviceQuotaExceeded = 4004;
   static const int connectCooldown = 4005;
   static const int deviceOffline = 4006;
@@ -107,6 +108,7 @@ class OsmiumErrorCode {
   static const int deviceIdConflict = 4024;
   static const int recoveryEmailChangeCooldown = 4025;
   static const int registrationDailyLimit = 4026;
+  static const int touchLayoutLimitExceeded = 4027;
   static const int smtpNotConfigured = 5004;
   static const int smtpSendFailed = 5005;
   static const int smtpTimeout = 5006;

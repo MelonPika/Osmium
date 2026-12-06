@@ -75,6 +75,23 @@ class PlatformBridge {
   static const _deepLinkChannel = EventChannel('com.osmium.mobile/deep_links');
   static bool get _hasMobileBridge => Platform.isAndroid || Platform.isIOS;
 
+  Future<void> setConnectionPresence({
+    required bool enabled,
+    required bool sessionActive,
+  }) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _methodChannel.invokeMethod<bool>('setConnectionPresence', {
+        'enabled': enabled,
+        'sessionActive': sessionActive,
+      });
+    } on PlatformException {
+      return;
+    } on MissingPluginException {
+      return;
+    }
+  }
+
   Stream<NativeInputEvent>? _events;
   Stream<String>? _deepLinks;
 
