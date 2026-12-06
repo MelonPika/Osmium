@@ -29,6 +29,9 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   late final RemoteSessionController _session;
   late final SessionSignals _signals;
   bool _panelOpen = false;
+
+  /// Port mapping, a second-level page of the "操作" panel.
+  bool _portMappingOpen = false;
   KeyboardOverlayMode _keyboardMode = KeyboardOverlayMode.none;
 
   // Virtual touch buttons (#11)
@@ -38,8 +41,8 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   bool _touchEditing = false;
   bool _touchEnabled = false;
   bool _touchGameMode = true;
-  String? _editingButtonId;
   bool _touchEditorOpen = false;
+  String? _focusButtonId;
 
   @override
   void initState() {
@@ -61,6 +64,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       },
     );
     _signals = SessionSignals(_session);
+
     unawaited(_loadTouchLayouts());
     scheduleMicrotask(_startConnect);
   }
@@ -169,8 +173,8 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     );
   }
 
-  /// Edit-mode changes stay staged in memory until the floating Apply button
-  /// is tapped. Long-press edits outside edit mode are saved immediately.
+  /// Edit-mode changes stay staged in memory until the rail's Apply action is
+  /// tapped. Long-press edits outside edit mode are saved immediately.
   void _commitOrStageTouchLayout(List<TouchLayoutPreset> presets) {
     if (!mounted) return;
     if (_touchEditing) {
@@ -202,60 +206,38 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     _commitOrStageTouchLayout(presets);
   }
 
-  void _openTouchEditor() {
-    if (!mounted) return;
-    setState(() => _touchEditorOpen = true);
-  }
-
-  /// Long-pressing a button opens a narrow side panel; the picture stays
-  /// interactive so the button can be dragged while the panel is open.
-  void _openButtonEditor(TouchButtonSpec button) {
+  /// The rail's 键位 button is the panel's only toggle: there is no close icon
+  /// inside the panel, so a second tap on the same rail button hides it.
+  void _toggleTouchEditor() {
     if (!mounted) return;
     setState(() {
-      _editingButtonId = button.id;
-      // Edit mode keeps the button draggable so its position is changed
-      // directly on the picture instead of through sliders.
-      _touchEditing = true;
+      _touchEditorOpen = !_touchEditorOpen;
+      _focusButtonId = null;
+      if (_touchEditorOpen) {
+        _panelOpen = false;
+        _keyboardMode = KeyboardOverlayMode.none;
+        _portMappingOpen = false;
+      }
     });
   }
 
-  TouchButtonSpec? get _editingButton {
-    if (_editingButtonId == null) return null;
-    for (final button in _activeTouchButtons) {
-      if (button.id == _editingButtonId) return button;
-    }
-    return null;
+  void _closeTouchEditor() {
+    if (!mounted || !_touchEditorOpen) return;
+    setState(() {
+      _touchEditorOpen = false;
+      _focusButtonId = null;
+    });
   }
 
-  void _updateEditingButton(TouchButtonSpec updated) {
-    final presets = _touchPresets
-        .map(
-          (p) => p.id == _touchActiveId
-              ? p.copyWith(
-                  buttons: p.buttons
-                      .map((b) => b.id == updated.id ? updated : b)
-                      .toList(),
-                )
-              : p,
-        )
-        .toList();
-    _commitOrStageTouchLayout(presets);
-  }
-
-  void _deleteEditingButton() {
-    final id = _editingButtonId;
-    if (id == null) return;
-    final presets = _touchPresets
-        .map(
-          (p) => p.id == _touchActiveId
-              ? p.copyWith(
-                  buttons: p.buttons.where((b) => b.id != id).toList(),
-                )
-              : p,
-        )
-        .toList();
-    _commitOrStageTouchLayout(presets);
-    if (mounted) setState(() => _editingButtonId = null);
+  /// Long press on a button (with the layout editor open, or while the layout
+  /// is being dragged) opens the editor's level-2 view for that button.
+  void _openButtonEditor(TouchButtonSpec button) {
+    if (!mounted) return;
+    if (!_touchEditorOpen && !_touchEditing) return;
+    setState(() {
+      _touchEditorOpen = true;
+      _focusButtonId = button.id;
+    });
   }
 
   void _toggleControlMode() {
@@ -270,6 +252,9 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     setState(() {
       _keyboardMode = KeyboardOverlayMode.none;
       _panelOpen = true;
+      _touchEditorOpen = false;
+      _portMappingOpen = false;
+      _focusButtonId = null;
     });
   }
 
@@ -277,10 +262,29 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     if (_panelOpen) setState(() => _panelOpen = false);
   }
 
+  /// Opens the port mapping page; the control panel has already closed itself.
+  void _openPortMapping() {
+    if (!mounted) return;
+    setState(() {
+      _panelOpen = false;
+      _touchEditorOpen = false;
+      _focusButtonId = null;
+      _keyboardMode = KeyboardOverlayMode.none;
+      _portMappingOpen = true;
+    });
+  }
+
+  void _closePortMapping() {
+    if (_portMappingOpen) setState(() => _portMappingOpen = false);
+  }
+
   void _setKeyboardMode(KeyboardOverlayMode mode) {
     setState(() {
       if (mode != KeyboardOverlayMode.none) {
         _panelOpen = false;
+        _touchEditorOpen = false;
+        _portMappingOpen = false;
+        _focusButtonId = null;
       }
       _keyboardMode = mode;
     });
@@ -295,11 +299,11 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         if (_touchEditorOpen) {
-          setState(() => _touchEditorOpen = false);
+          _closeTouchEditor();
           return;
         }
-        if (_editingButtonId != null) {
-          setState(() => _editingButtonId = null);
+        if (_portMappingOpen) {
+          _closePortMapping();
           return;
         }
         if (_panelOpen) {
@@ -322,6 +326,9 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
               signals: _signals,
               settings: settings,
               panelOpen: _panelOpen,
+              portMappingOpen: _portMappingOpen,
+              onOpenPortMapping: _openPortMapping,
+              onClosePortMapping: _closePortMapping,
               keyboardMode: _keyboardMode,
               onOpenPanel: _openPanel,
               onClosePanel: _closePanel,
@@ -334,66 +341,63 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
               touchEditing: _touchEditing,
               onTouchButtonsChanged: _updateTouchButtons,
               onTouchEditingChanged: (v) => setState(() => _touchEditing = v),
-              onOpenTouchEditor: _openTouchEditor,
+              onOpenTouchEditor: _toggleTouchEditor,
               onEditTouchButton: _openButtonEditor,
               onApplyTouchEditing: _applyTouchEditing,
+              touchTapMode: _session.settings.touchTapMode,
+              onTapModeChanged: (value) {
+                if (!mounted) return;
+                _updateSettings(
+                  _session.settings.copyWith(touchTapMode: value),
+                );
+              },
+              touchEditorOpen: _touchEditorOpen,
+              onCloseTouchEditor: _closeTouchEditor,
               onDisconnect: _exitSession,
               onRetry: _startConnect,
             ),
-            if (_touchEditorOpen)
-              TouchLayoutEditorSheet(
-                presets: _touchPresets,
-                activeId: _touchActiveId,
-                editing: _touchEditing,
-                enabled: _touchEnabled,
-                gameMode: _touchGameMode,
-                onChanged: (presets, activeId) {
-                  unawaited(
-                    _saveTouchLayouts(presets, activeId, enabled: _touchEnabled),
-                  );
-                },
-                onEditingChanged: (editing) {
-                  if (!mounted) return;
-                  setState(() => _touchEditing = editing);
-                },
-                onEnabledChanged: (enabled) {
-                  if (!mounted) return;
-                  unawaited(
-                    _saveTouchLayouts(
-                      _touchPresets,
-                      _touchActiveId,
-                      enabled: enabled,
-                    ),
-                  );
-                },
-                onGameModeChanged: (gameMode) {
-                  if (!mounted) return;
-                  unawaited(
-                    _saveTouchLayouts(
-                      _touchPresets,
-                      _touchActiveId,
-                      gameMode: gameMode,
-                    ),
-                  );
-                },
-                onClose: () {
-                  if (!mounted) return;
-                  setState(() => _touchEditorOpen = false);
-                },
-              ),
-            if (_editingButton != null && !_touchEditorOpen)
-              TouchButtonSidePanel(
-                button: _editingButton!,
-                onChanged: _updateEditingButton,
-                onDelete: _deleteEditingButton,
-                onClose: () => setState(() => _editingButtonId = null),
-                onToggleSprint: (value) => _updateEditingButton(
-                  _editingButton!.copyWith(sprintShift: value),
-                ),
-                onToggleMiddle: (value) => _updateEditingButton(
-                  _editingButton!.copyWith(sprintMiddle: value),
-                ),
-              ),
+            // Kept mounted so the panel can slide back into the rail when the
+            // 键位 rail button is tapped again.
+            TouchLayoutEditorSheet(
+              visible: _touchEditorOpen,
+              presets: _touchPresets,
+              activeId: _touchActiveId,
+              editing: _touchEditing,
+              enabled: _touchEnabled,
+              gameMode: _touchGameMode,
+              onChanged: (presets, activeId) {
+                unawaited(
+                  _saveTouchLayouts(presets, activeId, enabled: _touchEnabled),
+                );
+              },
+              onEditingChanged: (editing) {
+                if (!mounted) return;
+                setState(() => _touchEditing = editing);
+              },
+              onEnabledChanged: (enabled) {
+                if (!mounted) return;
+                unawaited(
+                  _saveTouchLayouts(
+                    _touchPresets,
+                    _touchActiveId,
+                    enabled: enabled,
+                  ),
+                );
+              },
+              onGameModeChanged: (gameMode) {
+                if (!mounted) return;
+                unawaited(
+                  _saveTouchLayouts(
+                    _touchPresets,
+                    _touchActiveId,
+                    gameMode: gameMode,
+                  ),
+                );
+              },
+              onClose: _closeTouchEditor,
+              onApply: _applyTouchEditing,
+              focusButtonId: _focusButtonId,
+            ),
           ],
         ),
       ),

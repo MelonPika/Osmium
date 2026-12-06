@@ -1180,6 +1180,7 @@ public sealed partial class RemoteSessionWindow : Window
     {
         SettingsFlyout_Opened(sender, e);
         RefreshLocalMicList();
+        UpdateOutputVolumeMenuState();
         UpdateDisplayMenuSelection();
         UpdateTransferStatusHintUi();
     }

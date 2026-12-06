@@ -19,6 +19,7 @@ import '../../../services/session/remote_session_controller.dart';
 import 'connect_transition_overlay.dart';
 import 'control_panel_sheet.dart';
 import 'osd_capsule.dart';
+import 'port_mapping_panel.dart';
 import 'session_rail.dart';
 import 'session_signals.dart';
 import 'touch_control_layer.dart';
@@ -52,8 +53,15 @@ class SessionView extends StatefulWidget {
     required this.onOpenTouchEditor,
     this.onEditTouchButton,
     this.onApplyTouchEditing,
+    this.touchEditorOpen = false,
+    this.onCloseTouchEditor,
+    this.touchTapMode = false,
+    this.onTapModeChanged,
     required this.onDisconnect,
     required this.onRetry,
+    this.portMappingOpen = false,
+    this.onOpenPortMapping,
+    this.onClosePortMapping,
   });
 
   final RemoteSessionController controller;
@@ -83,8 +91,17 @@ class SessionView extends StatefulWidget {
   final VoidCallback onOpenTouchEditor;
   final ValueChanged<TouchButtonSpec>? onEditTouchButton;
   final VoidCallback? onApplyTouchEditing;
+  final bool touchEditorOpen;
+  final VoidCallback? onCloseTouchEditor;
+  final bool touchTapMode;
+  final ValueChanged<bool>? onTapModeChanged;
   final VoidCallback onDisconnect;
   final VoidCallback onRetry;
+
+  /// Port mapping, a second-level page of the control panel.
+  final bool portMappingOpen;
+  final VoidCallback? onOpenPortMapping;
+  final VoidCallback? onClosePortMapping;
 
   @override
   State<SessionView> createState() => _SessionViewState();
@@ -126,6 +143,7 @@ class _SessionViewState extends State<SessionView>
   bool _onHardwareKey(KeyEvent event) {
     if (!mounted ||
         widget.panelOpen ||
+        widget.portMappingOpen ||
         widget.keyboardMode == KeyboardOverlayMode.systemIme ||
         widget.signals.phase.value != SessionPhase.streaming) {
       return false;
@@ -180,6 +198,12 @@ class _SessionViewState extends State<SessionView>
       _railFolded = false;
       _savedRailFolded = false;
     }
+    // Dragging the layout puts its Apply action in the rail, which only helps
+    // if the rail is actually unfolded.
+    if (widget.touchEditing && !oldWidget.touchEditing && _railFolded) {
+      _railFolded = false;
+      _savedRailFolded = false;
+    }
   }
 
   @override
@@ -198,12 +222,18 @@ class _SessionViewState extends State<SessionView>
   void _onPhaseChanged() {
     if (widget.signals.phase.value != SessionPhase.streaming) {
       _releaseHeldPhysicalKeys();
+      // The rail is the only way back into the port page.
+      if (widget.portMappingOpen) widget.onClosePortMapping?.call();
     }
     if (mounted) setState(() {});
   }
 
   void _setRailFolded(bool folded) {
     if (folded && widget.panelOpen) widget.onClosePanel();
+    // The editor has no in-panel close button, so folding the rail must not
+    // leave it floating with no way back.
+    if (folded && widget.touchEditorOpen) widget.onCloseTouchEditor?.call();
+    if (folded && widget.portMappingOpen) widget.onClosePortMapping?.call();
     if (_railFolded == folded) return;
     setState(() {
       _railFolded = folded;
@@ -255,6 +285,7 @@ class _SessionViewState extends State<SessionView>
     if (mode != KeyboardOverlayMode.none && widget.panelOpen) {
       widget.onClosePanel();
     }
+    // The page drops the port mapping page for us when the IME comes up.
     widget.onKeyboardModeChanged(mode);
   }
 
@@ -346,7 +377,10 @@ class _SessionViewState extends State<SessionView>
               editing: widget.touchEditing,
               onButtonsChanged: widget.onTouchButtonsChanged,
               onEditButton: widget.onEditTouchButton,
-              onApply: widget.onApplyTouchEditing,
+              editorOpen: widget.touchEditorOpen,
+              onCloseEditor: widget.onCloseTouchEditor,
+              tapAsTouch: widget.touchTapMode,
+              onTapModeChanged: widget.onTapModeChanged,
             ),
           ),
 
@@ -377,6 +411,20 @@ class _SessionViewState extends State<SessionView>
               onOpenKeyboard: _setKeyboardMode,
               onClose: widget.onClosePanel,
               onDisconnect: widget.onDisconnect,
+              onOpenPortMapping: widget.onOpenPortMapping,
+            ),
+          ),
+
+          // Second-level page over the control panel, same glass and dock
+          RepaintBoundary(
+            child: PortMappingPanel(
+              controller: widget.controller,
+              visible: widget.portMappingOpen,
+              onClose: () => widget.onClosePortMapping?.call(),
+              onBack: () {
+                widget.onClosePortMapping?.call();
+                widget.onOpenPanel();
+              },
             ),
           ),
 
@@ -389,7 +437,7 @@ class _SessionViewState extends State<SessionView>
               SessionRailAction(
                 icon: Icons.tune_rounded,
                 label: '操作',
-                active: widget.panelOpen,
+                active: widget.panelOpen || widget.portMappingOpen,
                 onTap: widget.panelOpen
                     ? widget.onClosePanel
                     : widget.onOpenPanel,
@@ -424,9 +472,21 @@ class _SessionViewState extends State<SessionView>
               SessionRailAction(
                 icon: Icons.gamepad_outlined,
                 label: OsmiumStrings.keys,
-                active: widget.touchEnabled || widget.touchEditing,
+                active:
+                    widget.touchEditorOpen ||
+                    widget.touchEnabled ||
+                    widget.touchEditing,
                 onTap: widget.onOpenTouchEditor,
               ),
+              // While the layout is being dragged the commit sits here, so it
+              // never covers the buttons being placed.
+              if (widget.touchEditing && widget.onApplyTouchEditing != null)
+                SessionRailAction(
+                  icon: Icons.check_rounded,
+                  label: OsmiumStrings.apply,
+                  active: true,
+                  onTap: widget.onApplyTouchEditing!,
+                ),
             ],
           ),
 
