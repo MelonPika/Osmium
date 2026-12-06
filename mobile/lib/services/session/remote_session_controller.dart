@@ -17,12 +17,17 @@ import '../../core/models/account_models.dart';
 import '../../core/models/device_identity.dart';
 import '../../core/models/host_status.dart';
 import '../../core/models/osmium_settings.dart';
+import '../../core/models/port_mapping_rule.dart';
 import '../../core/models/remote_session_profile.dart';
 import '../engine/osmium_engine.dart';
 import '../engine/platform_bridge.dart';
 import '../signaling/signaling_client.dart';
 import 'aux_channel.dart';
 import 'community_relay_connection.dart';
+import 'port_mapping_client.dart';
+
+/// How long "punch only" / "direct only" keep their promise before behaving like Auto.
+const Duration strictModeGrace = Duration(seconds: 35);
 
 enum SessionPhase {
   idle,
@@ -213,7 +218,7 @@ class RemoteSessionController extends ChangeNotifier {
        profile = profile ?? RemoteSessionProfile(),
        _isolateEngineFactory = isolateEngineFactory ?? OsmiumEngine.new,
        _transportOpRunner = transportOpRunner ?? _defaultTransportOpRunner,
-       _engineOpRunner = engineOpRunner ?? _defaultEngineOpRunner;
+       _engineOpRunner = engineOpRunner ?? _defaultEngineOpRunner {}
 
   final OsmiumEngine engine;
   final PlatformBridge platformBridge;
@@ -279,6 +284,7 @@ class RemoteSessionController extends ChangeNotifier {
   String _hostName = '';
   String get hostName =>
       _hostName.isNotEmpty ? _hostName : (_request?.targetDeviceName ?? '');
+  String get targetDeviceId => _request?.targetDeviceId ?? '';
 
   int? _textureId;
   int? get textureId => _textureId;
@@ -301,6 +307,10 @@ class RemoteSessionController extends ChangeNotifier {
 
   bool _audioMuted = false;
   bool get audioMuted => _audioMuted;
+
+  /// Playback level of the received audio on this device, 0..1.
+  double _audioVolume = 1.0;
+  double get audioVolume => _audioVolume;
 
   bool _virtualSpeaker = false;
   bool get virtualSpeaker => _virtualSpeaker;
@@ -353,6 +363,7 @@ class RemoteSessionController extends ChangeNotifier {
   Timer? _statsTimer;
 
   AuxTransferChannel? _auxChannel;
+  PortMappingClient? _portMapping;
   StreamSubscription<NativeInputEvent>? _nativeInputSub;
   StreamSubscription<(String, String)>? _sessionEndSub;
   StreamSubscription<String>? _relayBitrateSub;
@@ -448,7 +459,14 @@ class RemoteSessionController extends ChangeNotifier {
     }
 
     final epoch = ++_connectEpoch;
-    var relayOnly = _settings.relayOnly;
+    final connectionMode = _settings.connectionMode;
+    final relayOnly = connectionMode == RemoteConnectionMode.relayOnly;
+    // "Direct only" must not punch through NAT; punch-only and direct-only may
+    // never fall back to the cloud relay — until the strict window runs out.
+    var punchEnabled = connectionMode != RemoteConnectionMode.directOnly;
+    var relayFallbackAllowed =
+        connectionMode == RemoteConnectionMode.auto || relayOnly;
+    final strictDeadline = DateTime.now().add(strictModeGrace);
     _cancelling = false;
     _request = req;
     _hostName = req.targetDeviceName;
@@ -609,8 +627,8 @@ class RemoteSessionController extends ChangeNotifier {
     try {
       final engineFactory = _isolateEngineFactory;
       engine.setNatPunchConservative(_settings.conservativeNatPunch);
-      final preStunHost = relayOnly ? null : signaling.advertisedStunHost;
-      final preStunPort = relayOnly ? 0 : signaling.advertisedStunPort;
+      final preStunHost = punchEnabled ? signaling.advertisedStunHost : null;
+      final preStunPort = punchEnabled ? signaling.advertisedStunPort : 0;
 
       final nativeExtSpec = req.extendedDisplay
           ? resolveNativeExtendedDisplaySpec()
@@ -661,7 +679,6 @@ class RemoteSessionController extends ChangeNotifier {
         ltoken: ltoken,
         sameAccountConnect: req.sameAccount || req.extendedDisplay,
         viewOnly: req.viewOnly,
-        relayOnly: relayOnly,
         extendedDisplay: req.extendedDisplay,
         extendedDisplaySpec: req.extendedDisplay
             ? <String, dynamic>{
@@ -707,7 +724,6 @@ class RemoteSessionController extends ChangeNotifier {
 
       // Step 4: Derive ECDH + HKDF-SHA256 AES key & HMAC auth tag
       _setPhase(SessionPhase.authenticating, '正在验证安全密钥');
-      relayOnly = relayOnly || challenge.relayOnly;
       final peerPubBytes = base64Decode(challenge.hostPublicKeyBase64);
       final nonceBytes = base64Decode(challenge.hostChallengeNonceBase64);
       final effectiveCode =
@@ -747,7 +763,7 @@ class RemoteSessionController extends ChangeNotifier {
 
       Future<(int, String)?> claimProbe(Future<(int, String)?> probe) async {
         try {
-          final res = relayOnly
+          final res = !punchEnabled
               ? await probe
               : await probe.timeout(const Duration(milliseconds: 3500));
           if (res != null) return res;
@@ -775,7 +791,8 @@ class RemoteSessionController extends ChangeNotifier {
       var transportRes = await claimProbe(preTransportFuture);
       preTransportFuture = null;
 
-      if (!relayOnly &&
+      if (punchEnabled &&
+          !relayOnly &&
           !aborted() &&
           transportRes != null &&
           !transportRes.$2.contains('"srflx"') &&
@@ -819,14 +836,25 @@ class RemoteSessionController extends ChangeNotifier {
         }
       }
 
+      final advertisedCandidatesJson = relayOnly
+          ? '[]'
+          : (punchEnabled
+                ? localCandidatesJson
+                : _stripPunchCandidates(localCandidatesJson));
+      final advertisedAudioCandidatesJson = relayOnly
+          ? '[]'
+          : (punchEnabled
+                ? localAudioCandidatesJson
+                : _stripPunchCandidates(localAudioCandidatesJson));
+
       final authSent = signaling.sendConnectAuth(
         sessionId: sid,
         targetDeviceId: req.targetDeviceId,
         authTagBase64: challenge.boundAuth
             ? base64Encode(material.bindSignalingAuthTag())
             : material.authTagBase64,
-        candidatesJson: relayOnly ? '[]' : localCandidatesJson,
-        audioCandidatesJson: relayOnly ? '[]' : localAudioCandidatesJson,
+        candidatesJson: advertisedCandidatesJson,
+        audioCandidatesJson: advertisedAudioCandidatesJson,
       );
       if (!authSent) {
         _fail('信令连接已断开，请重试');
@@ -837,8 +865,8 @@ class RemoteSessionController extends ChangeNotifier {
         if (!aborted() && !bridgeComp.isCompleted) {
           signaling.sendBridgeCandidates(
             sessionId: sid,
-            candidatesJson: relayOnly ? '[]' : localCandidatesJson,
-            audioCandidatesJson: relayOnly ? '[]' : localAudioCandidatesJson,
+            candidatesJson: advertisedCandidatesJson,
+            audioCandidatesJson: advertisedAudioCandidatesJson,
           );
         }
       });
@@ -884,13 +912,19 @@ class RemoteSessionController extends ChangeNotifier {
               audioSessionToken: audioSessionToken,
               bridge: bridge,
               relayOnly: relayOnly,
+              allowRelay: relayFallbackAllowed,
+              strictDeadline: relayFallbackAllowed ? null : strictDeadline,
+              punchEnabled: punchEnabled,
               engineFactory: engineFactory,
             ),
           );
         }
       }
 
-      final peerCandidates = bridge.candidatesJson.trim();
+      var peerCandidates = bridge.candidatesJson.trim();
+      if (!punchEnabled) {
+        peerCandidates = _stripPunchCandidates(peerCandidates).trim();
+      }
       final skipDirectVideo = relayOnly ||
           peerCandidates.isEmpty || peerCandidates == '[]';
       const maxDirectAttempts = 2;
@@ -909,8 +943,8 @@ class RemoteSessionController extends ChangeNotifier {
           if (attempt > 1) {
             signaling.sendBridgeCandidates(
               sessionId: sid,
-              candidatesJson: localCandidatesJson,
-              audioCandidatesJson: localAudioCandidatesJson,
+              candidatesJson: advertisedCandidatesJson,
+              audioCandidatesJson: advertisedAudioCandidatesJson,
             );
           }
           final attemptStartMs = DateTime.now().millisecondsSinceEpoch;
@@ -1007,22 +1041,36 @@ class RemoteSessionController extends ChangeNotifier {
         }
         if (aborted() || !relayOk) return false;
         _relayAttempts++;
+        engine.configureTransportP2pUpgrade(
+          transport: _transportHandle!,
+          enabled: !relayOnly,
+          stunHost: relayOnly ? null : stunHost,
+          stunPort: relayOnly ? 0 : stunPort,
+          initialDelayMs: 1000,
+          intervalMs: 15000,
+        );
         return true;
       }
-
-      engine.configureTransportP2pUpgrade(
-        transport: _transportHandle!,
-        enabled: !relayOnly,
-        stunHost: relayOnly ? null : stunHost,
-        stunPort: relayOnly ? 0 : stunPort,
-        initialDelayMs: 1000,
-        intervalMs: 15000,
-      );
 
       var usedRelay = false;
       final punched = await tryDirectVideo();
       if (aborted()) return;
       if (!punched) {
+        if (!relayFallbackAllowed) {
+          // Punch-only and direct-only hold for 35 seconds, then behave like Auto.
+          final remaining = strictDeadline.difference(DateTime.now());
+          if (remaining > Duration.zero) {
+            _setPhase(
+              SessionPhase.negotiatingTransport,
+              '当前连接方式无法直连，${remaining.inSeconds + 1} 秒后回到自动模式...',
+            );
+            await Future<void>.delayed(remaining);
+            if (aborted()) return;
+          }
+          punchEnabled = true;
+          relayFallbackAllowed = true;
+          _setPhase(SessionPhase.negotiatingTransport, '连接超时，已回到自动模式');
+        }
         usedRelay = await switchToRelay();
         if (aborted()) return;
         if (!usedRelay) {
@@ -1066,7 +1114,7 @@ class RemoteSessionController extends ChangeNotifier {
       var authOutcome = await authenticate(relay: usedRelay);
       if (aborted()) return;
 
-      if (authOutcome.$1 == 0 && !usedRelay && _relayAttempts == 0) {
+      if (authOutcome.$1 == 0 && !usedRelay && relayFallbackAllowed && _relayAttempts == 0) {
         if (await switchToRelay()) {
           usedRelay = true;
           engine.setTransportKcpEnabled(
@@ -1479,6 +1527,24 @@ class RemoteSessionController extends ChangeNotifier {
     }
   }
 
+  /// Drops NAT-punch candidates so only directly reachable addresses remain.
+  static String _stripPunchCandidates(String candidatesJson) {
+    final trimmed = candidatesJson.trim();
+    if (trimmed.isEmpty || trimmed == '[]') return candidatesJson;
+    try {
+      final decoded = jsonDecode(trimmed);
+      if (decoded is! List) return candidatesJson;
+      final kept = decoded.where((entry) {
+        if (entry is! Map) return true;
+        final type = (entry['type'] ?? '').toString();
+        return !type.startsWith('nat-');
+      }).toList();
+      return kept.length == decoded.length ? candidatesJson : jsonEncode(kept);
+    } catch (_) {
+      return candidatesJson;
+    }
+  }
+
   Future<void> _setupAudioTransportAsync({
     required int epoch,
     required String sessionId,
@@ -1486,6 +1552,9 @@ class RemoteSessionController extends ChangeNotifier {
     required Uint8List audioSessionToken,
     required BridgeReadyEvent bridge,
     required bool relayOnly,
+    required bool allowRelay,
+    required DateTime? strictDeadline,
+    required bool punchEnabled,
     required OsmiumEngine Function() engineFactory,
   }) async {
     bool aborted() => _isStale(epoch);
@@ -1502,8 +1571,11 @@ class RemoteSessionController extends ChangeNotifier {
     try {
       var audioConnected = false;
       final audioCandidates = bridge.audioCandidatesJson.trim();
+      final directAudioCandidates = punchEnabled
+          ? audioCandidates
+          : _stripPunchCandidates(audioCandidates).trim();
       final skipDirectAudio = relayOnly ||
-          audioCandidates.isEmpty || audioCandidates == '[]';
+          directAudioCandidates.isEmpty || directAudioCandidates == '[]';
       if (!skipDirectAudio) {
         for (var attempt = 1; attempt <= 2; attempt++) {
           if (aborted()) return;
@@ -1513,7 +1585,7 @@ class RemoteSessionController extends ChangeNotifier {
               engineFactory,
               audioAddr,
               audioSessionToken,
-              audioCandidates,
+              directAudioCandidates,
               1800,
             ),
           );
@@ -1527,6 +1599,19 @@ class RemoteSessionController extends ChangeNotifier {
       }
 
       if (!audioConnected && !aborted()) {
+        // Strict modes hold the relay until their window closes, then act like Auto.
+        final hold = strictDeadline?.difference(DateTime.now());
+        if (hold != null && hold > Duration.zero) {
+          final step = const Duration(milliseconds: 250);
+          var left = hold;
+          while (left > Duration.zero && !aborted()) {
+            await Future<void>.delayed(left < step ? left : step);
+            left = strictDeadline!.difference(DateTime.now());
+          }
+        }
+      }
+
+      if (!audioConnected && !aborted() && (allowRelay || strictDeadline != null)) {
         RelayFallbackEvent? allocation;
         var arToken = bridge.audioRelayToken;
         if (!skipDirectAudio || arToken.trim().isEmpty) {
@@ -1720,10 +1805,15 @@ class RemoteSessionController extends ChangeNotifier {
 
   void _setupRuntimePipelines() {
     _auxChannel?.dispose();
+    _portMapping?.dispose();
     _auxChannel = AuxTransferChannel(
       sendRaw: (bytes) => engine.sendAuxData(_sessionHandle, bytes),
       reliableUnderlyingTransport: _reliableAuxTransport,
     );
+    _portMapping = PortMappingClient(
+      channel: _auxChannel!,
+      log: (message) => _emitToast(message),
+    )..listen();
     _auxChannel!.sendFeatureConfig(
       sharedClipboard: _settings.sharedClipboardEnabled,
       fileTransfer: _settings.fileTransferEnabled,
@@ -2255,6 +2345,24 @@ class RemoteSessionController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Controller-side volume of the host's sound. Moving the slider while
+  /// muted also unmutes, otherwise the change would not be audible.
+  void setAudioVolume(double volume) {
+    final next = volume.clamp(0.0, 1.0).toDouble();
+    final changed = (next - _audioVolume).abs() >= 0.005;
+    if (!changed && !_audioMuted) return;
+    _audioVolume = next;
+    profile.audioVolume = next;
+    engine.setAudioVolume(_sessionHandle, next);
+    if (_audioMuted && next > 0.005) {
+      _audioMuted = false;
+      profile.audioMuted = false;
+      engine.setAudioMute(_sessionHandle, false);
+    }
+    _saveProfile();
+    notifyListeners();
+  }
+
   void toggleVirtualSpeaker() {
     _virtualSpeaker = !_virtualSpeaker;
     profile.virtualSpeaker = _virtualSpeaker;
@@ -2374,6 +2482,12 @@ class RemoteSessionController extends ChangeNotifier {
       sendSystemAction(6);
     }
     if (profile.audioMuted == true && !_audioMuted) toggleMute();
+    final volume = profile.audioVolume;
+    if (volume != null &&
+        (volume.clamp(0.0, 1.0) - _audioVolume).abs() > 0.005) {
+      _audioVolume = volume.clamp(0.0, 1.0).toDouble();
+      engine.setAudioVolume(_sessionHandle, _audioVolume);
+    }
     final speaker = profile.virtualSpeaker;
     if (speaker != null && speaker != _virtualSpeaker) toggleVirtualSpeaker();
     if (profile.micEnabled == true && !_micEnabled) {
@@ -2416,6 +2530,18 @@ class RemoteSessionController extends ChangeNotifier {
     if (_auxChannel == null) return;
     await _auxChannel!.sendFile(file);
   }
+
+  /// Starts one port mapping rule; null means the tunnel is listening.
+  Future<String?> startPortMapping(PortMappingRule rule) async {
+    final client = _portMapping;
+    if (client == null) return '远程会话已结束。';
+    return client.start(rule);
+  }
+
+  void stopPortMapping(String ruleId) => _portMapping?.stop(ruleId);
+
+  bool isPortMappingEnabled(String ruleId) =>
+      _portMapping?.isEnabled(ruleId) ?? false;
 
   Future<void> disconnect({
     bool notifySignaling = true,
@@ -2476,6 +2602,8 @@ class RemoteSessionController extends ChangeNotifier {
     await _auxProgressSub?.cancel();
     _auxProgressSub = null;
 
+    _portMapping?.dispose();
+    _portMapping = null;
     _auxChannel?.dispose();
     _auxChannel = null;
 

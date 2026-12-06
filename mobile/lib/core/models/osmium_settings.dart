@@ -28,6 +28,9 @@ enum ThemePreference { system, light, dark, monetSystem }
 
 enum VideoCodecPref { auto, h264, hevc, av1 }
 
+/// How an outgoing session may reach the host, mirroring the desktop setting.
+enum RemoteConnectionMode { auto, punchOnly, directOnly, relayOnly }
+
 class ConnectionHistoryEntry {
   const ConnectionHistoryEntry({
     required this.deviceId,
@@ -68,6 +71,7 @@ class OsmiumSettings {
     this.cursorSensitivity = 1.15,
     this.gameLookSpeed = 2.2,
     this.gameLookSensitivity = 1.0,
+    this.touchTapMode = false,
     this.capturedMouseSensitivity = 1.0,
     this.cursorScale = 1.0,
     this.precisionMagnifierEnabled = true,
@@ -86,7 +90,7 @@ class OsmiumSettings {
     this.enableYuv444 = false,
     this.enableAudio = true,
     this.enableEncryption = true,
-    this.relayOnly = false,
+    this.connectionMode = RemoteConnectionMode.auto,
     this.conservativeNatPunch = false,
     this.signalingServerOverride = '',
     this.osdLevel = OsdLevel.compact,
@@ -103,6 +107,9 @@ class OsmiumSettings {
   /// Right-finger look pad: overall slide speed and fine sensitivity.
   final double gameLookSpeed;
   final double gameLookSensitivity;
+
+  /// Game picture tap mode: false = click at cursor, true = click at tapped spot.
+  final bool touchTapMode;
 
   final double capturedMouseSensitivity;
   final double cursorScale;
@@ -183,7 +190,10 @@ class OsmiumSettings {
   final bool enableYuv444;
   final bool enableAudio;
   final bool enableEncryption;
-  final bool relayOnly;
+  final RemoteConnectionMode connectionMode;
+
+  /// Legacy view used by the connection pipeline.
+  bool get relayOnly => connectionMode == RemoteConnectionMode.relayOnly;
   final bool conservativeNatPunch;
   final String signalingServerOverride;
   final OsdLevel osdLevel;
@@ -204,6 +214,7 @@ class OsmiumSettings {
     double? cursorSensitivity,
     double? gameLookSpeed,
     double? gameLookSensitivity,
+    bool? touchTapMode,
     double? capturedMouseSensitivity,
     double? cursorScale,
     bool? precisionMagnifierEnabled,
@@ -222,7 +233,7 @@ class OsmiumSettings {
     bool? enableYuv444,
     bool? enableAudio,
     bool? enableEncryption,
-    bool? relayOnly,
+    RemoteConnectionMode? connectionMode,
     bool? conservativeNatPunch,
     String? signalingServerOverride,
     OsdLevel? osdLevel,
@@ -237,6 +248,7 @@ class OsmiumSettings {
       cursorSensitivity: cursorSensitivity ?? this.cursorSensitivity,
       gameLookSpeed: gameLookSpeed ?? this.gameLookSpeed,
       gameLookSensitivity: gameLookSensitivity ?? this.gameLookSensitivity,
+      touchTapMode: touchTapMode ?? this.touchTapMode,
       capturedMouseSensitivity:
           capturedMouseSensitivity ?? this.capturedMouseSensitivity,
       cursorScale: cursorScale ?? this.cursorScale,
@@ -257,7 +269,7 @@ class OsmiumSettings {
       enableYuv444: enableYuv444 ?? this.enableYuv444,
       enableAudio: enableAudio ?? this.enableAudio,
       enableEncryption: enableEncryption ?? this.enableEncryption,
-      relayOnly: relayOnly ?? this.relayOnly,
+      connectionMode: connectionMode ?? this.connectionMode,
       conservativeNatPunch: conservativeNatPunch ?? this.conservativeNatPunch,
       signalingServerOverride:
           signalingServerOverride ?? this.signalingServerOverride,
@@ -276,6 +288,7 @@ class OsmiumSettings {
     'cursorSensitivity': cursorSensitivity,
     'gameLookSpeed': gameLookSpeed,
     'gameLookSensitivity': gameLookSensitivity,
+    'touchTapMode': touchTapMode,
     'capturedMouseSensitivity': capturedMouseSensitivity,
     'cursorScale': cursorScale,
     'precisionMagnifierEnabled': precisionMagnifierEnabled,
@@ -295,6 +308,7 @@ class OsmiumSettings {
     'enableAudio': enableAudio,
     'enableEncryption': enableEncryption,
     'relayOnly': relayOnly,
+    'connectionMode': connectionMode.name,
     'conservativeNatPunch': conservativeNatPunch,
     'signalingServerOverride': signalingServerOverride,
     'osdLevel': osdLevel.index,
@@ -304,6 +318,17 @@ class OsmiumSettings {
     'keyboardOpacity': keyboardOpacity,
     'displayMode': displayMode.index,
   };
+
+  /// Reads the connection method, falling back to the flag older builds wrote.
+  static RemoteConnectionMode _connectionModeFromJson(Map<String, dynamic> json) {
+    final name = json['connectionMode']?.toString();
+    for (final mode in RemoteConnectionMode.values) {
+      if (mode.name == name) return mode;
+    }
+    return json['relayOnly'] == true
+        ? RemoteConnectionMode.relayOnly
+        : RemoteConnectionMode.auto;
+  }
 
   factory OsmiumSettings.fromJson(Map<String, dynamic> json) {
     T enumAt<T>(List<T> values, dynamic idx, T fallback) {
@@ -325,6 +350,7 @@ class OsmiumSettings {
       gameLookSensitivity:
           ((json['gameLookSensitivity'] as num?)?.toDouble() ?? 1.0)
               .clamp(0.4, 2.5),
+      touchTapMode: json['touchTapMode'] == true,
       capturedMouseSensitivity:
           ((json['capturedMouseSensitivity'] as num?)?.toDouble() ?? 1.0)
               .clamp(0.4, 2.5),
@@ -354,7 +380,7 @@ class OsmiumSettings {
       enableYuv444: json['enableYuv444'] == true,
       enableAudio: json['enableAudio'] != false,
       enableEncryption: json['enableEncryption'] != false,
-      relayOnly: json['relayOnly'] == true,
+      connectionMode: _connectionModeFromJson(json),
       conservativeNatPunch: json['conservativeNatPunch'] == true,
       signalingServerOverride:
           (json['signalingServerOverride'] ?? '').toString().trim(),
