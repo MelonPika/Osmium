@@ -812,7 +812,10 @@ class SignalingClient {
       return samples;
     }
     for (var i = 0; i < samples.length; i++) {
-      const timeout = Duration(milliseconds: 1500);
+      // A phone on cellular needs a longer budget than a desktop: TCP + TLS +
+      // the ping round trip alone can exceed 1.5 s, and a sample of 0 makes the
+      // server treat the node as unreachable.
+      const timeout = Duration(milliseconds: 4000);
       Socket? socket;
       SecureSocket? secure;
       final clock = Stopwatch()..start();

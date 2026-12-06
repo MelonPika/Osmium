@@ -1275,7 +1275,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appliesToConnectionsStartedHerePunchOnlyAndDirec =>
-      'Applies to connections started here; punch-only and direct-only fall back to auto after 35 seconds without a link';
+      'Applies to connections started here; punch-only and direct-only fall back to auto after 2 seconds without a link';
 
   @override
   String get punchOnly => 'Punch only';

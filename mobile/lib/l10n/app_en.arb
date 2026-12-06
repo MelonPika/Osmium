@@ -392,7 +392,7 @@
   "codec": "Codec",
   "remoteAudio": "Remote audio",
   "connectionMode": "Connection mode",
-  "appliesToConnectionsStartedHerePunchOnlyAndDirec": "Applies to connections started here; punch-only and direct-only fall back to auto after 35 seconds without a link",
+  "appliesToConnectionsStartedHerePunchOnlyAndDirec": "Applies to connections started here; punch-only and direct-only fall back to auto after 2 seconds without a link",
   "punchOnly": "Punch only",
   "directOnly": "Direct only",
   "relayOnly": "Relay only",

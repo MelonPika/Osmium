@@ -2455,7 +2455,7 @@ abstract class AppLocalizations {
   /// No description provided for @appliesToConnectionsStartedHerePunchOnlyAndDirec.
   ///
   /// In en, this message translates to:
-  /// **'Applies to connections started here; punch-only and direct-only fall back to auto after 35 seconds without a link'**
+  /// **'Applies to connections started here; punch-only and direct-only fall back to auto after 2 seconds without a link'**
   String get appliesToConnectionsStartedHerePunchOnlyAndDirec;
 
   /// No description provided for @punchOnly.

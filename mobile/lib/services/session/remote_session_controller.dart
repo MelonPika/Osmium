@@ -28,7 +28,7 @@ import 'package:osmium_mobile/services/session/port_mapping_client.dart';
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 
 /// How long "punch only" / "direct only" keep their promise before behaving like Auto.
-const Duration strictModeGrace = Duration(seconds: 35);
+const Duration strictModeGrace = Duration(seconds: 2);
 
 enum SessionPhase {
   idle,
@@ -357,6 +357,9 @@ class RemoteSessionController extends ChangeNotifier {
   Timer? _videoRouteTimer;
   bool get _isVideoOnRelay => engine.getTransportRoute(_transportHandle) == 4;
   String _videoRelayLocation = '';
+
+  /// Which relay step failed last, surfaced in the error text for diagnostics.
+  String _relayStage = '';
   String get videoRelayLocation => _videoRelayLocation;
   WebSocket? _audioRelayWs;
   Timer? _audioRelayPumpTimer;
@@ -463,7 +466,7 @@ class RemoteSessionController extends ChangeNotifier {
 
     final epoch = ++_connectEpoch;
     final connectionMode = _settings.connectionMode;
-    final relayOnly = connectionMode == RemoteConnectionMode.relayOnly;
+    var relayOnly = connectionMode == RemoteConnectionMode.relayOnly;
     // "Direct only" must not punch through NAT; punch-only and direct-only may
     // never fall back to the cloud relay — until the strict window runs out.
     var punchEnabled = connectionMode != RemoteConnectionMode.directOnly;
@@ -484,6 +487,7 @@ class RemoteSessionController extends ChangeNotifier {
     _sessionEstablished = false;
     _reliableAuxTransport = false;
     _relayAttempts = 0;
+    _relayStage = '';
     _audioTransportConnected = false;
     _audioTransportAttached = false;
 
@@ -682,6 +686,7 @@ class RemoteSessionController extends ChangeNotifier {
         ltoken: ltoken,
         sameAccountConnect: req.sameAccount || req.extendedDisplay,
         viewOnly: req.viewOnly,
+        relayOnly: relayOnly,
         extendedDisplay: req.extendedDisplay,
         extendedDisplaySpec: req.extendedDisplay
             ? <String, dynamic>{
@@ -717,6 +722,16 @@ class RemoteSessionController extends ChangeNotifier {
       if (challenge == null) return;
       if (challenge.hostName.isNotEmpty) {
         _hostName = challenge.hostName;
+      }
+
+      // A host that asks for the relay cannot be reached directly. Honour the
+      // request as older builds did, otherwise the client advertises punch
+      // candidates the host will never use and the session strands on a direct
+      // attempt before it ever asks for a relay route.
+      if (challenge.relayOnly) {
+        relayOnly = true;
+        punchEnabled = false;
+        relayFallbackAllowed = true;
       }
 
       // Windows rejects any host/controller encryption mismatch before ECDH.
@@ -1007,7 +1022,15 @@ class RemoteSessionController extends ChangeNotifier {
             if (rf.relayPath.trim().isNotEmpty) relayPath = rf.relayPath;
           } catch (_) {}
         }
-        if (aborted() || relayToken.trim().isEmpty) return false;
+        if (aborted() || relayToken.trim().isEmpty) {
+          debugPrint(
+            '[OsmiumRelay] no relay token (bridge=${bridge.relayToken.isEmpty}, '
+            'allocation=${allocation == null ? 'none' : allocation.routeId}) '
+            'session=$sid',
+          );
+          _relayStage = 'no-token';
+          return false;
+        }
 
         _setPhase(SessionPhase.connectingRelay, OsmiumI18n.current.connectingToTheCloudRelay);
         final route = allocation;
@@ -1042,25 +1065,33 @@ class RemoteSessionController extends ChangeNotifier {
             aborted: aborted,
           );
         }
-        if (aborted() || !relayOk) return false;
+        if (aborted() || !relayOk) {
+          if (!aborted() && _relayStage.isEmpty) _relayStage = 'route';
+          return false;
+        }
         _relayAttempts++;
-        engine.configureTransportP2pUpgrade(
-          transport: _transportHandle!,
-          enabled: !relayOnly,
-          stunHost: relayOnly ? null : stunHost,
-          stunPort: relayOnly ? 0 : stunPort,
-          initialDelayMs: 1000,
-          intervalMs: 15000,
-        );
         return true;
       }
+
+      // Arm the P2P upgrade before the first transport attempt, exactly as
+      // before the connection-mode change. Enabling it right after the relay
+      // came up started an upgrade attempt on the fresh relay socket and the
+      // session never got media.
+      engine.configureTransportP2pUpgrade(
+        transport: _transportHandle!,
+        enabled: !relayOnly,
+        stunHost: relayOnly ? null : stunHost,
+        stunPort: relayOnly ? 0 : stunPort,
+        initialDelayMs: 1000,
+        intervalMs: 15000,
+      );
 
       var usedRelay = false;
       final punched = await tryDirectVideo();
       if (aborted()) return;
       if (!punched) {
         if (!relayFallbackAllowed) {
-          // Punch-only and direct-only hold for 35 seconds, then behave like Auto.
+          // Punch-only and direct-only hold for 2 seconds, then behave like Auto.
           final remaining = strictDeadline.difference(DateTime.now());
           if (remaining > Duration.zero) {
             _setPhase(
@@ -1077,7 +1108,12 @@ class RemoteSessionController extends ChangeNotifier {
         usedRelay = await switchToRelay();
         if (aborted()) return;
         if (!usedRelay) {
-          _fail(skipDirectVideo ? OsmiumI18n.current.cloudRelayConnectionFailed : OsmiumI18n.current.bothDirectAndRelayConnectionsFailed);
+          final base = skipDirectVideo
+              ? OsmiumI18n.current.cloudRelayConnectionFailed
+              : OsmiumI18n.current.bothDirectAndRelayConnectionsFailed;
+          _fail(
+            _relayStage.isEmpty || !kDebugMode ? base : '$base [$_relayStage]',
+          );
           return;
         }
       }
@@ -1375,6 +1411,11 @@ class RemoteSessionController extends ChangeNotifier {
       var lastAckMs = 0;
       final ackClock = Stopwatch()..start();
       var lastRxMs = ackClock.elapsedMilliseconds;
+      // Media may arrive before the `relay_peer_ready` control frame (a slow
+      // host, or a node that never sends it). Treat the first media frame as
+      // readiness instead of dropping it, otherwise the route only ever fails
+      // on the 12 s peer-ready timeout.
+      var mediaStarted = false;
       inbound.listen(
         (dynamic data) {
           if (aborted() || !identical(_relayWs, ws)) return;
@@ -1389,10 +1430,13 @@ class RemoteSessionController extends ChangeNotifier {
                 if (!peerReady.isCompleted) peerReady.complete(bindNative());
               }
             } catch (_) {}
-          } else if (mediaAllowed && data is List<int>) {
+          } else if (data is List<int>) {
             if (!peerReady.isCompleted && data.length >= 10) {
+              mediaAllowed = true;
               peerReady.complete(bindNative());
             }
+            if (!mediaAllowed) return;
+            mediaStarted = true;
             if (_relayBound.contains(transportAddr) &&
                 !aborted() && _transportHandle?.address == transportAddr) {
               final bytes = data is Uint8List ? data : Uint8List.fromList(data);
@@ -1426,10 +1470,23 @@ class RemoteSessionController extends ChangeNotifier {
 
       final ready = await peerReady.future.timeout(
         const Duration(seconds: 12),
-        onTimeout: () => false,
+        onTimeout: () {
+          // The peer has not joined the route yet — usually because the host is
+          // still finishing its own direct attempts, which on a long-RTT link
+          // easily exceeds this window. Dropping the route here is what broke
+          // phone -> relay -> PC: keep the socket, bind the transport and let
+          // media flow whenever the host shows up (the pre-route behaviour).
+          if (aborted() || !identical(_relayWs, ws)) return false;
+          debugPrint(
+            '[OsmiumRelay] peer not ready after 12s; keeping route open',
+          );
+          mediaAllowed = true;
+          return bindNative();
+        },
       );
       if (!ready || aborted() || !identical(_relayWs, ws)) {
         if (!ready && !aborted()) {
+          _relayStage = 'peer';
           _logRelayFailure('peer_ready_timeout', relayUri, sessionId, null);
         }
         if (identical(_relayWs, ws)) {
@@ -1452,11 +1509,17 @@ class RemoteSessionController extends ChangeNotifier {
               timer.cancel();
               return;
             }
-            if (mediaAllowed &&
-                ackClock.elapsedMilliseconds - lastRxMs >= 4000) {
+            // Once media flows, 4 s of silence means the route stalled. Before
+            // the first frame, allow a long grace: the host may still be
+            // joining, and on a high-RTT link the handshake alone takes
+            // seconds. Replacing the route this early used to kill relays that
+            // would have come up a moment later.
+            final idleLimitMs = mediaStarted ? 4000 : 15000;
+            if (ackClock.elapsedMilliseconds - lastRxMs >= idleLimitMs) {
               timer.cancel();
               debugPrint(
-                '[OsmiumRelay] silent for >= 4s; requesting replacement route',
+                '[OsmiumRelay] silent for >= ${idleLimitMs}ms; '
+                'requesting replacement route',
               );
               unawaited(ws.close());
               ended('media_timeout');
@@ -1472,6 +1535,7 @@ class RemoteSessionController extends ChangeNotifier {
         _relayWs = null;
         unawaited(opened.close());
       }
+      _relayStage = 'ws';
       _logRelayFailure('connect', relayUri, sessionId, e);
       return false;
     }
@@ -1764,10 +1828,12 @@ class RemoteSessionController extends ChangeNotifier {
                 peerReady.complete(true);
               }
             } catch (_) {}
-          } else if (mediaAllowed && data is List<int>) {
+          } else if (data is List<int>) {
             if (!peerReady.isCompleted && data.length >= 10) {
+              mediaAllowed = true;
               peerReady.complete(true);
             }
+            if (!mediaAllowed) return;
             if (!aborted() && _audioTransportHandle?.address == audioAddr) {
               final bytes = data is Uint8List ? data : Uint8List.fromList(data);
               engine.pushRelayBatch(audioTransport, bytes);
@@ -1789,7 +1855,11 @@ class RemoteSessionController extends ChangeNotifier {
 
       final ready = await peerReady.future.timeout(
         const Duration(seconds: 12),
-        onTimeout: () => false,
+        onTimeout: () {
+          if (aborted() || !identical(_audioRelayWs, ws)) return false;
+          mediaAllowed = true;
+          return true;
+        },
       );
       if (!ready || aborted() || !identical(_audioRelayWs, ws)) {
         if (identical(_audioRelayWs, ws)) {

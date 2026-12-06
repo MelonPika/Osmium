@@ -1245,7 +1245,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get appliesToConnectionsStartedHerePunchOnlyAndDirec =>
-      '仅作用于本机发起的连接；仅打洞/仅直连 35 秒未连上会回到自动';
+      '仅作用于本机发起的连接；仅打洞/仅直连 2 秒未连上会回到自动';
 
   @override
   String get punchOnly => '仅打洞';

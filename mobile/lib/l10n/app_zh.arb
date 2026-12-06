@@ -392,7 +392,7 @@
   "codec": "编码格式",
   "remoteAudio": "远程音频",
   "connectionMode": "连接方式",
-  "appliesToConnectionsStartedHerePunchOnlyAndDirec": "仅作用于本机发起的连接；仅打洞/仅直连 35 秒未连上会回到自动",
+  "appliesToConnectionsStartedHerePunchOnlyAndDirec": "仅作用于本机发起的连接；仅打洞/仅直连 2 秒未连上会回到自动",
   "punchOnly": "仅打洞",
   "directOnly": "仅直连",
   "relayOnly": "仅中转",
