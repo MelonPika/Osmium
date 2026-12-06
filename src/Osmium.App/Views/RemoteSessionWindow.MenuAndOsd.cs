@@ -1180,7 +1180,8 @@ public sealed partial class RemoteSessionWindow : Window
     private void SessionMenuFlyout_Opened(object? sender, object e)
     {
         ShellAssistanceMenuItem.IsEnabled = PortMapping != null;
-        ShellAssistanceMenuItem.Text = LocalizationService.ActiveLanguage == "zh-CN" ? "Shell 协助" : "Shell assistance";
+        CtrlAltDelMenuItem.Text = LocalizationService.GetString("Session_CtrlAltDel");
+        ShellAssistanceMenuItem.Text = LocalizationService.GetString("Shell_MenuAction");
         SettingsFlyout_Opened(sender, e);
         RefreshLocalMicList();
         UpdateOutputVolumeMenuState();

@@ -38,6 +38,10 @@ host.addEventListener("message", ({ data }) => {
     terminal.write(bytes, () => send("rendered", { sequence: data.sequence }));
   } else if (data.type === "paste") {
     terminal.paste(data.text);
+  } else if (data.type === "localization") {
+    document.documentElement.lang = data.language;
+    document.title = data.title;
+    terminalContainer.setAttribute("aria-label", data.label);
   } else if (data.type === "stop") {
     terminal.options.disableStdin = true;
   }

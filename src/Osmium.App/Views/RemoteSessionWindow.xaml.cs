@@ -444,7 +444,7 @@ public sealed partial class RemoteSessionWindow : Window
         string hostTitle = string.IsNullOrWhiteSpace(_launchArgs.HostName)
             ? DeviceIdentity.FormatDeviceId(_launchArgs.TargetDeviceId)
             : _launchArgs.HostName;
-        Title = $"Osmium - {hostTitle}";
+        Title = LocalizationService.Format("Session_WindowTitleFmt", hostTitle);
         string chipTitle = !string.IsNullOrWhiteSpace(_launchArgs.TargetDeviceName)
             ? _launchArgs.TargetDeviceName
             : hostTitle;

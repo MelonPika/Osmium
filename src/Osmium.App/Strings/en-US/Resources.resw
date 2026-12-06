@@ -382,6 +382,7 @@
   <data name="Startup_CrashLogSavedFmt" xml:space="preserve"><value>Crash log saved to:</value></data>
   <data name="Crash_ErrorCaption" xml:space="preserve"><value>Osmium Error</value></data>
   <data name="Crash_ErrorTitleFmt" xml:space="preserve"><value>Osmium encountered an error ({0})</value></data>
+  <data name="Crash_InnerExceptionFmt" xml:space="preserve"><value>Inner error: {0}: {1}</value></data>
   <data name="Update_WindowTitle" xml:space="preserve"><value>What's new</value></data>
   <data name="Update_TitleFmt" xml:space="preserve"><value>Osmium {0} is available</value></data>
   <data name="Update_NoNotes" xml:space="preserve"><value>A new version is available.</value></data>
@@ -1160,4 +1161,199 @@
   <data name="Acc_OpenReleasesBtn" xml:space="preserve"><value>Open downloads</value></data>
   <data name="Nav_PortMapping" xml:space="preserve"><value>Port Mapping</value></data>
   <data name="Peer_UploadFilesAction" xml:space="preserve"><value>Upload files</value></data>
+  <data name="FileTransfer_Title" xml:space="preserve"><value>File transfer</value></data>
+  <data name="FileTransfer_LocalComputer" xml:space="preserve"><value>This computer</value></data>
+  <data name="FileTransfer_Enable" xml:space="preserve"><value>Enable transfer</value></data>
+  <data name="FileTransfer_ChooseFiles" xml:space="preserve"><value>Choose files</value></data>
+  <data name="FileTransfer_Queue" xml:space="preserve"><value>Transfer queue</value></data>
+  <data name="FileTransfer_Concurrency" xml:space="preserve"><value>Concurrent</value></data>
+  <data name="FileTransfer_CancelAll" xml:space="preserve"><value>Cancel all transfers</value></data>
+  <data name="FileTransfer_ClearFinished" xml:space="preserve"><value>Clear finished transfers</value></data>
+  <data name="FileTransfer_EmptyQueue" xml:space="preserve"><value>No transfers</value></data>
+  <data name="FileTransfer_BackToDevice" xml:space="preserve"><value>Back to device</value></data>
+  <data name="FileTransfer_LocalParent" xml:space="preserve"><value>Local parent folder</value></data>
+  <data name="FileTransfer_ChooseLocalFolder" xml:space="preserve"><value>Choose local folder</value></data>
+  <data name="FileTransfer_RemoteParent" xml:space="preserve"><value>Remote parent folder</value></data>
+  <data name="FileTransfer_RefreshRemoteFolder" xml:space="preserve"><value>Refresh remote folder</value></data>
+  <data name="FileTransfer_NewRemoteFolder" xml:space="preserve"><value>New remote folder</value></data>
+  <data name="FileTransfer_PreviousPage" xml:space="preserve"><value>Previous page</value></data>
+  <data name="FileTransfer_NextPage" xml:space="preserve"><value>Next page</value></data>
+  <data name="FileTransfer_ConcurrentFiles" xml:space="preserve"><value>Concurrent files</value></data>
+  <data name="FileTransfer_LocalTab" xml:space="preserve"><value>Local</value></data>
+  <data name="FileTransfer_RemoteTab" xml:space="preserve"><value>Remote</value></data>
+  <data name="FileTransfer_RemoteTitleFmt" xml:space="preserve"><value>Remote · {0}</value></data>
+  <data name="FileTransfer_ConnectFirst" xml:space="preserve"><value>Connect to this device to transfer files.</value></data>
+  <data name="FileTransfer_WaitForDirect" xml:space="preserve"><value>Waiting for a direct P2P connection.</value></data>
+  <data name="FileTransfer_EncryptionRequired" xml:space="preserve"><value>File transfer requires an encrypted session.</value></data>
+  <data name="FileTransfer_EnableForSession" xml:space="preserve"><value>Enable file transfer for this session.</value></data>
+  <data name="FileTransfer_ReadingRemoteFolder" xml:space="preserve"><value>Reading the remote folder…</value></data>
+  <data name="FileTransfer_ConnectedDirectFmt" xml:space="preserve"><value>{0} · Direct connection</value></data>
+  <data name="FileTransfer_UploadSelected" xml:space="preserve"><value>Upload selected</value></data>
+  <data name="FileTransfer_UploadSelectedCountFmt" xml:space="preserve"><value>Upload selected ({0})</value></data>
+  <data name="FileTransfer_DownloadSelected" xml:space="preserve"><value>Download selected</value></data>
+  <data name="FileTransfer_DownloadSelectedCountFmt" xml:space="preserve"><value>Download selected ({0})</value></data>
+  <data name="FileTransfer_ReadingUploadFiles" xml:space="preserve"><value>Reading files to upload…</value></data>
+  <data name="FileTransfer_DropFiles" xml:space="preserve"><value>Drop files or folders</value></data>
+  <data name="FileTransfer_SaveToFmt" xml:space="preserve"><value>Save to {0}</value></data>
+  <data name="FileTransfer_ChooseDestination" xml:space="preserve"><value>Choose the remote destination after connecting</value></data>
+  <data name="FileTransfer_ReadingLocalFolder" xml:space="preserve"><value>Reading folder…</value></data>
+  <data name="FileTransfer_EmptyFolder" xml:space="preserve"><value>This folder is empty</value></data>
+  <data name="FileTransfer_ReadingRemote" xml:space="preserve"><value>Reading remote folder…</value></data>
+  <data name="FileTransfer_WaitingForDevice" xml:space="preserve"><value>Waiting for the remote device</value></data>
+  <data name="FileTransfer_LocalReadFailed" xml:space="preserve"><value>The local folder could not be read.</value></data>
+  <data name="FileTransfer_FolderPickerFailed" xml:space="preserve"><value>Unable to open the folder picker.</value></data>
+  <data name="FileTransfer_FolderName" xml:space="preserve"><value>Folder name</value></data>
+  <data name="FileTransfer_CreateFolder" xml:space="preserve"><value>Create</value></data>
+  <data name="FileTransfer_UploadToFmt" xml:space="preserve"><value>Upload to {0}</value></data>
+  <data name="FileTransfer_DroppedFilesReadFailed" xml:space="preserve"><value>Unable to read the dropped files.</value></data>
+  <data name="FileTransfer_FilePickerFailed" xml:space="preserve"><value>Unable to open the file picker.</value></data>
+  <data name="FileTransfer_NoTransferableFiles" xml:space="preserve"><value>No transferable files were selected.</value></data>
+  <data name="FileTransfer_SelectedFilesReadFailed" xml:space="preserve"><value>Unable to read the selected files or folders.</value></data>
+  <data name="FileTransfer_CompletedCountFmt" xml:space="preserve"><value>{0}/{1} completed</value></data>
+  <data name="FileTransfer_FailedCountSuffixFmt" xml:space="preserve"><value> · {0} failed</value></data>
+  <data name="FileTransfer_CancelledCountSuffixFmt" xml:space="preserve"><value> · {0} cancelled</value></data>
+  <data name="FileTransfer_DurationDaysFmt" xml:space="preserve"><value>{0} days</value></data>
+  <data name="FileTransfer_Queued" xml:space="preserve"><value>Queued</value></data>
+  <data name="FileTransfer_WaitingForSave" xml:space="preserve"><value>Waiting for save confirmation</value></data>
+  <data name="FileTransfer_Transferring" xml:space="preserve"><value>Transferring</value></data>
+  <data name="FileTransfer_Saved" xml:space="preserve"><value>Saved</value></data>
+  <data name="FileTransfer_Cancelled" xml:space="preserve"><value>Cancelled</value></data>
+  <data name="FileTransfer_DirectDisconnected" xml:space="preserve"><value>The direct P2P link disconnected.</value></data>
+  <data name="FileTransfer_UpdateRemote" xml:space="preserve"><value>Update Osmium on the remote device to use this page.</value></data>
+  <data name="FileTransfer_TransferDenied" xml:space="preserve"><value>The file transfer permission or direction is restricted.</value></data>
+  <data name="FileTransfer_DestinationUnavailable" xml:space="preserve"><value>Unable to access the destination path.</value></data>
+  <data name="FileTransfer_SourceUnavailable" xml:space="preserve"><value>The source file changed or could not be read.</value></data>
+  <data name="FileTransfer_SizeRejected" xml:space="preserve"><value>The remote device rejected this file size.</value></data>
+  <data name="FileTransfer_RemoteQueueFull" xml:space="preserve"><value>The remote transfer queue is full.</value></data>
+  <data name="FileTransfer_RemoteTimeout" xml:space="preserve"><value>The remote device did not respond in time.</value></data>
+  <data name="FileTransfer_TransferFailed" xml:space="preserve"><value>The transfer stopped or the file could not be saved.</value></data>
+  <data name="FileTransfer_SpeedAndEtaFmt" xml:space="preserve"><value>{0:0.00} MB/s  ·  ETA {1}</value></data>
+  <data name="PortMapping_ConnectDevice" xml:space="preserve"><value>Connect device</value></data>
+  <data name="PortMapping_AddRule" xml:space="preserve"><value>Add rule</value></data>
+  <data name="PortMapping_ConnectFirst" xml:space="preserve"><value>Connect to a device to enable mappings.</value></data>
+  <data name="PortMapping_ConnectedDirect" xml:space="preserve"><value>Connected · P2P</value></data>
+  <data name="PortMapping_ConnectedRelay" xml:space="preserve"><value>Connected · Relay</value></data>
+  <data name="PortMapping_ConnectToAdd" xml:space="preserve"><value>Connect a device to add a mapping.</value></data>
+  <data name="PortMapping_NoRules" xml:space="preserve"><value>This device has no mappings.</value></data>
+  <data name="PortMapping_Name" xml:space="preserve"><value>Name</value></data>
+  <data name="PortMapping_LocalPort" xml:space="preserve"><value>Local port</value></data>
+  <data name="PortMapping_TargetHostAndPort" xml:space="preserve"><value>Target address and port</value></data>
+  <data name="PortMapping_Status" xml:space="preserve"><value>Status</value></data>
+  <data name="PortMapping_Actions" xml:space="preserve"><value>Actions</value></data>
+  <data name="PortMapping_Edit" xml:space="preserve"><value>Edit</value></data>
+  <data name="PortMapping_Delete" xml:space="preserve"><value>Delete</value></data>
+  <data name="PortMapping_AwaitingApproval" xml:space="preserve"><value>Awaiting approval</value></data>
+  <data name="PortMapping_Active" xml:space="preserve"><value>Active</value></data>
+  <data name="PortMapping_Off" xml:space="preserve"><value>Off</value></data>
+  <data name="PortMapping_TargetAddress" xml:space="preserve"><value>Target address</value></data>
+  <data name="PortMapping_TargetPort" xml:space="preserve"><value>Target port</value></data>
+  <data name="PortMapping_AddMapping" xml:space="preserve"><value>Add mapping</value></data>
+  <data name="PortMapping_EditMapping" xml:space="preserve"><value>Edit mapping</value></data>
+  <data name="PortMapping_Save" xml:space="preserve"><value>Save</value></data>
+  <data name="PortMapping_InvalidRule" xml:space="preserve"><value>Enter a name, a valid host and ports from 1 to 65535.</value></data>
+  <data name="PortMapping_EnableRuleFmt" xml:space="preserve"><value>Enable mapping {0}</value></data>
+  <data name="PortMapping_RuleActionsFmt" xml:space="preserve"><value>Mapping actions {0}</value></data>
+  <data name="Shell_Credentials" xml:space="preserve"><value>Shell credentials</value></data>
+  <data name="Shell_DeleteSelectedCredential" xml:space="preserve"><value>Delete selected entry</value></data>
+  <data name="Shell_SelectedCredentialDeleted" xml:space="preserve"><value>Selected entry deleted.</value></data>
+  <data name="Shell_CredentialDeleteFailed" xml:space="preserve"><value>Could not delete the entry.</value></data>
+  <data name="Shell_CloudCredential" xml:space="preserve"><value>Cloud</value></data>
+  <data name="Shell_LocalCredential" xml:space="preserve"><value>This device</value></data>
+  <data name="Shell_CloudLoadFailed" xml:space="preserve"><value>Cloud entries could not be loaded.</value></data>
+  <data name="Shell_NoCredentials" xml:space="preserve"><value>No saved entries.</value></data>
+  <data name="PortMapping_ErrorInvalidAddress" xml:space="preserve"><value>Enter a valid address and port.</value></data>
+  <data name="PortMapping_ErrorSessionEnded" xml:space="preserve"><value>The remote session has ended.</value></data>
+  <data name="PortMapping_ErrorRuleInUse" xml:space="preserve"><value>This rule is already in use.</value></data>
+  <data name="PortMapping_ErrorShellUnavailable" xml:space="preserve"><value>The peer does not support shell assistance or the transport is unavailable.</value></data>
+  <data name="PortMapping_ErrorMappingUnavailable" xml:space="preserve"><value>The peer does not support port mapping or the transport is unavailable.</value></data>
+  <data name="PortMapping_ErrorShellDenied" xml:space="preserve"><value>The remote device declined shell assistance.</value></data>
+  <data name="PortMapping_ErrorShellBusy" xml:space="preserve"><value>The remote device cannot accept shell assistance right now.</value></data>
+  <data name="PortMapping_ErrorMappingDenied" xml:space="preserve"><value>The remote device declined this mapping.</value></data>
+  <data name="PortMapping_ErrorMappingBusy" xml:space="preserve"><value>The remote device cannot enable this mapping right now.</value></data>
+  <data name="PortMapping_ErrorMappingClosed" xml:space="preserve"><value>The mapping was closed.</value></data>
+  <data name="PortMapping_ErrorLocalPortInUse" xml:space="preserve"><value>The local port is already in use.</value></data>
+  <data name="PortMapping_ErrorLocalListenFailed" xml:space="preserve"><value>Unable to listen on the local port.</value></data>
+  <data name="PortMapping_ErrorApprovalTimeout" xml:space="preserve"><value>Timed out waiting for the remote device to respond.</value></data>
+  <data name="Shell_Username" xml:space="preserve"><value>SSH username</value></data>
+  <data name="Shell_Secret" xml:space="preserve"><value>SSH password or private key passphrase</value></data>
+  <data name="Shell_PrivateKey" xml:space="preserve"><value>SSH private key (optional)</value></data>
+  <data name="Shell_MasterPassword" xml:space="preserve"><value>Separate credential encryption password</value></data>
+  <data name="Shell_SaveLocally" xml:space="preserve"><value>Encrypt and save on this device</value></data>
+  <data name="Shell_SyncToCloud" xml:space="preserve"><value>Sync to the cloud</value></data>
+  <data name="Shell_Heading" xml:space="preserve"><value>Remote shell assistance</value></data>
+  <data name="Shell_HostRequirement" xml:space="preserve"><value>The remote device must run an SSH service on port 22 and approve the request.</value></data>
+  <data name="Shell_RequestAndConnect" xml:space="preserve"><value>Request and connect</value></data>
+  <data name="Shell_UnlockAndConnect" xml:space="preserve"><value>Unlock saved credentials and connect</value></data>
+  <data name="Shell_DeleteCredential" xml:space="preserve"><value>Delete credentials</value></data>
+  <data name="Shell_MasterPasswordHint" xml:space="preserve"><value>Use at least 12 characters. If you forget this password, you can only delete the saved entry.</value></data>
+  <data name="Shell_MasterPasswordTooShort" xml:space="preserve"><value>Enter an encryption password of at least 12 characters.</value></data>
+  <data name="Shell_CloudReadFailed" xml:space="preserve"><value>Unable to read cloud credentials.</value></data>
+  <data name="Shell_NoDeviceCredentials" xml:space="preserve"><value>There are no saved credentials for this device.</value></data>
+  <data name="Shell_LoginRequired" xml:space="preserve"><value>Enter an SSH username and either a password or a private key.</value></data>
+  <data name="Shell_WaitingForApproval" xml:space="preserve"><value>Waiting for the remote device to approve…</value></data>
+  <data name="Shell_Authenticating" xml:space="preserve"><value>Authenticating with SSH…</value></data>
+  <data name="Shell_CloudSaveFailed" xml:space="preserve"><value>Saved on this device. Cloud save failed. Check your account or the 100-entry storage limit.</value></data>
+  <data name="Shell_CredentialSaveFailed" xml:space="preserve"><value>The shell is connected, but the credentials could not be saved.</value></data>
+  <data name="Shell_UnlockFailed" xml:space="preserve"><value>Unable to unlock the credentials.</value></data>
+  <data name="Shell_ConnectionFailed" xml:space="preserve"><value>SSH connection failed. Check the remote SSH service, host key, and sign-in information.</value></data>
+  <data name="Shell_ConfirmHostKey" xml:space="preserve"><value>Confirm the remote SSH host key</value></data>
+  <data name="Shell_TrustFingerprint" xml:space="preserve"><value>Trust this fingerprint</value></data>
+  <data name="Shell_Disconnected" xml:space="preserve"><value>Remote shell disconnected</value></data>
+  <data name="Shell_DeleteDeviceCredentials" xml:space="preserve"><value>Delete credentials for this device?</value></data>
+  <data name="Shell_DeleteLocalAndCloud" xml:space="preserve"><value>This will delete the encrypted entries for this device from this computer and the cloud.</value></data>
+  <data name="Shell_DeleteLocalOnly" xml:space="preserve"><value>This will delete the encrypted entry for this device from this computer.</value></data>
+  <data name="Shell_CloudDeleteFailed" xml:space="preserve"><value>The local entry was deleted, but cloud deletion failed.</value></data>
+  <data name="Shell_CredentialsDeleted" xml:space="preserve"><value>Credentials deleted.</value></data>
+  <data name="Shell_DeleteFailed" xml:space="preserve"><value>Unable to delete the credentials.</value></data>
+  <data name="Shell_WindowTitleFmt" xml:space="preserve"><value>Remote shell · {0}</value></data>
+  <data name="Shell_ConnectedFmt" xml:space="preserve"><value>Remote · {0}</value></data>
+  <data name="Shell_VerifyFingerprintFmt" xml:space="preserve"><value>Verify this SSH fingerprint with the remote device first.&#xA;{0}</value></data>
+  <data name="Shell_CredentialsDescription" xml:space="preserve"><value>Delete saved credentials from this device or the cloud</value></data>
+  <data name="Shell_ManageCredentials" xml:space="preserve"><value>Manage</value></data>
+  <data name="About_VersionFmt" xml:space="preserve"><value>Version {0}</value></data>
+  <data name="Shell_MenuAction" xml:space="preserve"><value>Shell assistance</value></data>
+  <data name="Shell_ApprovalTitle" xml:space="preserve"><value>Allow remote shell assistance?</value></data>
+  <data name="PortMapping_ApprovalTitle" xml:space="preserve"><value>Allow port mapping?</value></data>
+  <data name="Shell_ApprovalMessageFmt" xml:space="preserve"><value>{0} requests a shell on this computer. This grants command access after local SSH authentication.</value></data>
+  <data name="PortMapping_ApprovalMessageFmt" xml:space="preserve"><value>{0} is requesting access to {1} through this computer.</value></data>
+  <data name="Announcement_Important" xml:space="preserve"><value>Important announcement</value></data>
+  <data name="Announcement_System" xml:space="preserve"><value>System announcement</value></data>
+  <data name="Announcement_TitleFmt" xml:space="preserve"><value>Osmium - {0}</value></data>
+  <data name="Announcement_CountdownFmt" xml:space="preserve"><value>Read this important announcement. You can close it in {0}s.</value></data>
+  <data name="Announcement_CountdownEnded" xml:space="preserve"><value>The countdown has ended. You can close the announcement now.</value></data>
+  <data name="Announcement_CloseCountdownFmt" xml:space="preserve"><value>Close ({0}s)</value></data>
+  <data name="Announcement_Acknowledge" xml:space="preserve"><value>Got it</value></data>
+  <data name="About_ProductFamily" xml:space="preserve"><value>OsmiumRemote</value></data>
+  <data name="App_Name" xml:space="preserve"><value>Osmium</value></data>
+  <data name="About_OsmiumRepository" xml:space="preserve"><value>OsmiumRemote/Osmium</value></data>
+  <data name="About_WebProject" xml:space="preserve"><value>Osmium Web</value></data>
+  <data name="About_WebRepository" xml:space="preserve"><value>OsmiumRemote/OsmiumWeb</value></data>
+  <data name="About_PlatformWeb" xml:space="preserve"><value>Web</value></data>
+  <data name="About_PlatformWindows" xml:space="preserve"><value>Windows</value></data>
+  <data name="About_PlatformAndroid" xml:space="preserve"><value>Android</value></data>
+  <data name="About_PlatformMac" xml:space="preserve"><value>macOS</value></data>
+  <data name="About_Copyright" xml:space="preserve"><value>A project of Osmium Dev Team &amp; CodeCubist © All rights reserved.</value></data>
+  <data name="Settings_MegabytesFmt" xml:space="preserve"><value>{0} MB</value></data>
+  <data name="Settings_FrameRateFmt" xml:space="preserve"><value>{0} FPS</value></data>
+  <data name="Settings_HostBitrateFmt" xml:space="preserve"><value>{0:F0} Mbps</value></data>
+  <data name="Settings_ClientBitrateFmt" xml:space="preserve"><value>{0:F1} Mbps</value></data>
+  <data name="Codec_H264" xml:space="preserve"><value>H.264</value></data>
+  <data name="Codec_HEVC" xml:space="preserve"><value>HEVC</value></data>
+  <data name="Codec_AV1" xml:space="preserve"><value>AV1</value></data>
+  <data name="Settings_FrameRateRangeFmt" xml:space="preserve"><value>FPS ({0}–{1})</value></data>
+  <data name="Session_WindowTitleFmt" xml:space="preserve"><value>Osmium - {0}</value></data>
+  <data name="Session_CtrlAltDel" xml:space="preserve"><value>Ctrl+Alt+Del</value></data>
+  <data name="ExtDisplay_NumberFmt" xml:space="preserve"><value>Display #{0}</value></data>
+  <data name="ExtDisplay_OutputFmt" xml:space="preserve"><value>{0} × {1} · {2} Hz · {3}</value></data>
+  <data name="Gamepad_LabelLT" xml:space="preserve"><value>LT</value></data>
+  <data name="Gamepad_LabelLB" xml:space="preserve"><value>LB</value></data>
+  <data name="Gamepad_LabelRT" xml:space="preserve"><value>RT</value></data>
+  <data name="Gamepad_LabelRB" xml:space="preserve"><value>RB</value></data>
+  <data name="Gamepad_LabelL3" xml:space="preserve"><value>L3</value></data>
+  <data name="Gamepad_LabelR3" xml:space="preserve"><value>R3</value></data>
+  <data name="Gamepad_LabelA" xml:space="preserve"><value>A</value></data>
+  <data name="Gamepad_LabelB" xml:space="preserve"><value>B</value></data>
+  <data name="Gamepad_LabelX" xml:space="preserve"><value>X</value></data>
+  <data name="Gamepad_LabelY" xml:space="preserve"><value>Y</value></data>
+  <data name="Shell_TerminalLabel" xml:space="preserve"><value>Remote terminal</value></data>
 </root>

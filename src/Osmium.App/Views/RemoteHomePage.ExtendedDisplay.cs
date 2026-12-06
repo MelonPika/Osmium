@@ -78,11 +78,11 @@ public sealed partial class RemoteHomePage : Page
                 TextTrimming = TextTrimming.CharacterEllipsis
             });
             string outputTag = string.IsNullOrWhiteSpace(item.DeviceName)
-                ? $"Display #{item.DisplayIndex + 1}"
+                ? LocalizationService.Format("ExtDisplay_NumberFmt", item.DisplayIndex + 1)
                 : item.DeviceName;
             infoStack.Children.Add(new TextBlock
             {
-                Text = $"{item.Width} × {item.Height} · {item.RefreshRate} Hz · {outputTag}",
+                Text = LocalizationService.Format("ExtDisplay_OutputFmt", item.Width, item.Height, item.RefreshRate, outputTag),
                 FontSize = 12,
                 Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
             });

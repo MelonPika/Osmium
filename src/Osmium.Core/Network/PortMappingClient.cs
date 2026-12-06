@@ -10,6 +10,24 @@ namespace Osmium.Core.Network;
 public sealed record PortMappingRule(
     Guid Id, string DeviceId, string Name, int LocalPort, string TargetAddress, int TargetPort);
 
+public enum PortMappingError
+{
+    None,
+    InvalidAddress,
+    SessionEnded,
+    RuleInUse,
+    ShellUnavailable,
+    MappingUnavailable,
+    ShellDenied,
+    ShellBusy,
+    MappingDenied,
+    MappingBusy,
+    MappingClosed,
+    LocalPortInUse,
+    LocalListenFailed,
+    ApprovalTimeout,
+}
+
 public sealed class PortMappingClient : IDisposable
 {
     private sealed class Mapping(PortMappingRule rule, uint id, CancellationToken lifetime, CancellationToken caller, bool shell)
@@ -54,33 +72,33 @@ public sealed class PortMappingClient : IDisposable
         value.Length <= 253 && (IPAddress.TryParse(value, out _) ||
         Uri.CheckHostName(value) == UriHostNameType.Dns);
 
-    public async Task<string?> StartAsync(PortMappingRule rule)
+    public async Task<PortMappingError> StartAsync(PortMappingRule rule)
     {
         if (rule.LocalPort is < 1 or > 65535 || rule.TargetPort is < 1 or > 65535 ||
             !IsTargetAddress(rule.TargetAddress))
-            return "请输入有效的地址和端口。";
+            return PortMappingError.InvalidAddress;
         return await StartAsync(rule, shell: false, CancellationToken.None).ConfigureAwait(false);
     }
 
-    public async Task<(Guid Id, int Port, string? Error)> StartShellAsync(CancellationToken caller)
+    public async Task<(Guid Id, int Port, PortMappingError Error)> StartShellAsync(CancellationToken caller)
     {
         var rule = new PortMappingRule(Guid.NewGuid(), "", "", 0, "127.0.0.1", 22);
-        string? error = await StartAsync(rule, shell: true, caller).ConfigureAwait(false);
-        if (error != null) return (rule.Id, 0, error);
+        PortMappingError error = await StartAsync(rule, shell: true, caller).ConfigureAwait(false);
+        if (error != PortMappingError.None) return (rule.Id, 0, error);
         if (_mappings.TryGetValue(rule.Id, out var mapping) && mapping.Listener.LocalEndpoint is IPEndPoint endpoint && endpoint.Port != 0)
-            return (rule.Id, endpoint.Port, null);
-        return (rule.Id, 0, "远程会话已结束。");
+            return (rule.Id, endpoint.Port, PortMappingError.None);
+        return (rule.Id, 0, PortMappingError.SessionEnded);
     }
 
-    private async Task<string?> StartAsync(PortMappingRule rule, bool shell, CancellationToken caller)
+    private async Task<PortMappingError> StartAsync(PortMappingRule rule, bool shell, CancellationToken caller)
     {
-        if (_stop.IsCancellationRequested) return "远程会话已结束。";
+        if (_stop.IsCancellationRequested) return PortMappingError.SessionEnded;
         var mapping = new Mapping(rule, NextId(), _stop.Token, caller, shell);
         CancellationToken cancellation = mapping.Stop.Token;
         if (!_mappings.TryAdd(rule.Id, mapping))
         {
             mapping.Stop.Dispose();
-            return "这条规则正在使用。";
+            return PortMappingError.RuleInUse;
         }
 
         try
@@ -91,36 +109,36 @@ public sealed class PortMappingClient : IDisposable
             address.CopyTo(target, 2);
             var command = shell ? Command.AllowShell : Command.Allow;
             if (!await SendAsync(command, mapping.Id, shell ? ReadOnlyMemory<byte>.Empty : target, cancellation).ConfigureAwait(false))
-                return shell ? "对端不支持 Shell 协助，或传输通道不可用。" : "对端不支持端口映射，或当前传输通道不可用。";
+                return shell ? PortMappingError.ShellUnavailable : PortMappingError.MappingUnavailable;
 
             int approval = await mapping.Approval.Task.WaitAsync(TimeSpan.FromSeconds(60), cancellation)
                 .ConfigureAwait(false);
             if (approval != 0)
-                return shell ? (approval == 1 ? "被控端拒绝了 Shell 协助。" : "被控端暂时无法接受 Shell 协助。") :
-                    (approval == 1 ? "被控端拒绝了此映射。" : "被控端暂时无法启用此映射。");
+                return shell ? (approval == 1 ? PortMappingError.ShellDenied : PortMappingError.ShellBusy) :
+                    (approval == 1 ? PortMappingError.MappingDenied : PortMappingError.MappingBusy);
             cancellation.ThrowIfCancellationRequested();
             mapping.Listener.Start(16);
             mapping.Listening = true;
             if (cancellation.IsCancellationRequested)
             {
                 mapping.Listener.Stop();
-                return "已关闭映射。";
+                return PortMappingError.MappingClosed;
             }
             _ = AcceptAsync(mapping, cancellation);
-            return null;
+            return PortMappingError.None;
         }
         catch (SocketException ex)
         {
             return ex.SocketErrorCode == SocketError.AddressAlreadyInUse
-                ? "本地端口已被占用。" : "无法监听本地端口。";
+                ? PortMappingError.LocalPortInUse : PortMappingError.LocalListenFailed;
         }
         catch (TimeoutException)
         {
-            return "等待被控端确认超时。";
+            return PortMappingError.ApprovalTimeout;
         }
         catch (OperationCanceledException)
         {
-            return "已关闭映射。";
+            return PortMappingError.MappingClosed;
         }
         finally
         {

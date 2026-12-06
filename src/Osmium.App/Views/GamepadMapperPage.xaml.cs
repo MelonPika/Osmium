@@ -113,6 +113,12 @@ public sealed partial class GamepadMapperPage : Page
 
     private void ApplyLocalization()
     {
+        PadLabelLT.Text = LocalizationService.GetString("Gamepad_LabelLT");
+        PadLabelLB.Text = LocalizationService.GetString("Gamepad_LabelLB");
+        PadLabelRT.Text = LocalizationService.GetString("Gamepad_LabelRT");
+        PadLabelRB.Text = LocalizationService.GetString("Gamepad_LabelRB");
+        PadLabelL3.Text = LocalizationService.GetString("Gamepad_LabelL3");
+        PadLabelR3.Text = LocalizationService.GetString("Gamepad_LabelR3");
         GamepadTitleText.Text = LocalizationService.GetString("Gamepad_HeaderTitle");
         RefreshGamepadBtnText.Text = LocalizationService.GetString("Gamepad_RefreshBtn");
         ResetMappingBtnText.Text = LocalizationService.GetString("Gamepad_PresetXboxBtn");
@@ -148,10 +154,10 @@ public sealed partial class GamepadMapperPage : Page
     private void UpdateFaceSwapLabels()
     {
         bool swap = App.Engine.SettingsService.Settings.SwapFaceButtons;
-        FaceLabelA.Text = swap ? "B" : "A";
-        FaceLabelB.Text = swap ? "A" : "B";
-        FaceLabelX.Text = swap ? "Y" : "X";
-        FaceLabelY.Text = swap ? "X" : "Y";
+        FaceLabelA.Text = LocalizationService.GetString(swap ? "Gamepad_LabelB" : "Gamepad_LabelA");
+        FaceLabelB.Text = LocalizationService.GetString(swap ? "Gamepad_LabelA" : "Gamepad_LabelB");
+        FaceLabelX.Text = LocalizationService.GetString(swap ? "Gamepad_LabelY" : "Gamepad_LabelX");
+        FaceLabelY.Text = LocalizationService.GetString(swap ? "Gamepad_LabelX" : "Gamepad_LabelY");
         SwapActiveBadge.Visibility = swap ? Visibility.Visible : Visibility.Collapsed;
     }
 

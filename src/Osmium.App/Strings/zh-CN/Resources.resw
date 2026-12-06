@@ -80,7 +80,7 @@
   <data name="Assist_MyDeviceId" xml:space="preserve"><value>本设备ID</value></data>
   <data name="Assist_VerifyMethod" xml:space="preserve"><value>验证方式：</value></data>
   <data name="Assist_OptTemp" xml:space="preserve"><value>临时验证码直连</value></data>
-  <data name="Assist_OptTempConfirm" xml:space="preserve"><value>验证码 + 本机确认</value></data>
+  <data name="Assist_OptTempConfirm" xml:space="preserve"><value>验证码+本机确认</value></data>
   <data name="Assist_OptFixed" xml:space="preserve"><value>使用固定安全代码</value></data>
   <data name="Assist_CodePrefix" xml:space="preserve"><value>验证码：</value></data>
   <data name="Assist_CopyShare" xml:space="preserve"><value>复制并分享</value></data>
@@ -130,12 +130,12 @@
   <data name="Host_RowInput" xml:space="preserve"><value>允许远端键鼠与手柄操作</value></data>
   <data name="Host_RowCursor" xml:space="preserve"><value>采集本地鼠标指针</value></data>
   <data name="Host_AllowPrivacyScreen" xml:space="preserve"><value>允许远程开启隐私屏</value></data>
-  <data name="Host_PrivacyScreenExitHint" xml:space="preserve"><value>本机按 Ctrl+Alt+Shift+P 退出隐私屏</value></data>
+  <data name="Host_PrivacyScreenExitHint" xml:space="preserve"><value>本机按Ctrl+Alt+Shift+P退出隐私屏</value></data>
   <data name="Host_PrivacyWallpaper" xml:space="preserve"><value>隐私屏壁纸</value></data>
   <data name="Host_PrivacyWallpaperChoose" xml:space="preserve"><value>选择图片</value></data>
   <data name="Host_PrivacyWallpaperChange" xml:space="preserve"><value>更换图片</value></data>
   <data name="Host_PrivacyWallpaperReset" xml:space="preserve"><value>恢复黑屏</value></data>
-  <data name="Host_PrivacyWallpaperError" xml:space="preserve"><value>无法导入图片。请选择不超过 64 MB 的 JPG、PNG 或 BMP 图片。</value></data>
+  <data name="Host_PrivacyWallpaperError" xml:space="preserve"><value>无法导入图片。请选择不超过64 MB的JPG、PNG或BMP图片。</value></data>
   <data name="Session_EnablePrivacyScreen" xml:space="preserve"><value>开启隐私屏</value></data>
   <data name="Session_DisablePrivacyScreen" xml:space="preserve"><value>关闭隐私屏</value></data>
   <data name="Session_PrivacyScreenUnavailable" xml:space="preserve"><value>被控端无法开启隐私屏</value></data>
@@ -191,7 +191,7 @@
   <data name="Set_UnlockBitrateDesc" xml:space="preserve"><value>高码率建议在千兆或万兆局域网环境下使用</value></data>
   <data name="Set_WindowMode" xml:space="preserve"><value>串流窗口模式</value></data>
   <data name="Set_DisplayMode" xml:space="preserve"><value>屏幕比例</value></data>
-  <data name="Set_DisplayModeDesc" xml:space="preserve"><value>保持被控端比例、拉伸填充窗口，或按 1:1 像素显示</value></data>
+  <data name="Set_DisplayModeDesc" xml:space="preserve"><value>保持被控端比例、拉伸填充窗口，或按1:1像素显示</value></data>
   <data name="Set_DisplayFit" xml:space="preserve"><value>自适应（保持被控端比例）</value></data>
   <data name="Set_DisplayStretch" xml:space="preserve"><value>拉伸填充</value></data>
   <data name="Set_DisplayOriginal" xml:space="preserve"><value>原始分辨率（1:1）</value></data>
@@ -206,15 +206,15 @@
   <data name="Set_DecAuto" xml:space="preserve"><value>自动</value></data>
   <data name="Set_DecHw" xml:space="preserve"><value>强制硬件解码</value></data>
   <data name="Set_DecSw" xml:space="preserve"><value>强制软件解码</value></data>
-  <data name="Set_EncodeGpu" xml:space="preserve"><value>编码 GPU</value></data>
+  <data name="Set_EncodeGpu" xml:space="preserve"><value>编码GPU</value></data>
   <data name="Set_EncodeGpuDesc" xml:space="preserve"><value>指定作为被控端时的硬件编码显卡，不可用或不满足规范时自动回退</value></data>
-  <data name="Set_DecodeGpu" xml:space="preserve"><value>解码 GPU</value></data>
+  <data name="Set_DecodeGpu" xml:space="preserve"><value>解码GPU</value></data>
   <data name="Set_DecodeGpuDesc" xml:space="preserve"><value>指定作为控制端时的硬件解码与渲染显卡，不可用或不满足规范时自动回退</value></data>
   <data name="Set_GpuAuto" xml:space="preserve"><value>自动（推荐）</value></data>
   <data name="Set_GpuNoHwEncodeSuffix" xml:space="preserve"><value>（不支持硬编，自动回退）</value></data>
   <data name="Set_GpuNoHwDecodeSuffix" xml:space="preserve"><value>（不支持硬解，自动回退）</value></data>
   <data name="Set_GpuUnavailableNamedFmt" xml:space="preserve"><value>{0}（不可用，自动回退）</value></data>
-  <data name="Set_GpuUnavailableGeneric" xml:space="preserve"><value>指定 GPU（不可用，自动回退）</value></data>
+  <data name="Set_GpuUnavailableGeneric" xml:space="preserve"><value>指定GPU（不可用，自动回退）</value></data>
   <data name="Set_Hdr" xml:space="preserve"><value>启用HDR 10-bit色彩</value></data>
   <data name="Set_HdrDesc" xml:space="preserve"><value>需被控端开启Windows HDR后才可生效</value></data>
   <data name="Set_Yuv444" xml:space="preserve"><value>启用YUV 4:4:4无损色度采样</value></data>
@@ -224,13 +224,13 @@
   <data name="Set_SignalingServerDesc" xml:space="preserve"><value>留空使用官方服务器，填写后立即生效</value></data>
   <data name="Set_RelayOnly" xml:space="preserve"><value>仅使用云端中继</value></data>
   <data name="Set_ConnectionMode" xml:space="preserve"><value>连接方式</value></data>
-  <data name="Set_ConnectionModeDesc" xml:space="preserve"><value>本机主动远控其他设备时的连线策略；仅打洞或仅直连 35 秒未连上会回到自动。</value></data>
+  <data name="Set_ConnectionModeDesc" xml:space="preserve"><value>本机主动远控其他设备时的连线策略；仅打洞或仅直连35秒未连上会回到自动。</value></data>
   <data name="Set_ConnModeAuto" xml:space="preserve"><value>自动</value></data>
   <data name="Set_ConnModePunch" xml:space="preserve"><value>仅打洞</value></data>
   <data name="Set_ConnModeDirect" xml:space="preserve"><value>仅直连</value></data>
   <data name="Set_ConnModeRelay" xml:space="preserve"><value>仅中转</value></data>
   <data name="Set_ConservativeNatPunch" xml:space="preserve"><value>保守打洞模式</value></data>
-  <data name="Set_ConservativeNatPunchDesc" xml:space="preserve"><value>路由器易断流或卡顿时开启，降低本端 P2P 探测并发</value></data>
+  <data name="Set_ConservativeNatPunchDesc" xml:space="preserve"><value>路由器易断流或卡顿时开启，降低本端P2P探测并发</value></data>
   <data name="Set_ConnWarn" xml:space="preserve"><value>显示网络波动警告</value></data>
   <data name="Set_ConfWarn" xml:space="preserve"><value>显示解码与配置警告</value></data>
   <data name="Set_AudioChannels" xml:space="preserve"><value>声道配置</value></data>
@@ -258,7 +258,7 @@
   <data name="Set_UdpPortDesc" xml:space="preserve"><value>0为自动使用信令服务端下发的STUN端口</value></data>
   <data name="Set_Mtu" xml:space="preserve"><value>UDP分片大小</value></data>
   <data name="Set_EnableEncryption" xml:space="preserve"><value>加密传输</value></data>
-  <data name="Set_EnableEncryptionDesc" xml:space="preserve"><value>支持强制加密的主服务会自动启用 AES-256-GCM。其他主服务需双方设置一致。</value></data>
+  <data name="Set_EnableEncryptionDesc" xml:space="preserve"><value>支持强制加密的主服务会自动启用AES-256-GCM。其他主服务需双方设置一致。</value></data>
   <data name="Set_DisableEncryptionWarnTitle" xml:space="preserve"><value>关闭加密传输警告</value></data>
   <data name="Set_DisableEncryptionWarnBody" xml:space="preserve"><value>警告：关闭加密传输后，远程画面、音频以及键盘鼠标输入数据将以明文形式在网络中传输，可能被中间人窃听或篡改。仅建议在完全可信的局域网环境中使用，且被控端与主控端均需关闭加密后才能建立连接。确定要关闭加密传输吗？</value></data>
   <data name="Set_DisableEncryptionConfirm" xml:space="preserve"><value>确认关闭</value></data>
@@ -364,7 +364,7 @@
   <data name="Host_SystemServiceUninstallBtn" xml:space="preserve"><value>卸载服务</value></data>
   <data name="Host_SystemServiceUninstallTitle" xml:space="preserve"><value>卸载系统输入服务</value></data>
   <data name="Host_SystemServiceUninstallConfirm" xml:space="preserve"><value>卸载后，远控将无法操作锁屏、管理员窗口与系统权限界面，确定继续？</value></data>
-  <data name="Home_SystemServicePrompt" xml:space="preserve"><value>未启用系统输入服务，锁屏、UAC 或管理员窗口下远控无法查看和操作</value></data>
+  <data name="Home_SystemServicePrompt" xml:space="preserve"><value>未启用系统输入服务，锁屏、UAC或管理员窗口下远控无法查看和操作</value></data>
   <data name="Home_SystemServiceEnableBtn" xml:space="preserve"><value>一键启用</value></data>
   <data name="Host_RowAllowDriverMgmt" xml:space="preserve"><value>允许远控端远程安装 / 卸载驱动</value></data>
   <data name="Host_RowAllowDriverMgmtDesc" xml:space="preserve"><value>开启远控后允许主控端为本机部署或清理虚拟外设驱动</value></data>
@@ -380,10 +380,11 @@
   <data name="Startup_ErrorCaption" xml:space="preserve"><value>Osmium启动错误</value></data>
   <data name="Startup_ErrorTitleFmt" xml:space="preserve"><value>Osmium启动失败 - {0}</value></data>
   <data name="Startup_CrashLogSavedFmt" xml:space="preserve"><value>崩溃日志已保存至：</value></data>
-  <data name="Crash_ErrorCaption" xml:space="preserve"><value>Osmium 运行错误</value></data>
-  <data name="Crash_ErrorTitleFmt" xml:space="preserve"><value>Osmium 遇到错误（{0}）</value></data>
+  <data name="Crash_ErrorCaption" xml:space="preserve"><value>Osmium运行错误</value></data>
+  <data name="Crash_ErrorTitleFmt" xml:space="preserve"><value>Osmium遇到错误（{0}）</value></data>
+  <data name="Crash_InnerExceptionFmt" xml:space="preserve"><value>内部错误：{0}：{1}</value></data>
   <data name="Update_WindowTitle" xml:space="preserve"><value>更新公告</value></data>
-  <data name="Update_TitleFmt" xml:space="preserve"><value>Osmium {0} 已发布</value></data>
+  <data name="Update_TitleFmt" xml:space="preserve"><value>Osmium {0}已发布</value></data>
   <data name="Update_NoNotes" xml:space="preserve"><value>有新版本可用。</value></data>
   <data name="Update_DownloadInstaller" xml:space="preserve"><value>下载安装版</value></data>
   <data name="Update_DownloadPortable" xml:space="preserve"><value>下载便携版</value></data>
@@ -455,14 +456,14 @@
   <data name="Session_EndedHostCaptureFailed" xml:space="preserve"><value>被控端屏幕采集初始化失败</value></data>
   <data name="Session_EndedHostRelayBlocked" xml:space="preserve"><value>被控端当前连接方式不允许使用云端中继</value></data>
   <data name="Session_EndedHostHwEncoderUnavailable" xml:space="preserve"><value>被控端硬件编码不可用，请改用自动编码或检查显卡驱动</value></data>
-  <data name="Session_EndedHostHwEncoderUnavailableFmt" xml:space="preserve"><value>被控端不支持或无法启动 {0} 硬件编码，请切换编码格式或改用自动编码</value></data>
+  <data name="Session_EndedHostHwEncoderUnavailableFmt" xml:space="preserve"><value>被控端不支持或无法启动{0}硬件编码，请切换编码格式或改用自动编码</value></data>
   <data name="Session_EndedHostEncoderUnsupported" xml:space="preserve"><value>被控端不支持当前编码配置</value></data>
-  <data name="Session_EndedHostEncoderUnsupportedFmt" xml:space="preserve"><value>被控端不支持当前 {0} 编码模式</value></data>
+  <data name="Session_EndedHostEncoderUnsupportedFmt" xml:space="preserve"><value>被控端不支持当前{0}编码模式</value></data>
   <data name="Session_EndedHostEncoderFailed" xml:space="preserve"><value>被控端视频编码器初始化失败</value></data>
-  <data name="Session_EndedHostEncoderFailedFmt" xml:space="preserve"><value>被控端 {0} 视频编码器初始化失败</value></data>
-  <data name="Session_ToastLinkInterruptedFmt" xml:space="preserve"><value>网络波动，正在恢复连接…（已中断 {0} 秒）</value></data>
+  <data name="Session_EndedHostEncoderFailedFmt" xml:space="preserve"><value>被控端{0}视频编码器初始化失败</value></data>
+  <data name="Session_ToastLinkInterruptedFmt" xml:space="preserve"><value>网络波动，正在恢复连接…（已中断{0}秒）</value></data>
   <data name="Session_ToastLinkRestored" xml:space="preserve"><value>连接已恢复</value></data>
-  <data name="Session_LinkLostReason" xml:space="preserve"><value>{0} 秒内未能恢复连接</value></data>
+  <data name="Session_LinkLostReason" xml:space="preserve"><value>{0}秒内未能恢复连接</value></data>
   <data name="Session_ToastCursorCaptured" xml:space="preserve"><value>已捕获光标至被控端虚拟鼠标 - 按Ctrl+Alt+Shift+M退出锁定</value></data>
   <data name="Session_ToastDriverInstallSent" xml:space="preserve"><value>已向被控端发起虚拟驱动安装请求...</value></data>
   <data name="Session_ToastDriverUninstallSent" xml:space="preserve"><value>已向被控端发起虚拟驱动卸载请求...</value></data>
@@ -504,15 +505,15 @@
   <data name="Session_DbgLineRouteFmt" xml:space="preserve"><value>连接类型      : {0}</value></data>
   <data name="Session_DbgLineLocalFmt" xml:space="preserve"><value>本机节点      : {0}</value></data>
   <data name="Session_DbgLinePeerFmt" xml:space="preserve"><value>对端节点      : {0}</value></data>
-  <data name="Session_DbgLineVideoRelayFmt" xml:space="preserve"><value>视频中继      : {0} · 节点 {1} · 位置 {2} · 运营商 {3}</value></data>
-  <data name="Session_DbgLineAudioRelayFmt" xml:space="preserve"><value>音频中继      : {0} · 节点 {1} · 位置 {2} · 运营商 {3}</value></data>
+  <data name="Session_DbgLineVideoRelayFmt" xml:space="preserve"><value>视频中继      : {0} · 节点{1} · 位置{2} · 运营商{3}</value></data>
+  <data name="Session_DbgLineAudioRelayFmt" xml:space="preserve"><value>音频中继      : {0} · 节点{1} · 位置{2} · 运营商{3}</value></data>
   <data name="Session_DbgLineSigHostFmt" xml:space="preserve"><value>信令服务器    : {0} - {1}</value></data>
   <data name="Session_DbgLineSigUriFmt" xml:space="preserve"><value>信令URI      : {0}</value></data>
   <data name="Session_DbgLineNativeFmt" xml:space="preserve"><value>被控端分辨率  : {0} × {1}</value></data>
   <data name="Session_DbgLineStreamFmt" xml:space="preserve"><value>当前传输分辨率: {0} × {1}</value></data>
   <data name="Session_DbgLinePerfFmt" xml:space="preserve"><value>渲染 / 延迟   : {0} FPS - 网络RTT {1} ms - 解码{2} ms</value></data>
-  <data name="Session_DbgLineFpsPathFmt" xml:space="preserve"><value>帧率          : 请求 {0} / 被控目标 {1} / 接收 {2} FPS - 被控 {3} / 主控 {4} Hz - 垂直同步 {5}</value></data>
-  <data name="Session_DbgLineBitrateFmt" xml:space="preserve"><value>码率          : 请求 {0} / 被控目标 {1} / 实测传输 {2} Mbps</value></data>
+  <data name="Session_DbgLineFpsPathFmt" xml:space="preserve"><value>帧率          : 请求{0} / 被控目标{1} / 接收{2} FPS - 被控{3} / 主控{4} Hz - 垂直同步{5}</value></data>
+  <data name="Session_DbgLineBitrateFmt" xml:space="preserve"><value>码率          : 请求{0} / 被控目标{1} / 实测传输{2} Mbps</value></data>
   <data name="Session_DbgLineDurationFmt" xml:space="preserve"><value>连接时长      : {0}</value></data>
   <data name="Session_DbgLineLossFmt" xml:space="preserve"><value>丢包 / 丢帧   : {0}% - 丢{1} / 收{2} - 丢帧{3}</value></data>
   <data name="Session_DbgLineCodecFmt" xml:space="preserve"><value>编码 / 解码器 : {0} - {1} - {2} - {3}</value></data>
@@ -675,8 +676,8 @@
   <data name="Session_ToastClipboardTooLargeFmt" xml:space="preserve"><value>剪切板内容超出单次同步上限（{0} MB）</value></data>
   <data name="Session_FileSendingFmt" xml:space="preserve"><value>正在发送到被控端：{0}（{1}%）</value></data>
   <data name="Session_FileReceivingFmt" xml:space="preserve"><value>正在从被控端接收：{0}（{1}%）</value></data>
-  <data name="Session_FileSentFmt" xml:space="preserve"><value>已发送 {0} 个项目到被控端</value></data>
-  <data name="Session_FileReceivedFmt" xml:space="preserve"><value>已从被控端接收 {0} 个项目</value></data>
+  <data name="Session_FileSentFmt" xml:space="preserve"><value>已发送{0}个项目到被控端</value></data>
+  <data name="Session_FileReceivedFmt" xml:space="preserve"><value>已从被控端接收{0}个项目</value></data>
   <data name="Session_FileReceivedReadyFmt" xml:space="preserve"><value>已从被控端接收{0}个项目，可在本地Ctrl+V粘贴</value></data>
   <data name="Session_ToastFileTooLargeFmt" xml:space="preserve"><value>文件总大小超出单次传输上限（{0} MB）</value></data>
   <data name="Session_ToastFileDirectionBlocked" xml:space="preserve"><value>当前文件传输方向设置不允许该方向传输</value></data>
@@ -702,10 +703,10 @@
   <data name="Set_SecLocalLogs" xml:space="preserve"><value>本机日志</value></data>
   <data name="Set_LocalLogsTitle" xml:space="preserve"><value>本机运行日志</value></data>
   <data name="Set_LocalLogsDesc" xml:space="preserve"><value>记录客户端运行状态与崩溃诊断信息的本地日志文件</value></data>
-  <data name="Set_LocalLogsDescFmt" xml:space="preserve"><value>共 {0} 个日志文件，当前占用 {1}</value></data>
+  <data name="Set_LocalLogsDescFmt" xml:space="preserve"><value>共{0}个日志文件，当前占用{1}</value></data>
   <data name="Set_OpenLogDirBtn" xml:space="preserve"><value>打开目录</value></data>
   <data name="Set_ClearLogsBtn" xml:space="preserve"><value>清理日志</value></data>
-  <data name="Set_LocalLogsClearedFmt" xml:space="preserve"><value>已清理 {0} 个本机日志文件，释放 {1}</value></data>
+  <data name="Set_LocalLogsClearedFmt" xml:space="preserve"><value>已清理{0}个本机日志文件，释放{1}</value></data>
   <data name="Set_LocalLogsEmpty" xml:space="preserve"><value>当前没有可清理的本机日志</value></data>
   <data name="Host_RowAllowFileTransfer" xml:space="preserve"><value>允许主控端使用文件传输</value></data>
   <data name="Host_RowAllowFileTransferDesc" xml:space="preserve"><value>允许远控连接期间在主控端与本机之间通过复制粘贴传输文件</value></data>
@@ -722,7 +723,7 @@
   <data name="Acc_RegistrationDisabled" xml:space="preserve"><value>此服务器暂未开放注册。</value></data>
   <data name="Conn_RelayFailed" xml:space="preserve"><value>云端中继连接失败</value></data>
   <data name="Conn_SwitchingRelay" xml:space="preserve"><value>直连通道不可达，正在自动切换云端中继...</value></data>
-  <data name="Conn_ModeAutoFallback" xml:space="preserve"><value>当前连接方式 35 秒内未能连上，已回到自动模式...</value></data>
+  <data name="Conn_ModeAutoFallback" xml:space="preserve"><value>当前连接方式35秒内未能连上，已回到自动模式...</value></data>
   <data name="Conn_DirectOnlyNoRelay" xml:space="preserve"><value>当前连接方式下没有可用的直连通道...</value></data>
   <data name="Conn_DirectOnlyFailed" xml:space="preserve"><value>无法建立直连，且当前连接方式不允许回退云端中继</value></data>
   <data name="Conn_PunchOnlyFailed" xml:space="preserve"><value>无法建立点对点打洞连接，且当前连接方式不允许回退云端中继</value></data>
@@ -738,7 +739,7 @@
   <data name="Session_AspectFill" xml:space="preserve"><value>填充</value></data>
   <data name="Session_AspectExpand" xml:space="preserve"><value>扩展</value></data>
   <data name="Session_AspectTile" xml:space="preserve"><value>平铺</value></data>
-  <data name="Session_HostDisplaySettings" xml:space="preserve"><value>被控端 Windows 显示设置</value></data>
+  <data name="Session_HostDisplaySettings" xml:space="preserve"><value>被控端Windows显示设置</value></data>
   <data name="Session_HostDisplayScale" xml:space="preserve"><value>系统缩放比例</value></data>
   <data name="Session_HostDisplayRefreshRate" xml:space="preserve"><value>显示器刷新率</value></data>
   <data name="Session_HostDisplayOrientation" xml:space="preserve"><value>被控端显示方向</value></data>
@@ -747,7 +748,7 @@
   <data name="Session_RotateClockwise" xml:space="preserve"><value>顺时针90°</value></data>
   <data name="Session_RotateHalfTurn" xml:space="preserve"><value>旋转180°</value></data>
   <data name="Session_RotateCounterclockwise" xml:space="preserve"><value>逆时针90°</value></data>
-  <data name="Session_HostDisplayHdr" xml:space="preserve"><value>系统 HDR</value></data>
+  <data name="Session_HostDisplayHdr" xml:space="preserve"><value>系统HDR</value></data>
   <data name="Session_HostDisplayUpdated" xml:space="preserve"><value>已更新被控端显示设置</value></data>
   <data name="Session_HostDisplayFailed" xml:space="preserve"><value>无法更改被控端显示设置</value></data>
   <data name="Session_FullscreenBarCorner" xml:space="preserve"><value>全屏顶栏收起位置</value></data>
@@ -1079,7 +1080,7 @@
   <data name="RemoteLock_ModeViewOnly" xml:space="preserve"><value>仅观看</value></data>
   <data name="ExtDisplay_Title" xml:space="preserve"><value>无线扩展显示器</value></data>
   <data name="ExtDisplay_SubtitleEmpty" xml:space="preserve"><value>可将同账号登录的手机或平板无线扩展为本机副屏，支持多台设备同时接入</value></data>
-  <data name="ExtDisplay_ActiveCountFmt" xml:space="preserve"><value>已接入 {0} 台扩展屏</value></data>
+  <data name="ExtDisplay_ActiveCountFmt" xml:space="preserve"><value>已接入{0}台扩展屏</value></data>
   <data name="ExtDisplay_AddBtn" xml:space="preserve"><value>添加扩展设备</value></data>
   <data name="ExtDisplay_OpenWinDisplayBtn" xml:space="preserve"><value>排列显示器</value></data>
   <data name="ExtDisplay_InstallDriverBtn" xml:space="preserve"><value>安装虚拟显示器驱动</value></data>
@@ -1088,7 +1089,7 @@
   <data name="ExtDisplay_UseAsAction" xml:space="preserve"><value>作为扩展显示器</value></data>
   <data name="ExtDisplay_DisconnectAction" xml:space="preserve"><value>断开扩展显示器</value></data>
   <data name="ExtDisplay_ActiveBannerTitleFmt" xml:space="preserve"><value>已作为本机无线扩展显示器（{0}×{1} @ {2}Hz）</value></data>
-  <data name="ExtDisplay_ActiveBannerDescFmt" xml:space="preserve"><value>系统显示输出：{0}，可在 Windows 显示设置中自由排列位置</value></data>
+  <data name="ExtDisplay_ActiveBannerDescFmt" xml:space="preserve"><value>系统显示输出：{0}，可在Windows显示设置中自由排列位置</value></data>
   <data name="ExtDisplay_InvitingTitle" xml:space="preserve"><value>正在邀请扩展显示器</value></data>
   <data name="ExtDisplay_InvitingMsgFmt" xml:space="preserve"><value>已向{0}发送扩展显示器请求，请在手机或平板上点击确认…</value></data>
   <data name="ExtDisplay_PickerTitle" xml:space="preserve"><value>选择无线扩展显示器设备</value></data>
@@ -1102,9 +1103,9 @@
   <data name="ExtDisplay_ErrAccount" xml:space="preserve"><value>无线扩展显示器仅支持登录同一账号的设备</value></data>
   <data name="Host_RowVddDriver" xml:space="preserve"><value>虚拟扩展显示器驱动</value></data>
   <data name="Host_VddDriverReady" xml:space="preserve"><value>已安装且运行正常，支持手机/平板作为多屏无线扩展显示器</value></data>
-  <data name="Host_VddDriverMissing" xml:space="preserve"><value>未安装，安装后可将同账号手机或平板扩展为 Windows 副屏</value></data>
+  <data name="Host_VddDriverMissing" xml:space="preserve"><value>未安装，安装后可将同账号手机或平板扩展为Windows副屏</value></data>
   <data name="Host_VddDriverUninstallTitle" xml:space="preserve"><value>卸载虚拟扩展显示器驱动</value></data>
-  <data name="Host_VddDriverUninstallConfirm" xml:space="preserve"><value>确定卸载 Osmium 虚拟扩展显示器驱动吗？卸载前将断开所有正在使用的无线扩展屏幕。</value></data>
+  <data name="Host_VddDriverUninstallConfirm" xml:space="preserve"><value>确定卸载Osmium虚拟扩展显示器驱动吗？卸载前将断开所有正在使用的无线扩展屏幕。</value></data>
   <data name="Tab_Advanced" xml:space="preserve"><value>高级设置</value></data>
   <data name="Adv_EnableTitle" xml:space="preserve"><value>启用高级设置</value></data>
   <data name="Adv_ResetTitle" xml:space="preserve"><value>复原原始参数</value></data>
@@ -1113,12 +1114,12 @@
   <data name="Adv_StunProbeTimeout" xml:space="preserve"><value>STUN/NAT端口探测超时(ms)</value></data>
   <data name="Adv_P2pPunchTimeout" xml:space="preserve"><value>P2P单次打洞超时 (ms)</value></data>
   <data name="Adv_P2pMaxAttempts" xml:space="preserve"><value>P2P直连最大重试次数</value></data>
-  <data name="Adv_KcpMode" xml:space="preserve"><value>KCP 控制信道</value></data>
+  <data name="Adv_KcpMode" xml:space="preserve"><value>KCP控制信道</value></data>
   <data name="Adv_KcpModeAuto" xml:space="preserve"><value>自动</value></data>
   <data name="Adv_KcpModeDisabled" xml:space="preserve"><value>关闭</value></data>
-  <data name="Adv_KcpInterval" xml:space="preserve"><value>KCP 刷新间隔 (ms)</value></data>
-  <data name="Adv_KcpMinRto" xml:space="preserve"><value>KCP 最小RTO (ms)</value></data>
-  <data name="Adv_KcpWndSize" xml:space="preserve"><value>KCP 收发窗口大小</value></data>
+  <data name="Adv_KcpInterval" xml:space="preserve"><value>KCP刷新间隔 (ms)</value></data>
+  <data name="Adv_KcpMinRto" xml:space="preserve"><value>KCP最小RTO (ms)</value></data>
+  <data name="Adv_KcpWndSize" xml:space="preserve"><value>KCP收发窗口大小</value></data>
   <data name="Adv_SecRelay" xml:space="preserve"><value>中转模式</value></data>
   <data name="Adv_RelayAutoUpgrade" xml:space="preserve"><value>中转自动升级P2P</value></data>
   <data name="Adv_RelayUpgradeDelay" xml:space="preserve"><value>P2P升级首次延迟(s)</value></data>
@@ -1146,7 +1147,7 @@
   <data name="Adv_HostCaptureGdi" xml:space="preserve"><value>GDI</value></data>
   <data name="Adv_WarnDialogTitle" xml:space="preserve"><value>开启高级设置风险警告</value></data>
   <data name="Adv_WarnIntro" xml:space="preserve"><value>高级设置面向熟悉网络协议与底层图形渲染的调试人员，请务必仔细阅读以下风险说明：</value></data>
-  <data name="Adv_WarnRiskP2p" xml:space="preserve"><value>P2P 打洞与KCP参数不当可能导致直连打洞失败、握手耗时大幅增加、控制输入延迟飙升、频繁断线或触发路由器NAT限流。</value></data>
+  <data name="Adv_WarnRiskP2p" xml:space="preserve"><value>P2P打洞与KCP参数不当可能导致直连打洞失败、握手耗时大幅增加、控制输入延迟飙升、频繁断线或触发路由器NAT限流。</value></data>
   <data name="Adv_WarnRiskRelay" xml:space="preserve"><value>中转模式参数不当可能导致云中转连接超时、链路频繁切换、视频队列堆积造成画面滞后或丢帧花屏。</value></data>
   <data name="Adv_WarnRiskRender" xml:space="preserve"><value>渲染与显示参数不当可能导致远程黑屏、画面撕裂、帧率骤降、抓屏兼容性故障或CPU/GPU占用异常升高。</value></data>
   <data name="Adv_WarnRecoveryHint" xml:space="preserve"><value>若出现异常，您可随时点击“一键复原”，或直接关闭“启用高级设置”总开关将自动复原全部高级参数至原始默认值。</value></data>
@@ -1156,8 +1157,203 @@
   <data name="Host_RowPopupWindowOnConnectDesc" xml:space="preserve"><value>开启后，每次被远程连接时自动从托盘或后台弹出并显示Osmium主窗口</value></data>
   <data name="Host_RowPopupWindowOnlyNonSameAccount" xml:space="preserve"><value>同账户远程不弹出</value></data>
   <data name="Host_RowPopupWindowOnlyNonSameAccountDesc" xml:space="preserve"><value>开启后，登录同一账号的设备远程连接时不弹出窗口，仅其他非同账户用户连接时自动弹出软件窗口</value></data>
-  <data name="Acc_ClientUpdateRequiredTitle" xml:space="preserve"><value>登录前需要更新 Osmium</value></data>
+  <data name="Acc_ClientUpdateRequiredTitle" xml:space="preserve"><value>登录前需要更新Osmium</value></data>
   <data name="Acc_OpenReleasesBtn" xml:space="preserve"><value>打开下载页</value></data>
   <data name="Nav_PortMapping" xml:space="preserve"><value>端口映射</value></data>
   <data name="Peer_UploadFilesAction" xml:space="preserve"><value>上传文件</value></data>
+  <data name="FileTransfer_Title" xml:space="preserve"><value>文件传输</value></data>
+  <data name="FileTransfer_LocalComputer" xml:space="preserve"><value>本机</value></data>
+  <data name="FileTransfer_Enable" xml:space="preserve"><value>开启文件传输</value></data>
+  <data name="FileTransfer_ChooseFiles" xml:space="preserve"><value>选文件上传</value></data>
+  <data name="FileTransfer_Queue" xml:space="preserve"><value>传输队列</value></data>
+  <data name="FileTransfer_Concurrency" xml:space="preserve"><value>并发</value></data>
+  <data name="FileTransfer_CancelAll" xml:space="preserve"><value>取消全部传输</value></data>
+  <data name="FileTransfer_ClearFinished" xml:space="preserve"><value>清除已结束的任务</value></data>
+  <data name="FileTransfer_EmptyQueue" xml:space="preserve"><value>暂无传输任务</value></data>
+  <data name="FileTransfer_BackToDevice" xml:space="preserve"><value>返回设备</value></data>
+  <data name="FileTransfer_LocalParent" xml:space="preserve"><value>本机上级目录</value></data>
+  <data name="FileTransfer_ChooseLocalFolder" xml:space="preserve"><value>选择本机目录</value></data>
+  <data name="FileTransfer_RemoteParent" xml:space="preserve"><value>远端上级目录</value></data>
+  <data name="FileTransfer_RefreshRemoteFolder" xml:space="preserve"><value>刷新远端目录</value></data>
+  <data name="FileTransfer_NewRemoteFolder" xml:space="preserve"><value>新建远端文件夹</value></data>
+  <data name="FileTransfer_PreviousPage" xml:space="preserve"><value>上一页</value></data>
+  <data name="FileTransfer_NextPage" xml:space="preserve"><value>下一页</value></data>
+  <data name="FileTransfer_ConcurrentFiles" xml:space="preserve"><value>同时传输文件数</value></data>
+  <data name="FileTransfer_LocalTab" xml:space="preserve"><value>本机</value></data>
+  <data name="FileTransfer_RemoteTab" xml:space="preserve"><value>远端</value></data>
+  <data name="FileTransfer_RemoteTitleFmt" xml:space="preserve"><value>远端 · {0}</value></data>
+  <data name="FileTransfer_ConnectFirst" xml:space="preserve"><value>请先进入该设备的远程控制会话。</value></data>
+  <data name="FileTransfer_WaitForDirect" xml:space="preserve"><value>等待P2P直连。</value></data>
+  <data name="FileTransfer_EncryptionRequired" xml:space="preserve"><value>文件传输需要加密会话。</value></data>
+  <data name="FileTransfer_EnableForSession" xml:space="preserve"><value>请开启本次会话的文件传输。</value></data>
+  <data name="FileTransfer_ReadingRemoteFolder" xml:space="preserve"><value>正在读取远端目录…</value></data>
+  <data name="FileTransfer_ConnectedDirectFmt" xml:space="preserve"><value>{0} · P2P直连</value></data>
+  <data name="FileTransfer_UploadSelected" xml:space="preserve"><value>上传所选</value></data>
+  <data name="FileTransfer_UploadSelectedCountFmt" xml:space="preserve"><value>上传所选 ({0})</value></data>
+  <data name="FileTransfer_DownloadSelected" xml:space="preserve"><value>下载所选</value></data>
+  <data name="FileTransfer_DownloadSelectedCountFmt" xml:space="preserve"><value>下载所选 ({0})</value></data>
+  <data name="FileTransfer_ReadingUploadFiles" xml:space="preserve"><value>正在读取待上传文件…</value></data>
+  <data name="FileTransfer_DropFiles" xml:space="preserve"><value>拖放文件或文件夹</value></data>
+  <data name="FileTransfer_SaveToFmt" xml:space="preserve"><value>保存到{0}</value></data>
+  <data name="FileTransfer_ChooseDestination" xml:space="preserve"><value>连接后选择远端接收目录</value></data>
+  <data name="FileTransfer_ReadingLocalFolder" xml:space="preserve"><value>正在读取目录…</value></data>
+  <data name="FileTransfer_EmptyFolder" xml:space="preserve"><value>此目录为空</value></data>
+  <data name="FileTransfer_ReadingRemote" xml:space="preserve"><value>正在读取远端…</value></data>
+  <data name="FileTransfer_WaitingForDevice" xml:space="preserve"><value>等待远端连接</value></data>
+  <data name="FileTransfer_LocalReadFailed" xml:space="preserve"><value>无法读取这个本机目录。</value></data>
+  <data name="FileTransfer_FolderPickerFailed" xml:space="preserve"><value>无法打开目录选择器。</value></data>
+  <data name="FileTransfer_FolderName" xml:space="preserve"><value>文件夹名称</value></data>
+  <data name="FileTransfer_CreateFolder" xml:space="preserve"><value>新建</value></data>
+  <data name="FileTransfer_UploadToFmt" xml:space="preserve"><value>上传到{0}</value></data>
+  <data name="FileTransfer_DroppedFilesReadFailed" xml:space="preserve"><value>无法读取拖入的文件。</value></data>
+  <data name="FileTransfer_FilePickerFailed" xml:space="preserve"><value>无法打开文件选择器。</value></data>
+  <data name="FileTransfer_NoTransferableFiles" xml:space="preserve"><value>所选内容里没有可上传的文件。</value></data>
+  <data name="FileTransfer_SelectedFilesReadFailed" xml:space="preserve"><value>无法读取所选文件或目录。</value></data>
+  <data name="FileTransfer_CompletedCountFmt" xml:space="preserve"><value>已完成{0}/{1}个</value></data>
+  <data name="FileTransfer_FailedCountSuffixFmt" xml:space="preserve"><value> · {0}个失败</value></data>
+  <data name="FileTransfer_CancelledCountSuffixFmt" xml:space="preserve"><value> · {0}个已取消</value></data>
+  <data name="FileTransfer_DurationDaysFmt" xml:space="preserve"><value>{0}天</value></data>
+  <data name="FileTransfer_Queued" xml:space="preserve"><value>排队中</value></data>
+  <data name="FileTransfer_WaitingForSave" xml:space="preserve"><value>等待保存确认</value></data>
+  <data name="FileTransfer_Transferring" xml:space="preserve"><value>传输中</value></data>
+  <data name="FileTransfer_Saved" xml:space="preserve"><value>已保存</value></data>
+  <data name="FileTransfer_Cancelled" xml:space="preserve"><value>已取消</value></data>
+  <data name="FileTransfer_DirectDisconnected" xml:space="preserve"><value>P2P直连已断开。</value></data>
+  <data name="FileTransfer_UpdateRemote" xml:space="preserve"><value>请将远端Osmium更新到支持此页面的版本。</value></data>
+  <data name="FileTransfer_TransferDenied" xml:space="preserve"><value>远端文件传输权限或方向受限。</value></data>
+  <data name="FileTransfer_DestinationUnavailable" xml:space="preserve"><value>无法访问目标路径。</value></data>
+  <data name="FileTransfer_SourceUnavailable" xml:space="preserve"><value>源文件已变更或不可读。</value></data>
+  <data name="FileTransfer_SizeRejected" xml:space="preserve"><value>远端拒绝了该文件大小。</value></data>
+  <data name="FileTransfer_RemoteQueueFull" xml:space="preserve"><value>远端文件队列已满。</value></data>
+  <data name="FileTransfer_RemoteTimeout" xml:space="preserve"><value>等待远端应答超时。</value></data>
+  <data name="FileTransfer_TransferFailed" xml:space="preserve"><value>传输中断或文件未能保存。</value></data>
+  <data name="FileTransfer_SpeedAndEtaFmt" xml:space="preserve"><value>{0:0.00} MB/s  ·  剩余约{1}</value></data>
+  <data name="PortMapping_ConnectDevice" xml:space="preserve"><value>开始协助</value></data>
+  <data name="PortMapping_AddRule" xml:space="preserve"><value>添加规则</value></data>
+  <data name="PortMapping_ConnectFirst" xml:space="preserve"><value>先连接设备，再启用映射。</value></data>
+  <data name="PortMapping_ConnectedDirect" xml:space="preserve"><value>已连接 · P2P直连</value></data>
+  <data name="PortMapping_ConnectedRelay" xml:space="preserve"><value>已连接 · 中继</value></data>
+  <data name="PortMapping_ConnectToAdd" xml:space="preserve"><value>连接设备后可添加端口映射规则。</value></data>
+  <data name="PortMapping_NoRules" xml:space="preserve"><value>这个设备还没有端口映射。</value></data>
+  <data name="PortMapping_Name" xml:space="preserve"><value>名称</value></data>
+  <data name="PortMapping_LocalPort" xml:space="preserve"><value>本地端口</value></data>
+  <data name="PortMapping_TargetHostAndPort" xml:space="preserve"><value>目标地址和端口</value></data>
+  <data name="PortMapping_Status" xml:space="preserve"><value>状态</value></data>
+  <data name="PortMapping_Actions" xml:space="preserve"><value>操作</value></data>
+  <data name="PortMapping_Edit" xml:space="preserve"><value>编辑</value></data>
+  <data name="PortMapping_Delete" xml:space="preserve"><value>删除</value></data>
+  <data name="PortMapping_AwaitingApproval" xml:space="preserve"><value>等待确认</value></data>
+  <data name="PortMapping_Active" xml:space="preserve"><value>已启用</value></data>
+  <data name="PortMapping_Off" xml:space="preserve"><value>已关闭</value></data>
+  <data name="PortMapping_TargetAddress" xml:space="preserve"><value>目标地址</value></data>
+  <data name="PortMapping_TargetPort" xml:space="preserve"><value>目标端口</value></data>
+  <data name="PortMapping_AddMapping" xml:space="preserve"><value>添加端口映射</value></data>
+  <data name="PortMapping_EditMapping" xml:space="preserve"><value>编辑端口映射</value></data>
+  <data name="PortMapping_Save" xml:space="preserve"><value>保存</value></data>
+  <data name="PortMapping_InvalidRule" xml:space="preserve"><value>填写名称、有效的目标地址和1～65535范围内的端口。</value></data>
+  <data name="PortMapping_EnableRuleFmt" xml:space="preserve"><value>启用映射{0}</value></data>
+  <data name="PortMapping_RuleActionsFmt" xml:space="preserve"><value>映射操作{0}</value></data>
+  <data name="Shell_Credentials" xml:space="preserve"><value>Shell登录凭据</value></data>
+  <data name="Shell_DeleteSelectedCredential" xml:space="preserve"><value>删除所选存档</value></data>
+  <data name="Shell_SelectedCredentialDeleted" xml:space="preserve"><value>已删除所选存档。</value></data>
+  <data name="Shell_CredentialDeleteFailed" xml:space="preserve"><value>删除失败。</value></data>
+  <data name="Shell_CloudCredential" xml:space="preserve"><value>云端</value></data>
+  <data name="Shell_LocalCredential" xml:space="preserve"><value>本机</value></data>
+  <data name="Shell_CloudLoadFailed" xml:space="preserve"><value>无法加载云端存档。</value></data>
+  <data name="Shell_NoCredentials" xml:space="preserve"><value>暂无存档。</value></data>
+  <data name="PortMapping_ErrorInvalidAddress" xml:space="preserve"><value>请输入有效的地址和端口。</value></data>
+  <data name="PortMapping_ErrorSessionEnded" xml:space="preserve"><value>远程会话已结束。</value></data>
+  <data name="PortMapping_ErrorRuleInUse" xml:space="preserve"><value>这条规则正在使用。</value></data>
+  <data name="PortMapping_ErrorShellUnavailable" xml:space="preserve"><value>对端不支持Shell协助，或传输通道不可用。</value></data>
+  <data name="PortMapping_ErrorMappingUnavailable" xml:space="preserve"><value>对端不支持端口映射，或当前传输通道不可用。</value></data>
+  <data name="PortMapping_ErrorShellDenied" xml:space="preserve"><value>被控端拒绝了Shell协助。</value></data>
+  <data name="PortMapping_ErrorShellBusy" xml:space="preserve"><value>被控端暂时无法接受Shell协助。</value></data>
+  <data name="PortMapping_ErrorMappingDenied" xml:space="preserve"><value>被控端拒绝了此映射。</value></data>
+  <data name="PortMapping_ErrorMappingBusy" xml:space="preserve"><value>被控端暂时无法启用此映射。</value></data>
+  <data name="PortMapping_ErrorMappingClosed" xml:space="preserve"><value>已关闭映射。</value></data>
+  <data name="PortMapping_ErrorLocalPortInUse" xml:space="preserve"><value>本地端口已被占用。</value></data>
+  <data name="PortMapping_ErrorLocalListenFailed" xml:space="preserve"><value>无法监听本地端口。</value></data>
+  <data name="PortMapping_ErrorApprovalTimeout" xml:space="preserve"><value>等待被控端确认超时。</value></data>
+  <data name="Shell_Username" xml:space="preserve"><value>SSH用户名</value></data>
+  <data name="Shell_Secret" xml:space="preserve"><value>SSH密码 / 私钥口令</value></data>
+  <data name="Shell_PrivateKey" xml:space="preserve"><value>SSH私钥（可选）</value></data>
+  <data name="Shell_MasterPassword" xml:space="preserve"><value>独立的凭据加密密码</value></data>
+  <data name="Shell_SaveLocally" xml:space="preserve"><value>加密保存到本机</value></data>
+  <data name="Shell_SyncToCloud" xml:space="preserve"><value>同步到云端</value></data>
+  <data name="Shell_Heading" xml:space="preserve"><value>远程Shell协助</value></data>
+  <data name="Shell_HostRequirement" xml:space="preserve"><value>被控机需启用本机SSH服务（端口22）并同意协助。</value></data>
+  <data name="Shell_RequestAndConnect" xml:space="preserve"><value>请求并连接</value></data>
+  <data name="Shell_UnlockAndConnect" xml:space="preserve"><value>解锁保存的凭据并连接</value></data>
+  <data name="Shell_DeleteCredential" xml:space="preserve"><value>删除凭据</value></data>
+  <data name="Shell_MasterPasswordHint" xml:space="preserve"><value>加密密码至少12个字符，遗忘后只能删除相应存档。</value></data>
+  <data name="Shell_MasterPasswordTooShort" xml:space="preserve"><value>请输入至少12个字符的加密密码。</value></data>
+  <data name="Shell_CloudReadFailed" xml:space="preserve"><value>无法读取云端凭据。</value></data>
+  <data name="Shell_NoDeviceCredentials" xml:space="preserve"><value>此设备没有保存的凭据。</value></data>
+  <data name="Shell_LoginRequired" xml:space="preserve"><value>请输入SSH用户名和密码或私钥。</value></data>
+  <data name="Shell_WaitingForApproval" xml:space="preserve"><value>等待被控端确认…</value></data>
+  <data name="Shell_Authenticating" xml:space="preserve"><value>正在验证SSH登录…</value></data>
+  <data name="Shell_CloudSaveFailed" xml:space="preserve"><value>已保存到本机。云端保存失败，请检查账号状态或100条存储上限。</value></data>
+  <data name="Shell_CredentialSaveFailed" xml:space="preserve"><value>Shell已连接，凭据保存失败。</value></data>
+  <data name="Shell_UnlockFailed" xml:space="preserve"><value>无法解锁凭据。</value></data>
+  <data name="Shell_ConnectionFailed" xml:space="preserve"><value>SSH连接失败。请核对被控机的SSH服务、主机密钥和登录信息。</value></data>
+  <data name="Shell_ConfirmHostKey" xml:space="preserve"><value>确认被控机SSH主机密钥</value></data>
+  <data name="Shell_TrustFingerprint" xml:space="preserve"><value>信任此指纹</value></data>
+  <data name="Shell_Disconnected" xml:space="preserve"><value>远程Shell已断开</value></data>
+  <data name="Shell_DeleteDeviceCredentials" xml:space="preserve"><value>删除此设备的凭据？</value></data>
+  <data name="Shell_DeleteLocalAndCloud" xml:space="preserve"><value>将删除此设备在本机和云端的加密存档。</value></data>
+  <data name="Shell_DeleteLocalOnly" xml:space="preserve"><value>将删除此设备在本机的加密存档。</value></data>
+  <data name="Shell_CloudDeleteFailed" xml:space="preserve"><value>已删除本机存档，云端删除失败。</value></data>
+  <data name="Shell_CredentialsDeleted" xml:space="preserve"><value>凭据已删除。</value></data>
+  <data name="Shell_DeleteFailed" xml:space="preserve"><value>无法删除凭据。</value></data>
+  <data name="Shell_WindowTitleFmt" xml:space="preserve"><value>远程Shell · {0}</value></data>
+  <data name="Shell_ConnectedFmt" xml:space="preserve"><value>远程 · {0}</value></data>
+  <data name="Shell_VerifyFingerprintFmt" xml:space="preserve"><value>请先和被控端核对SSH指纹。&#xA;{0}</value></data>
+  <data name="Shell_CredentialsDescription" xml:space="preserve"><value>删除本机或云端保存的凭据</value></data>
+  <data name="Shell_ManageCredentials" xml:space="preserve"><value>管理</value></data>
+  <data name="About_VersionFmt" xml:space="preserve"><value>版本{0}</value></data>
+  <data name="Shell_MenuAction" xml:space="preserve"><value>Shell协助</value></data>
+  <data name="Shell_ApprovalTitle" xml:space="preserve"><value>允许远程Shell协助？</value></data>
+  <data name="PortMapping_ApprovalTitle" xml:space="preserve"><value>允许端口映射？</value></data>
+  <data name="Shell_ApprovalMessageFmt" xml:space="preserve"><value>设备{0}请求打开本机SSH终端。通过本机SSH身份验证后，对方可执行命令。</value></data>
+  <data name="PortMapping_ApprovalMessageFmt" xml:space="preserve"><value>设备{0}请求通过本机访问{1}。</value></data>
+  <data name="Announcement_Important" xml:space="preserve"><value>重要公告</value></data>
+  <data name="Announcement_System" xml:space="preserve"><value>系统公告</value></data>
+  <data name="Announcement_TitleFmt" xml:space="preserve"><value>Osmium - {0}</value></data>
+  <data name="Announcement_CountdownFmt" xml:space="preserve"><value>请先阅读此重要公告，{0}秒后可关闭</value></data>
+  <data name="Announcement_CountdownEnded" xml:space="preserve"><value>阅读倒计时已结束，现在可以关闭公告</value></data>
+  <data name="Announcement_CloseCountdownFmt" xml:space="preserve"><value>关闭（{0}秒）</value></data>
+  <data name="Announcement_Acknowledge" xml:space="preserve"><value>我知道了</value></data>
+  <data name="About_ProductFamily" xml:space="preserve"><value>OsmiumRemote</value></data>
+  <data name="App_Name" xml:space="preserve"><value>Osmium</value></data>
+  <data name="About_OsmiumRepository" xml:space="preserve"><value>OsmiumRemote/Osmium</value></data>
+  <data name="About_WebProject" xml:space="preserve"><value>Osmium Web</value></data>
+  <data name="About_WebRepository" xml:space="preserve"><value>OsmiumRemote/OsmiumWeb</value></data>
+  <data name="About_PlatformWeb" xml:space="preserve"><value>Web</value></data>
+  <data name="About_PlatformWindows" xml:space="preserve"><value>Windows</value></data>
+  <data name="About_PlatformAndroid" xml:space="preserve"><value>Android</value></data>
+  <data name="About_PlatformMac" xml:space="preserve"><value>macOS</value></data>
+  <data name="About_Copyright" xml:space="preserve"><value>Osmium开发团队与CodeCubist项目 © 保留所有权利。</value></data>
+  <data name="Settings_MegabytesFmt" xml:space="preserve"><value>{0} MB</value></data>
+  <data name="Settings_FrameRateFmt" xml:space="preserve"><value>{0} FPS</value></data>
+  <data name="Settings_HostBitrateFmt" xml:space="preserve"><value>{0:F0} Mbps</value></data>
+  <data name="Settings_ClientBitrateFmt" xml:space="preserve"><value>{0:F1} Mbps</value></data>
+  <data name="Codec_H264" xml:space="preserve"><value>H.264</value></data>
+  <data name="Codec_HEVC" xml:space="preserve"><value>HEVC</value></data>
+  <data name="Codec_AV1" xml:space="preserve"><value>AV1</value></data>
+  <data name="Settings_FrameRateRangeFmt" xml:space="preserve"><value>帧率（{0}–{1} FPS）</value></data>
+  <data name="Session_WindowTitleFmt" xml:space="preserve"><value>Osmium - {0}</value></data>
+  <data name="Session_CtrlAltDel" xml:space="preserve"><value>Ctrl+Alt+Del</value></data>
+  <data name="ExtDisplay_NumberFmt" xml:space="preserve"><value>显示器{0}</value></data>
+  <data name="ExtDisplay_OutputFmt" xml:space="preserve"><value>{0} × {1} · {2} Hz · {3}</value></data>
+  <data name="Gamepad_LabelLT" xml:space="preserve"><value>LT</value></data>
+  <data name="Gamepad_LabelLB" xml:space="preserve"><value>LB</value></data>
+  <data name="Gamepad_LabelRT" xml:space="preserve"><value>RT</value></data>
+  <data name="Gamepad_LabelRB" xml:space="preserve"><value>RB</value></data>
+  <data name="Gamepad_LabelL3" xml:space="preserve"><value>L3</value></data>
+  <data name="Gamepad_LabelR3" xml:space="preserve"><value>R3</value></data>
+  <data name="Gamepad_LabelA" xml:space="preserve"><value>A</value></data>
+  <data name="Gamepad_LabelB" xml:space="preserve"><value>B</value></data>
+  <data name="Gamepad_LabelX" xml:space="preserve"><value>X</value></data>
+  <data name="Gamepad_LabelY" xml:space="preserve"><value>Y</value></data>
+  <data name="Shell_TerminalLabel" xml:space="preserve"><value>远程终端</value></data>
 </root>

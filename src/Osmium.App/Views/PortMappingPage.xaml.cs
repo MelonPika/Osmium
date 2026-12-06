@@ -22,8 +22,8 @@ public sealed partial class PortMappingPage : Page
     {
         InitializeComponent();
         PageTitle.Text = LocalizationService.GetString("Nav_PortMapping");
-        ConnectButton.Content = T("开始协助", "Connect device");
-        AddRuleButton.Content = T("添加规则", "Add rule");
+        ConnectButton.Content = LocalizationService.GetString("PortMapping_ConnectDevice");
+        AddRuleButton.Content = LocalizationService.GetString("PortMapping_AddRule");
 
         _timer = DispatcherQueue.CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(400);
@@ -31,9 +31,6 @@ public sealed partial class PortMappingPage : Page
         Loaded += (_, _) => { Refresh(); _timer.Start(); };
         Unloaded += (_, _) => _timer.Stop();
     }
-
-    private static string T(string chinese, string english) =>
-        LocalizationService.ActiveLanguage == "zh-CN" ? chinese : english;
 
     private static List<PortMappingRule> Rules => App.Engine.SettingsService.Settings.PortMappingRules;
 
@@ -60,10 +57,10 @@ public sealed partial class PortMappingPage : Page
         ConnectButton.Visibility = _session == null ? Visibility.Visible : Visibility.Collapsed;
         AddRuleButton.IsEnabled = _selectedDevice != null;
         ConnectionStatus.Text = _session == null
-            ? T("先连接设备，再启用映射。", "Connect to a device to enable mappings.")
+            ? LocalizationService.GetString("PortMapping_ConnectFirst")
             : _session.IsDirectTransferRoute
-                ? T("已连接 · P2P 直连", "Connected · P2P")
-                : T("已连接 · 中继", "Connected · Relay");
+                ? LocalizationService.GetString("PortMapping_ConnectedDirect")
+                : LocalizationService.GetString("PortMapping_ConnectedRelay");
         UpdateRows();
     }
 
@@ -87,23 +84,23 @@ public sealed partial class PortMappingPage : Page
         RuleList.Children.Clear();
         if (_selectedDevice == null)
         {
-            RuleList.Children.Add(Label(T("连接设备后可添加端口映射规则。", "Connect a device to add a mapping.")));
+            RuleList.Children.Add(Label(LocalizationService.GetString("PortMapping_ConnectToAdd")));
             return;
         }
 
         var rules = Rules.Where(rule => rule.DeviceId == _selectedDevice).ToList();
         if (rules.Count == 0)
         {
-            RuleList.Children.Add(Label(T("这个设备还没有端口映射。", "This device has no mappings.")));
+            RuleList.Children.Add(Label(LocalizationService.GetString("PortMapping_NoRules")));
             return;
         }
 
         var header = MakeRuleGrid();
-        Add(header, Label(T("名称", "Name")), 0);
-        Add(header, Label(T("本地端口", "Local port")), 1);
-        Add(header, Label(T("目标地址和端口", "Target address and port")), 2);
-        Add(header, Label(T("状态", "Status")), 3);
-        Add(header, Label(T("操作", "Actions")), 4);
+        Add(header, Label(LocalizationService.GetString("PortMapping_Name")), 0);
+        Add(header, Label(LocalizationService.GetString("PortMapping_LocalPort")), 1);
+        Add(header, Label(LocalizationService.GetString("PortMapping_TargetHostAndPort")), 2);
+        Add(header, Label(LocalizationService.GetString("PortMapping_Status")), 3);
+        Add(header, Label(LocalizationService.GetString("PortMapping_Actions")), 4);
         RuleList.Children.Add(header);
 
         foreach (var rule in rules)
@@ -125,12 +122,12 @@ public sealed partial class PortMappingPage : Page
                 OffContent = "",
                 VerticalAlignment = VerticalAlignment.Center
             };
-            AutomationProperties.SetName(toggle, T("启用映射 ", "Enable mapping ") + rule.Name);
+            AutomationProperties.SetName(toggle, LocalizationService.Format("PortMapping_EnableRuleFmt", rule.Name));
             toggle.Toggled += async (_, _) => await ToggleRuleAsync(rule, toggle);
             var menu = new MenuFlyout();
-            var edit = new MenuFlyoutItem { Text = T("编辑", "Edit") };
+            var edit = new MenuFlyoutItem { Text = LocalizationService.GetString("PortMapping_Edit") };
             edit.Click += async (_, _) => await EditRuleAsync(rule);
-            var delete = new MenuFlyoutItem { Text = T("删除", "Delete") };
+            var delete = new MenuFlyoutItem { Text = LocalizationService.GetString("PortMapping_Delete") };
             delete.Click += (_, _) =>
             {
                 SessionFor(rule)?.PortMapping?.Stop(rule.Id);
@@ -143,7 +140,7 @@ public sealed partial class PortMappingPage : Page
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
             actions.Children.Add(toggle);
             var menuButton = new Button { Content = "⋯", Flyout = menu };
-            AutomationProperties.SetName(menuButton, T("映射操作 ", "Mapping actions ") + rule.Name);
+            AutomationProperties.SetName(menuButton, LocalizationService.Format("PortMapping_RuleActionsFmt", rule.Name));
             actions.Children.Add(menuButton);
             Add(line, actions, 4);
             RuleList.Children.Add(line);
@@ -164,8 +161,8 @@ public sealed partial class PortMappingPage : Page
                 bool enabled = client?.IsEnabled(row.Rule.Id) == true;
                 row.Toggle.IsEnabled = client != null;
                 row.Toggle.IsOn = pending || enabled;
-                row.Status.Text = pending ? T("等待确认", "Awaiting approval")
-                    : enabled ? T("已启用", "Active") : T("已关闭", "Off");
+                row.Status.Text = pending ? LocalizationService.GetString("PortMapping_AwaitingApproval")
+                    : enabled ? LocalizationService.GetString("PortMapping_Active") : LocalizationService.GetString("PortMapping_Off");
             }
         }
         finally { _updating = false; }
@@ -205,7 +202,7 @@ public sealed partial class PortMappingPage : Page
         var client = SessionFor(rule)?.PortMapping;
         if (client == null) return;
         if (toggle.IsOn)
-            ActionStatus.Text = await client.StartAsync(rule) ?? "";
+            ActionStatus.Text = PortMappingMessages.GetError(await client.StartAsync(rule));
         else
         {
             client.Stop(rule.Id);
@@ -224,10 +221,10 @@ public sealed partial class PortMappingPage : Page
     {
         string? device = existing?.DeviceId ?? _selectedDevice;
         if (device == null) return;
-        var name = new TextBox { Header = T("名称", "Name"), Text = existing?.Name ?? "", MaxLength = 80 };
-        var local = new TextBox { Header = T("本地端口", "Local port"), Text = existing?.LocalPort.ToString() ?? "" };
-        var target = new TextBox { Header = T("目标地址", "Target address"), Text = existing?.TargetAddress ?? "127.0.0.1" };
-        var targetPort = new TextBox { Header = T("目标端口", "Target port"), Text = existing?.TargetPort.ToString() ?? "" };
+        var name = new TextBox { Header = LocalizationService.GetString("PortMapping_Name"), Text = existing?.Name ?? "", MaxLength = 80 };
+        var local = new TextBox { Header = LocalizationService.GetString("PortMapping_LocalPort"), Text = existing?.LocalPort.ToString() ?? "" };
+        var target = new TextBox { Header = LocalizationService.GetString("PortMapping_TargetAddress"), Text = existing?.TargetAddress ?? "127.0.0.1" };
+        var targetPort = new TextBox { Header = LocalizationService.GetString("PortMapping_TargetPort"), Text = existing?.TargetPort.ToString() ?? "" };
         var message = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var fields = new StackPanel { Spacing = 10, MinWidth = 300 };
         foreach (var element in new UIElement[] { name, local, target, targetPort, message })
@@ -235,10 +232,10 @@ public sealed partial class PortMappingPage : Page
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
-            Title = existing == null ? T("添加端口映射", "Add mapping") : T("编辑端口映射", "Edit mapping"),
+            Title = existing == null ? LocalizationService.GetString("PortMapping_AddMapping") : LocalizationService.GetString("PortMapping_EditMapping"),
             Content = fields,
-            PrimaryButtonText = T("保存", "Save"),
-            CloseButtonText = T("取消", "Cancel")
+            PrimaryButtonText = LocalizationService.GetString("PortMapping_Save"),
+            CloseButtonText = LocalizationService.GetString("Dialog_Cancel")
         };
         PortMappingRule? saved = null;
         dialog.PrimaryButtonClick += (_, args) =>
@@ -249,8 +246,7 @@ public sealed partial class PortMappingPage : Page
                 !PortMappingClient.IsTargetAddress(target.Text.Trim()))
             {
                 args.Cancel = true;
-                message.Text = T("填写名称、有效的目标地址和 1～65535 范围内的端口。",
-                    "Enter a name, a valid host and ports from 1 to 65535.");
+                message.Text = LocalizationService.GetString("PortMapping_InvalidRule");
                 return;
             }
             saved = new PortMappingRule(existing?.Id ?? Guid.NewGuid(), device, name.Text.Trim(),
@@ -266,7 +262,7 @@ public sealed partial class PortMappingPage : Page
         App.Engine.SettingsService.SaveSettings();
         RenderRules();
         if (existing == null && SessionFor(saved)?.PortMapping is { } client)
-            ActionStatus.Text = await client.StartAsync(saved) ?? "";
+            ActionStatus.Text = PortMappingMessages.GetError(await client.StartAsync(saved));
         UpdateRows();
     }
 

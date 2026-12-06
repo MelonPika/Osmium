@@ -11,8 +11,6 @@ public sealed partial class SettingsPage
     {
         var button = (Button)sender;
         var account = App.Engine.AccountService;
-        bool chinese = LocalizationService.ActiveLanguage == "zh-CN";
-        string T(string zh, string en) => chinese ? zh : en;
         var list = new ListBox { MaxHeight = 340, MinWidth = 260 };
         var info = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var panel = new StackPanel { Spacing = 8 };
@@ -20,9 +18,9 @@ public sealed partial class SettingsPage
         panel.Children.Add(list);
         var dialog = new ContentDialog
         {
-            XamlRoot = XamlRoot, Title = T("Shell登录凭据", "Shell credentials"), Content = panel,
-            PrimaryButtonText = T("删除所选存档", "Delete selected entry"),
-            CloseButtonText = T("关闭", "Close"), IsPrimaryButtonEnabled = false,
+            XamlRoot = XamlRoot, Title = LocalizationService.GetString("Shell_Credentials"), Content = panel,
+            PrimaryButtonText = LocalizationService.GetString("Shell_DeleteSelectedCredential"),
+            CloseButtonText = LocalizationService.GetString("Dialog_Close"), IsPrimaryButtonEnabled = false,
             DefaultButton = ContentDialogButton.Close
         };
         list.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = list.SelectedItem != null;
@@ -40,15 +38,15 @@ public sealed partial class SettingsPage
                 }
                 else ShellCredentialStore.Delete(entry.Item1);
                 list.Items.Remove(selected);
-                info.Text = T("已删除所选存档。", "Selected entry deleted.");
+                info.Text = LocalizationService.GetString("Shell_SelectedCredentialDeleted");
             }
-            catch { info.Text = T("删除失败。", "Could not delete the entry."); }
+            catch { info.Text = LocalizationService.GetString("Shell_CredentialDeleteFailed"); }
             finally { deferral.Complete(); }
         };
 
         void Add(string id, bool cloud) => list.Items.Add(new ListBoxItem
         {
-            Content = $"{id}  ({(cloud ? T("云端", "Cloud") : T("本机", "This device"))})",
+            Content = $"{id}  ({(cloud ? LocalizationService.GetString("Shell_CloudCredential") : LocalizationService.GetString("Shell_LocalCredential"))})",
             Tag = (id, cloud)
         });
         button.IsEnabled = false;
@@ -60,9 +58,9 @@ public sealed partial class SettingsPage
                 var cloud = await account.ListShellCredentialsAsync();
                 if (cloud.Ok && cloud.Data?.Devices is { } ids)
                     foreach (string id in ids) Add(id, cloud: true);
-                else info.Text = T("无法加载云端存档。", "Cloud entries could not be loaded.");
+                else info.Text = LocalizationService.GetString("Shell_CloudLoadFailed");
             }
-            if (list.Items.Count == 0 && info.Text.Length == 0) info.Text = T("暂无存档。", "No saved entries.");
+            if (list.Items.Count == 0 && info.Text.Length == 0) info.Text = LocalizationService.GetString("Shell_NoCredentials");
             await dialog.ShowAsync();
         }
         catch { }

@@ -43,6 +43,8 @@
 
     <ItemGroup>
         <ProjectReference Include="..\Osmium.Core\Osmium.Core.csproj"/>
+        <EmbeddedResource Include="Strings\zh-CN\Resources.resw" LogicalName="Osmium.Strings.zh-CN"/>
+        <EmbeddedResource Include="Strings\en-US\Resources.resw" LogicalName="Osmium.Strings.en-US"/>
     </ItemGroup>
 
     <ItemGroup>

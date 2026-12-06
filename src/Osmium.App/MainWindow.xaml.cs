@@ -155,6 +155,7 @@ public sealed partial class MainWindow : Window
 
     public void ApplyLocalization()
     {
+        AppNameText.Text = Title = LocalizationService.GetString("App_Name");
         NavHeaderThisDevice.Content = LocalizationService.GetString("Nav_SectionThisDevice");
         NavHeaderRemote.Content = LocalizationService.GetString("Nav_SectionRemoteAssist");
 

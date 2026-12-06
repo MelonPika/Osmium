@@ -113,8 +113,8 @@
                                             Opacity="0.32" />
                                     <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center"
                                                 VerticalAlignment="Center">
-                                        <TextBlock Text="LT" FontSize="11" FontWeight="SemiBold" />
-                                        <TextBlock x:Name="Tag_lefttrigger" Text="a4" FontSize="10" Opacity="0.65" />
+                                        <TextBlock x:Name="PadLabelLT" FontSize="11" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="Tag_lefttrigger" FontSize="10" Opacity="0.65" />
                                     </StackPanel>
                                 </Grid>
                             </Button>
@@ -124,8 +124,8 @@
                                     Style="{StaticResource GamepadNodeButtonStyle}"
                                     Canvas.Left="86" Canvas.Top="38" Width="108" Height="28" CornerRadius="8">
                                 <StackPanel Orientation="Horizontal" Spacing="5">
-                                    <TextBlock Text="LB" FontSize="11" FontWeight="SemiBold" />
-                                    <TextBlock x:Name="Tag_leftshoulder" Text="b4" FontSize="10" Opacity="0.65" />
+                                    <TextBlock x:Name="PadLabelLB" FontSize="11" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="Tag_leftshoulder" FontSize="10" Opacity="0.65" />
                                 </StackPanel>
                             </Button>
 
@@ -142,8 +142,8 @@
                                             Opacity="0.32" />
                                     <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center"
                                                 VerticalAlignment="Center">
-                                        <TextBlock Text="RT" FontSize="11" FontWeight="SemiBold" />
-                                        <TextBlock x:Name="Tag_righttrigger" Text="a5" FontSize="10" Opacity="0.65" />
+                                        <TextBlock x:Name="PadLabelRT" FontSize="11" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="Tag_righttrigger" FontSize="10" Opacity="0.65" />
                                     </StackPanel>
                                 </Grid>
                             </Button>
@@ -153,8 +153,8 @@
                                     Style="{StaticResource GamepadNodeButtonStyle}"
                                     Canvas.Left="446" Canvas.Top="38" Width="108" Height="28" CornerRadius="8">
                                 <StackPanel Orientation="Horizontal" Spacing="5">
-                                    <TextBlock Text="RB" FontSize="11" FontWeight="SemiBold" />
-                                    <TextBlock x:Name="Tag_rightshoulder" Text="b5" FontSize="10" Opacity="0.65" />
+                                    <TextBlock x:Name="PadLabelRB" FontSize="11" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="Tag_rightshoulder" FontSize="10" Opacity="0.65" />
                                 </StackPanel>
                             </Button>
 
@@ -179,9 +179,9 @@
                                     <TranslateTransform x:Name="LeftStickDotTransform" X="0" Y="0" />
                                 </Button.RenderTransform>
                                 <StackPanel Spacing="0">
-                                    <TextBlock Text="L3" FontSize="11" FontWeight="SemiBold"
+                                    <TextBlock x:Name="PadLabelL3" FontSize="11" FontWeight="SemiBold"
                                                HorizontalAlignment="Center" />
-                                    <TextBlock x:Name="Tag_leftstick" Text="b9" FontSize="9" Opacity="0.65"
+                                    <TextBlock x:Name="Tag_leftstick" FontSize="9" Opacity="0.65"
                                                HorizontalAlignment="Center" />
                                 </StackPanel>
                             </Button>
@@ -197,22 +197,22 @@
                             <Button x:Name="BtnDpUp" Tag="dpup" Click="PadPart_Click"
                                     Style="{StaticResource GamepadNodeButtonStyle}"
                                     Canvas.Left="221" Canvas.Top="162" Width="26" Height="26" CornerRadius="5">
-                                <TextBlock x:Name="Tag_dpup" Text="▲" FontSize="9" />
+                                <TextBlock x:Name="Tag_dpup" FontSize="9" />
                             </Button>
                             <Button x:Name="BtnDpDown" Tag="dpdown" Click="PadPart_Click"
                                     Style="{StaticResource GamepadNodeButtonStyle}"
                                     Canvas.Left="221" Canvas.Top="212" Width="26" Height="26" CornerRadius="5">
-                                <TextBlock x:Name="Tag_dpdown" Text="▼" FontSize="9" />
+                                <TextBlock x:Name="Tag_dpdown" FontSize="9" />
                             </Button>
                             <Button x:Name="BtnDpLeft" Tag="dpleft" Click="PadPart_Click"
                                     Style="{StaticResource GamepadNodeButtonStyle}"
                                     Canvas.Left="196" Canvas.Top="187" Width="26" Height="26" CornerRadius="5">
-                                <TextBlock x:Name="Tag_dpleft" Text="◀" FontSize="9" />
+                                <TextBlock x:Name="Tag_dpleft" FontSize="9" />
                             </Button>
                             <Button x:Name="BtnDpRight" Tag="dpright" Click="PadPart_Click"
                                     Style="{StaticResource GamepadNodeButtonStyle}"
                                     Canvas.Left="246" Canvas.Top="187" Width="26" Height="26" CornerRadius="5">
-                                <TextBlock x:Name="Tag_dpright" Text="▶" FontSize="9" />
+                                <TextBlock x:Name="Tag_dpright" FontSize="9" />
                             </Button>
 
 
@@ -222,7 +222,7 @@
                                 <StackPanel Spacing="0">
                                     <TextBlock Text="≡" FontSize="11" FontWeight="SemiBold"
                                                HorizontalAlignment="Center" />
-                                    <TextBlock x:Name="Tag_back" Text="b6" FontSize="9" Opacity="0.65"
+                                    <TextBlock x:Name="Tag_back" FontSize="9" Opacity="0.65"
                                                HorizontalAlignment="Center" />
                                 </StackPanel>
                             </Button>
@@ -233,7 +233,7 @@
                                 <StackPanel Spacing="0">
                                     <FontIcon FontFamily="{StaticResource FluentIconsFont}" Glyph="&#xEEB9;"
                                               FontSize="17" />
-                                    <TextBlock x:Name="Tag_guide" Text="b8" FontSize="8" Opacity="0.65"
+                                    <TextBlock x:Name="Tag_guide" FontSize="8" Opacity="0.65"
                                                HorizontalAlignment="Center" />
                                 </StackPanel>
                             </Button>
@@ -244,7 +244,7 @@
                                 <StackPanel Spacing="0">
                                     <TextBlock Text="☰" FontSize="11" FontWeight="SemiBold"
                                                HorizontalAlignment="Center" />
-                                    <TextBlock x:Name="Tag_start" Text="b7" FontSize="9" Opacity="0.65"
+                                    <TextBlock x:Name="Tag_start" FontSize="9" Opacity="0.65"
                                                HorizontalAlignment="Center" />
                                 </StackPanel>
                             </Button>
@@ -263,9 +263,9 @@
                                     <TranslateTransform x:Name="RightStickDotTransform" X="0" Y="0" />
                                 </Button.RenderTransform>
                                 <StackPanel Spacing="0">
-                                    <TextBlock Text="R3" FontSize="11" FontWeight="SemiBold"
+                                    <TextBlock x:Name="PadLabelR3" FontSize="11" FontWeight="SemiBold"
                                                HorizontalAlignment="Center" />
-                                    <TextBlock x:Name="Tag_rightstick" Text="b10" FontSize="9" Opacity="0.65"
+                                    <TextBlock x:Name="Tag_rightstick" FontSize="9" Opacity="0.65"
                                                HorizontalAlignment="Center" />
                                 </StackPanel>
                             </Button>
@@ -275,9 +275,9 @@
                                     Style="{StaticResource GamepadNodeButtonStyle}"
                                     Canvas.Left="478" Canvas.Top="84" Width="38" Height="38" CornerRadius="19">
                                 <StackPanel Spacing="0">
-                                    <TextBlock x:Name="FaceLabelY" Text="Y" FontSize="12" FontWeight="SemiBold"
+                                    <TextBlock x:Name="FaceLabelY" FontSize="12" FontWeight="SemiBold"
                                                HorizontalAlignment="Center" />
-                                    <TextBlock x:Name="Tag_y" Text="b3" FontSize="9" Opacity="0.65"
+                                    <TextBlock x:Name="Tag_y" FontSize="9" Opacity="0.65"
                                                HorizontalAlignment="Center" />
                                 </StackPanel>
                             </Button>
@@ -286,9 +286,9 @@
                                     Style="{StaticResource GamepadNodeButtonStyle}"
                                     Canvas.Left="442" Canvas.Top="118" Width="38" Height="38" CornerRadius="19">
                                 <StackPanel Spacing="0">
-                                    <TextBlock x:Name="FaceLabelX" Text="X" FontSize="12" FontWeight="SemiBold"
+                                    <TextBlock x:Name="FaceLabelX" FontSize="12" FontWeight="SemiBold"
                                                HorizontalAlignment="Center" />
-                                    <TextBlock x:Name="Tag_x" Text="b2" FontSize="9" Opacity="0.65"
+                                    <TextBlock x:Name="Tag_x" FontSize="9" Opacity="0.65"
                                                HorizontalAlignment="Center" />
                                 </StackPanel>
                             </Button>
@@ -297,9 +297,9 @@
                                     Style="{StaticResource GamepadNodeButtonStyle}"
                                     Canvas.Left="514" Canvas.Top="118" Width="38" Height="38" CornerRadius="19">
                                 <StackPanel Spacing="0">
-                                    <TextBlock x:Name="FaceLabelB" Text="B" FontSize="12" FontWeight="SemiBold"
+                                    <TextBlock x:Name="FaceLabelB" FontSize="12" FontWeight="SemiBold"
                                                HorizontalAlignment="Center" />
-                                    <TextBlock x:Name="Tag_b" Text="b1" FontSize="9" Opacity="0.65"
+                                    <TextBlock x:Name="Tag_b" FontSize="9" Opacity="0.65"
                                                HorizontalAlignment="Center" />
                                 </StackPanel>
                             </Button>
@@ -308,9 +308,9 @@
                                     Style="{StaticResource GamepadNodeButtonStyle}"
                                     Canvas.Left="478" Canvas.Top="152" Width="38" Height="38" CornerRadius="19">
                                 <StackPanel Spacing="0">
-                                    <TextBlock x:Name="FaceLabelA" Text="A" FontSize="12" FontWeight="SemiBold"
+                                    <TextBlock x:Name="FaceLabelA" FontSize="12" FontWeight="SemiBold"
                                                HorizontalAlignment="Center" />
-                                    <TextBlock x:Name="Tag_a" Text="b0" FontSize="9" Opacity="0.65"
+                                    <TextBlock x:Name="Tag_a" FontSize="9" Opacity="0.65"
                                                HorizontalAlignment="Center" />
                                 </StackPanel>
                             </Button>
@@ -321,22 +321,22 @@
                                 <Button x:Name="BtnLeftX" Tag="leftx" Click="PadPart_Click"
                                         Style="{StaticResource GamepadNodeButtonStyle}"
                                         Width="58" Height="28" CornerRadius="6">
-                                    <TextBlock x:Name="Tag_leftx" Text="LX:a0" FontSize="11" />
+                                    <TextBlock x:Name="Tag_leftx" FontSize="11" />
                                 </Button>
                                 <Button x:Name="BtnLeftY" Tag="lefty" Click="PadPart_Click"
                                         Style="{StaticResource GamepadNodeButtonStyle}"
                                         Width="58" Height="28" CornerRadius="6">
-                                    <TextBlock x:Name="Tag_lefty" Text="LY:a1" FontSize="11" />
+                                    <TextBlock x:Name="Tag_lefty" FontSize="11" />
                                 </Button>
                                 <Button x:Name="BtnRightX" Tag="rightx" Click="PadPart_Click"
                                         Style="{StaticResource GamepadNodeButtonStyle}"
                                         Width="58" Height="28" CornerRadius="6">
-                                    <TextBlock x:Name="Tag_rightx" Text="RX:a2" FontSize="11" />
+                                    <TextBlock x:Name="Tag_rightx" FontSize="11" />
                                 </Button>
                                 <Button x:Name="BtnRightY" Tag="righty" Click="PadPart_Click"
                                         Style="{StaticResource GamepadNodeButtonStyle}"
                                         Width="58" Height="28" CornerRadius="6">
-                                    <TextBlock x:Name="Tag_righty" Text="RY:a3" FontSize="11" />
+                                    <TextBlock x:Name="Tag_righty" FontSize="11" />
                                 </Button>
                             </StackPanel>
                         </Canvas>

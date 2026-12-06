@@ -336,7 +336,7 @@ public sealed partial class PeerDevicePage : Page
                 activeExt.RefreshRate);
             ActivePeerBannerMessage.Text = LocalizationService.Format(
                 "ExtDisplay_ActiveBannerDescFmt",
-                string.IsNullOrWhiteSpace(activeExt.DeviceName) ? $"Display #{activeExt.DisplayIndex + 1}" : activeExt.DeviceName);
+                string.IsNullOrWhiteSpace(activeExt.DeviceName) ? LocalizationService.Format("ExtDisplay_NumberFmt", activeExt.DisplayIndex + 1) : activeExt.DeviceName);
             if (ActivePeerBanner.Visibility != Visibility.Visible)
             {
                 ActivePeerBanner.IsExpanded = false;

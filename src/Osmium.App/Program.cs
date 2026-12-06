@@ -384,56 +384,27 @@ public static class Program
         try
         {
             var sb = new StringBuilder();
-            sb.AppendLine(startup
-                ? SafeTrFormat("Startup_ErrorTitleFmt", "Osmium failed to start - {0}", stage)
-                : SafeTrFormat("Crash_ErrorTitleFmt", "Osmium encountered an error ({0})", stage));
+            sb.AppendLine(Services.LocalizationService.Format(startup ? "Startup_ErrorTitleFmt" : "Crash_ErrorTitleFmt", stage));
             sb.AppendLine();
             sb.AppendLine($"{ex.GetType().Name}: {ex.Message}");
             if (ex.InnerException != null)
             {
-                sb.AppendLine($"Inner: {ex.InnerException.GetType().Name}: {ex.InnerException.Message}");
+                sb.AppendLine(Services.LocalizationService.Format("Crash_InnerExceptionFmt",
+                    ex.InnerException.GetType().Name, ex.InnerException.Message));
             }
 
             if (!string.IsNullOrEmpty(logPath))
             {
                 sb.AppendLine();
-                sb.AppendLine(SafeTr("Startup_CrashLogSavedFmt", "Crash log saved to:"));
+                sb.AppendLine(Services.LocalizationService.GetString("Startup_CrashLogSavedFmt"));
                 sb.AppendLine(logPath);
             }
 
-            string caption = startup
-                ? SafeTr("Startup_ErrorCaption", "Osmium Startup Error")
-                : SafeTr("Crash_ErrorCaption", "Osmium Error");
+            string caption = Services.LocalizationService.GetString(startup ? "Startup_ErrorCaption" : "Crash_ErrorCaption");
             MessageBox(IntPtr.Zero, sb.ToString(), caption, MbOk | MbIconError);
         }
         catch
         {
-        }
-    }
-
-    private static string SafeTr(string key, string fallback)
-    {
-        try
-        {
-            string s = Services.LocalizationService.GetString(key);
-            return string.IsNullOrEmpty(s) || s == key ? fallback : s;
-        }
-        catch
-        {
-            return fallback;
-        }
-    }
-
-    private static string SafeTrFormat(string key, string fallbackFmt, params object[] args)
-    {
-        string fmt = SafeTr(key, fallbackFmt);
-        try
-        {
-            return string.Format(CultureInfo.CurrentUICulture, fmt, args);
-        }
-        catch
-        {
-            return string.Format(CultureInfo.InvariantCulture, fallbackFmt, args);
         }
     }
 

@@ -48,7 +48,6 @@ ShowLanguageDialog=no
 
 ArchitecturesInstallIn64BitMode={#Install64Arch}
 PrivilegesRequired=admin
-; Allow Setup to start on older Windows so InitializeSetup can explain why Osmium cannot be installed.
 MinVersion=6.1sp1
 
 ; Always leave a log in %TEMP% ("Setup Log *.txt") so a failed install can be diagnosed.
@@ -109,11 +108,38 @@ en.RuntimeExecFailed=The prerequisite installer failed to execute. Please instal
 en.InstallingDrivers=Deploying virtual USB and gamepad drivers, please wait...
 en.InstallingService=Registering Osmium system service, please wait...
 
+chs.TaskDesktopShortcut=创建桌面快捷方式
+en.TaskDesktopShortcut=Create a desktop shortcut
+
+chs.TaskStartMenuShortcut=创建开始菜单快捷方式
+en.TaskStartMenuShortcut=Create a Start Menu shortcut
+
+chs.TaskShortcutsGroup=附加快捷方式:
+en.TaskShortcutsGroup=Additional shortcuts:
+
+chs.TaskInstallDrivers=安装虚拟外设与手柄驱动
+en.TaskInstallDrivers=Install virtual device and gamepad drivers
+
+chs.TaskDriversGroup=驱动与组件:
+en.TaskDriversGroup=Drivers and components:
+
+chs.TaskAutoStart=开机自启动
+en.TaskAutoStart=Start Osmium with Windows
+
+chs.TaskOtherGroup=其他:
+en.TaskOtherGroup=Other:
+
+chs.UninstallShortcut=卸载{#AppName}
+en.UninstallShortcut=Uninstall {#AppName}
+
+chs.LaunchOsmium=立即启动{#AppName}
+en.LaunchOsmium=Launch {#AppName}
+
 [Tasks]
-Name: "desktopicon";    Description: "创建桌面快捷方式";       GroupDescription: "附加快捷方式:"
-Name: "startmenu";      Description: "创建开始菜单快捷方式";   GroupDescription: "附加快捷方式:"
-Name: "installdrivers"; Description: "安装虚拟外设与手柄驱动"; GroupDescription: "驱动与组件:"
-Name: "autostart";      Description: "开机自启动";             GroupDescription: "其他:"; Flags: unchecked
+Name: "desktopicon";    Description: "{cm:TaskDesktopShortcut}";       GroupDescription: "{cm:TaskShortcutsGroup}"
+Name: "startmenu";      Description: "{cm:TaskStartMenuShortcut}";   GroupDescription: "{cm:TaskShortcutsGroup}"
+Name: "installdrivers"; Description: "{cm:TaskInstallDrivers}"; GroupDescription: "{cm:TaskDriversGroup}"
+Name: "autostart";      Description: "{cm:TaskAutoStart}";             GroupDescription: "{cm:TaskOtherGroup}"; Flags: unchecked
 
 [Files]
 Source: "{#SrcDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
@@ -121,7 +147,7 @@ Source: "{#SrcDir}\*";          DestDir: "{app}"; Flags: ignoreversion recursesu
 
 [Icons]
 Name: "{group}\{#AppName}";          Filename: "{app}\{#AppExe}"; IconFilename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: startmenu
-Name: "{group}\卸载{#AppName}";     Filename: "{uninstallexe}"; Tasks: startmenu
+Name: "{group}\{cm:UninstallShortcut}";     Filename: "{uninstallexe}"; Tasks: startmenu
 Name: "{autodesktop}\{#AppName}";    Filename: "{app}\{#AppExe}"; IconFilename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Registry]
@@ -132,7 +158,7 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; \
 [Run]
 Filename: "{app}\{#AppExe}"; Parameters: "--install-service"; StatusMsg: "{cm:InstallingService}"; Flags: runhidden waituntilterminated
 Filename: "{app}\{#AppExe}"; Parameters: "--install-drivers"; StatusMsg: "{cm:InstallingDrivers}"; Flags: runhidden waituntilterminated; Tasks: installdrivers
-Filename: "{app}\{#AppExe}"; Description: "立即启动{#AppName}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchOsmium}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
 Filename: "{app}\{#AppExe}"; Parameters: "--restore-wol"; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "RestoreOsmiumWol"

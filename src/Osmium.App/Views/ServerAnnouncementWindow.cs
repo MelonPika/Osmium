@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Osmium.App.Helpers;
+using Osmium.App.Services;
 using Osmium.Core.Models;
 using Windows.UI;
 
@@ -29,7 +30,8 @@ internal sealed class ServerAnnouncementWindow : Window
         bool isImportant = announcement.Important && announcement.CloseDelaySec > 0;
         _remainingSeconds = isImportant ? Math.Clamp(announcement.CloseDelaySec, 1, 60) : 0;
 
-        Title = isImportant ? "Osmium - 重要公告" : "Osmium - 系统公告";
+        string announcementLabel = LocalizationService.GetString(isImportant ? "Announcement_Important" : "Announcement_System");
+        Title = LocalizationService.Format("Announcement_TitleFmt", announcementLabel);
 
         bool isDark = theme == ElementTheme.Dark ||
                       (theme != ElementTheme.Light &&
@@ -50,7 +52,7 @@ internal sealed class ServerAnnouncementWindow : Window
             HorizontalAlignment = HorizontalAlignment.Left,
             Child = new TextBlock
             {
-                Text = isImportant ? "重要公告" : "系统公告",
+                Text = announcementLabel,
                 FontSize = 12,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = badgeFg
@@ -115,7 +117,7 @@ internal sealed class ServerAnnouncementWindow : Window
         {
             _countdownHint = new TextBlock
             {
-                Text = $"请先阅读此重要公告，{_remainingSeconds} 秒后可关闭",
+                Text = LocalizationService.Format("Announcement_CountdownFmt", _remainingSeconds),
                 FontSize = 12,
                 Opacity = 0.72,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -213,12 +215,12 @@ internal sealed class ServerAnnouncementWindow : Window
                     _closeButton.IsEnabled = true;
                     if (_countdownHint != null)
                     {
-                        _countdownHint.Text = "阅读倒计时已结束，现在可以关闭公告";
+                        _countdownHint.Text = LocalizationService.GetString("Announcement_CountdownEnded");
                     }
                 }
                 else if (_countdownHint != null)
                 {
-                    _countdownHint.Text = $"请先阅读此重要公告，{_remainingSeconds} 秒后可关闭";
+                    _countdownHint.Text = LocalizationService.Format("Announcement_CountdownFmt", _remainingSeconds);
                 }
             };
             _countdownTimer.Start();
@@ -239,5 +241,5 @@ internal sealed class ServerAnnouncementWindow : Window
     }
 
     private static string FormatCloseLabel(int remainingSeconds) =>
-        remainingSeconds > 0 ? $"关闭 ({remainingSeconds}s)" : "我知道了";
+        remainingSeconds > 0 ? LocalizationService.Format("Announcement_CloseCountdownFmt", remainingSeconds) : LocalizationService.GetString("Announcement_Acknowledge");
 }

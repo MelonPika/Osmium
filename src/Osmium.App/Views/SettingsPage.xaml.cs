@@ -439,7 +439,7 @@ public sealed partial class SettingsPage : Page
         HostVideoRateLimits.Visibility = s.HostLimitVideoRates ? Visibility.Visible : Visibility.Collapsed;
         SelectByTag(HostMaxFpsCombo, Math.Min(s.HostMaxFps, OsmiumSettings.MaxStreamFps).ToString());
         HostBitrateSlider.Value = Math.Clamp(s.HostMaxBitrateKbps, 2000, 500000);
-        HostBitrateLabel.Text = $"{HostBitrateSlider.Value / 1000.0:F0} Mbps";
+        HostBitrateLabel.Text = LocalizationService.Format("Settings_HostBitrateFmt", HostBitrateSlider.Value / 1000.0);
 
         SelectByTag(HostCodecCombo, ((int)s.HostCodec).ToString());
         SelectByTag(HostEncoderModeCombo, ((int)s.HostEncoderMode).ToString());
@@ -542,7 +542,6 @@ public sealed partial class SettingsPage : Page
         UpdateServiceAutoStartRowVisibility();
         _ = RefreshLocalLogSizeAsync();
         RenderDeviceManagementPanel();
-        AboutVersionText.Text = $"Version {AppVersionInfo.Current}";
         AboutBuildText.Text = AppVersionInfo.BuildIdentifier;
         LoadAdvancedValues();
 
@@ -587,6 +586,8 @@ public sealed partial class SettingsPage : Page
         RowSharedClipboardImages.Title = LocalizationService.GetString("Set_SharedClipboardImages");
         RowSharedClipboardImages.Description = LocalizationService.GetString("Set_SharedClipboardImagesDesc");
         RowSharedClipboardMaxSize.Title = LocalizationService.GetString("Set_SharedClipboardMaxSize");
+        foreach (ComboBoxItem item in SharedClipboardMaxSizeCombo.Items)
+            item.Content = LocalizationService.Format("Settings_MegabytesFmt", item.Tag);
         RowFileTransferDefault.Title = LocalizationService.GetString("Set_FileTransferDefault");
         RowFileTransferDefault.Description = LocalizationService.GetString("Set_FileTransferDefaultDesc");
         RowFileTransferDirection.Title = LocalizationService.GetString("Set_FileTransferDirection");
@@ -596,10 +597,9 @@ public sealed partial class SettingsPage : Page
 
         SecLocalLogsTitle.Text = LocalizationService.GetString("Set_SecLocalLogs");
         RowLocalLogs.Title = LocalizationService.GetString("Set_LocalLogsTitle");
-        bool shellChinese = LocalizationService.ActiveLanguage == "zh-CN";
-        RowShellCredentials.Title = shellChinese ? "Shell 登录凭据" : "Shell credentials";
-        RowShellCredentials.Description = shellChinese ? "删除本机或云端保存的凭据" : "Delete saved credentials from this device or the cloud";
-        ManageShellCredentialsButton.Content = shellChinese ? "管理" : "Manage";
+        RowShellCredentials.Title = LocalizationService.GetString("Shell_Credentials");
+        RowShellCredentials.Description = LocalizationService.GetString("Shell_CredentialsDescription");
+        ManageShellCredentialsButton.Content = LocalizationService.GetString("Shell_ManageCredentials");
         RowLocalLogs.Description = LocalizationService.GetString("Set_LocalLogsDesc");
         OpenLogDirBtn.Content = LocalizationService.GetString("Set_OpenLogDirBtn");
         ClearLogsBtn.Content = LocalizationService.GetString("Set_ClearLogsBtn");
@@ -625,6 +625,8 @@ public sealed partial class SettingsPage : Page
         RowHostMaxRes.Description = LocalizationService.GetString("Host_RowMaxResDesc");
         RowHostLimitVideoRates.Title = LocalizationService.GetString("Host_LimitVideoRates");
         RowHostMaxFps.Title = LocalizationService.GetString("Host_RowMaxFps");
+        foreach (ComboBoxItem item in HostMaxFpsCombo.Items)
+            item.Content = LocalizationService.Format("Settings_FrameRateFmt", item.Tag);
         RowHostMaxBitrate.Title = LocalizationService.GetString("Host_RowMaxBitrate");
         RowHostCodec.Title = LocalizationService.GetString("Host_RowCodec");
         RowHostEncoderMode.Title = LocalizationService.GetString("Host_RowEncoderMode");
@@ -697,9 +699,9 @@ public sealed partial class SettingsPage : Page
         HostCodecCombo.Items.Clear();
         HostCodecCombo.Items.Add(new ComboBoxItem
             { Content = LocalizationService.GetString("Host_CodecAuto"), Tag = "0" });
-        HostCodecCombo.Items.Add(new ComboBoxItem { Content = "H.264", Tag = "1" });
-        HostCodecCombo.Items.Add(new ComboBoxItem { Content = "HEVC", Tag = "2" });
-        HostCodecCombo.Items.Add(new ComboBoxItem { Content = "AV1", Tag = "3" });
+        HostCodecCombo.Items.Add(new ComboBoxItem { Content = LocalizationService.GetString("Codec_H264"), Tag = "1" });
+        HostCodecCombo.Items.Add(new ComboBoxItem { Content = LocalizationService.GetString("Codec_HEVC"), Tag = "2" });
+        HostCodecCombo.Items.Add(new ComboBoxItem { Content = LocalizationService.GetString("Codec_AV1"), Tag = "3" });
 
         LocalizationService.SetComboItems(
             HostEncoderModeCombo,
@@ -751,9 +753,9 @@ public sealed partial class SettingsPage : Page
         ClientCodecCombo.Items.Clear();
         ClientCodecCombo.Items.Add(new ComboBoxItem
             { Content = LocalizationService.GetString("Host_CodecAuto"), Tag = "0" });
-        ClientCodecCombo.Items.Add(new ComboBoxItem { Content = "H.264", Tag = "1" });
-        ClientCodecCombo.Items.Add(new ComboBoxItem { Content = "HEVC", Tag = "2" });
-        ClientCodecCombo.Items.Add(new ComboBoxItem { Content = "AV1", Tag = "3" });
+        ClientCodecCombo.Items.Add(new ComboBoxItem { Content = LocalizationService.GetString("Codec_H264"), Tag = "1" });
+        ClientCodecCombo.Items.Add(new ComboBoxItem { Content = LocalizationService.GetString("Codec_HEVC"), Tag = "2" });
+        ClientCodecCombo.Items.Add(new ComboBoxItem { Content = LocalizationService.GetString("Codec_AV1"), Tag = "3" });
 
         RowAudioChannels.Title = LocalizationService.GetString("Set_AudioChannels");
         RowMuteHost.Title = LocalizationService.GetString("Set_MuteHost");
@@ -799,6 +801,17 @@ public sealed partial class SettingsPage : Page
         RowDevicesLoginPrompt.Title = LocalizationService.GetString("Set_DevicesLoginPromptTitle");
         RowDevicesLoginPrompt.Description = LocalizationService.GetString("Set_DevicesLoginPromptDesc");
         BtnDevicesGoLogin.Content = LocalizationService.GetString("Assist_GoLoginBtn");
+        AboutBrandTitleText.Text = LocalizationService.GetString("About_ProductFamily");
+        AboutOsmiumProjectText.Text = LocalizationService.GetString("App_Name");
+        AboutRepoOsmiumLink.Content = LocalizationService.GetString("About_OsmiumRepository");
+        AboutOsmiumWebProjectText.Text = LocalizationService.GetString("About_WebProject");
+        AboutRepoWebLink.Content = LocalizationService.GetString("About_WebRepository");
+        AboutPlatformWebText.Text = LocalizationService.GetString("About_PlatformWeb");
+        AboutPlatformWindowsText.Text = LocalizationService.GetString("About_PlatformWindows");
+        AboutPlatformAndroidText.Text = LocalizationService.GetString("About_PlatformAndroid");
+        AboutPlatformMacText.Text = LocalizationService.GetString("About_PlatformMac");
+        AboutFooterCopyrightText.Text = LocalizationService.GetString("About_Copyright");
+        AboutVersionText.Text = LocalizationService.Format("About_VersionFmt", AppVersionInfo.Current);
         RowAboutVersion.Title = LocalizationService.GetString("About_RowVersion");
         RowAboutBuild.Title = LocalizationService.GetString("About_RowBuild");
         RowAboutCheckUpdate.Title = LocalizationService.GetString("About_RowCheckUpdate");
@@ -863,7 +876,7 @@ public sealed partial class SettingsPage : Page
     private void HostBitrateSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
         if (HostBitrateLabel == null) return;
-        HostBitrateLabel.Text = $"{e.NewValue / 1000.0:F0} Mbps";
+        HostBitrateLabel.Text = LocalizationService.Format("Settings_HostBitrateFmt", e.NewValue / 1000.0);
         if (_loading || App.Engine.Coordinator.IsHostStreaming) return;
         App.Engine.SettingsService.Settings.HostMaxBitrateKbps = (int)e.NewValue;
         App.Engine.SettingsService.SaveSettings();
@@ -1033,7 +1046,7 @@ public sealed partial class SettingsPage : Page
             bool isNative = App.Engine.Displays.Any(d => d.RefreshRate == r);
             ClientFpsCombo.Items.Add(new ComboBoxItem
             {
-                Content = isNative ? LocalizationService.Format("Set_FpsNativeLabel", r) : $"{r} FPS",
+                Content = isNative ? LocalizationService.Format("Set_FpsNativeLabel", r) : LocalizationService.Format("Settings_FrameRateFmt", r),
                 Tag = r.ToString()
             });
         }
@@ -1128,7 +1141,7 @@ public sealed partial class SettingsPage : Page
         ClientBitrateSlider.Value = s.BitrateKbps;
 
         int rec = GetRecommendedClientBitrate(s);
-        ClientBitrateLabel.Text = $"{s.BitrateKbps / 1000.0:F1} Mbps";
+        ClientBitrateLabel.Text = LocalizationService.Format("Settings_ClientBitrateFmt", s.BitrateKbps / 1000.0);
         ResetBitrateButton.Content = LocalizationService.Format("Set_ResetRec", $"{rec / 1000.0:F0}");
         ResetBitrateButton.Visibility = s.BitrateKbps != rec ? Visibility.Visible : Visibility.Collapsed;
     }

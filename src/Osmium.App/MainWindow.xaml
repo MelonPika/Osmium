@@ -2,8 +2,7 @@
     x:Class="Osmium.App.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:controls="using:Osmium.App.Controls"
-    Title="Osmium">
+    xmlns:controls="using:Osmium.App.Controls">
 
     <Grid x:Name="RootShellGrid">
         <Grid.RowDefinitions>
@@ -24,7 +23,7 @@
 
             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                 <controls:OsmiumLogoControl Width="18" Height="18" />
-                <TextBlock Text="Osmium" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <TextBlock x:Name="AppNameText" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
             </StackPanel>
         </Grid>
 

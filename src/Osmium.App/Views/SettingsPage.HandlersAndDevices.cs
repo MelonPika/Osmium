@@ -194,7 +194,7 @@ public sealed partial class SettingsPage : Page
         var s = App.Engine.SettingsService.Settings;
         var fpsBox = new NumberBox
         {
-            Header = $"FPS ({OsmiumSettings.MinStreamFps}–{OsmiumSettings.MaxStreamFps})",
+            Header = LocalizationService.Format("Settings_FrameRateRangeFmt", OsmiumSettings.MinStreamFps, OsmiumSettings.MaxStreamFps),
             Value = OsmiumSettings.ResolveStreamFps(s.Fps),
             Minimum = OsmiumSettings.MinStreamFps,
             Maximum = OsmiumSettings.MaxStreamFps

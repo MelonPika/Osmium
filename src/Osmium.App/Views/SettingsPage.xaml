@@ -176,11 +176,11 @@
                                     <ComboBox x:Name="SharedClipboardMaxSizeCombo"
                                               Style="{StaticResource OsmiumRowComboBoxStyle}"
                                               SelectionChanged="ClientCombo_Changed">
-                                        <ComboBoxItem Content="2 MB" Tag="2" />
-                                        <ComboBoxItem Content="5 MB" Tag="5" />
-                                        <ComboBoxItem Content="8 MB" Tag="8" />
-                                        <ComboBoxItem Content="16 MB" Tag="16" />
-                                        <ComboBoxItem Content="32 MB" Tag="32" />
+                                        <ComboBoxItem Tag="2" />
+                                        <ComboBoxItem Tag="5" />
+                                        <ComboBoxItem Tag="8" />
+                                        <ComboBoxItem Tag="16" />
+                                        <ComboBoxItem Tag="32" />
                                     </ComboBox>
                                 </controls:SettingsRowCard>
                             </StackPanel>
@@ -230,7 +230,6 @@
                                         Padding="10,4"
                                         VerticalAlignment="Center">
                                     <TextBlock x:Name="LocalLogSizeText"
-                                               Text="0 B"
                                                FontSize="12"
                                                FontWeight="SemiBold"
                                                VerticalAlignment="Center" />
@@ -284,13 +283,13 @@
                                             <ComboBox x:Name="HostMaxFpsCombo"
                                                       Style="{StaticResource OsmiumRowComboBoxStyle}"
                                                       SelectionChanged="HostSettingChanged">
-                                                <ComboBoxItem Content="30 FPS" Tag="30" />
-                                                <ComboBoxItem Content="60 FPS" Tag="60" />
-                                                <ComboBoxItem Content="90 FPS" Tag="90" />
-                                                <ComboBoxItem Content="120 FPS" Tag="120" />
-                                                <ComboBoxItem Content="144 FPS" Tag="144" />
-                                                <ComboBoxItem Content="165 FPS" Tag="165" />
-                                                <ComboBoxItem Content="240 FPS" Tag="240" />
+                                                <ComboBoxItem Tag="30" />
+                                                <ComboBoxItem Tag="60" />
+                                                <ComboBoxItem Tag="90" />
+                                                <ComboBoxItem Tag="120" />
+                                                <ComboBoxItem Tag="144" />
+                                                <ComboBoxItem Tag="165" />
+                                                <ComboBoxItem Tag="240" />
                                             </ComboBox>
                                         </controls:SettingsRowCard>
 
@@ -302,7 +301,7 @@
                                                 <Border Background="{ThemeResource OsmiumSubtlePillBrush}"
                                                         CornerRadius="6"
                                                         Padding="10,4">
-                                                    <TextBlock x:Name="HostBitrateLabel" Text="60 Mbps"
+                                                    <TextBlock x:Name="HostBitrateLabel"
                                                                FontWeight="SemiBold" />
                                                 </Border>
                                             </controls:SettingsRowCard.ActionContent>
@@ -645,7 +644,7 @@
                                                     Click="ResetBitrate_Click" />
                                             <Border Background="{ThemeResource OsmiumSubtlePillBrush}" CornerRadius="6"
                                                     Padding="10,4" VerticalAlignment="Center">
-                                                <TextBlock x:Name="ClientBitrateLabel" Text="20.0 Mbps"
+                                                <TextBlock x:Name="ClientBitrateLabel"
                                                            FontWeight="SemiBold" />
                                             </Border>
                                         </StackPanel>
@@ -1279,7 +1278,6 @@
                                                             Height="112"
                                                             HorizontalAlignment="Center" />
                                 <TextBlock x:Name="AboutBrandTitleText"
-                                           Text="OsmiumRemote"
                                            FontSize="28"
                                            FontWeight="SemiBold"
                                            HorizontalAlignment="Center"
@@ -1345,13 +1343,12 @@
                                         </Canvas>
                                     </Viewbox>
                                     <TextBlock Grid.Column="1"
-                                               Text="Osmium"
+                                               x:Name="AboutOsmiumProjectText"
                                                FontSize="14"
                                                FontWeight="Medium"
                                                VerticalAlignment="Center" />
                                     <HyperlinkButton x:Name="AboutRepoOsmiumLink"
                                                      Grid.Column="2"
-                                                     Content="OsmiumRemote/Osmium"
                                                      FontSize="13"
                                                      Padding="6,4"
                                                      VerticalAlignment="Center"
@@ -1373,13 +1370,12 @@
                                         </Canvas>
                                     </Viewbox>
                                     <TextBlock Grid.Column="1"
-                                               Text="Osmium Web"
+                                               x:Name="AboutOsmiumWebProjectText"
                                                FontSize="14"
                                                FontWeight="Medium"
                                                VerticalAlignment="Center" />
                                     <HyperlinkButton x:Name="AboutRepoWebLink"
                                                      Grid.Column="2"
-                                                     Content="OsmiumRemote/OsmiumWeb"
                                                      FontSize="13"
                                                      Padding="6,4"
                                                      VerticalAlignment="Center"
@@ -1411,7 +1407,7 @@
                                                           Data="F1 M 128.003 64.004 H 238.84 a 127.973 127.973 0 0 0 -221.685 .015 l 55.419 95.99 l .015 .008 a 63.993 63.993 0 0 1 55.415 -96.014 z" />
                                                 </Canvas>
                                             </Viewbox>
-                                            <TextBlock Text="Web" FontSize="14" FontWeight="Medium"
+                                            <TextBlock x:Name="AboutPlatformWebText" FontSize="14" FontWeight="Medium"
                                                        VerticalAlignment="Center" />
                                         </StackPanel>
 
@@ -1429,7 +1425,7 @@
                                                     </Path>
                                                 </Canvas>
                                             </Viewbox>
-                                            <TextBlock Text="Windows" FontSize="14" FontWeight="Medium"
+                                            <TextBlock x:Name="AboutPlatformWindowsText" FontSize="14" FontWeight="Medium"
                                                        VerticalAlignment="Center" />
                                         </StackPanel>
 
@@ -1442,7 +1438,7 @@
                                                           Data="F1 M 194.59 113.712 c 5.122 -3.41 5.867 -11.3 1.661 -17.62 c -4.203 -6.323 -11.763 -8.682 -16.883 -5.273 c -5.122 3.41 -5.868 11.3 -1.662 17.621 c 4.203 6.322 11.764 8.682 16.883 5.272 m -116.071 -5.25 c 4.206 -6.321 3.46 -14.21 -1.662 -17.62 c -5.123 -3.41 -12.68 -1.05 -16.886 5.27 c -4.203 6.323 -3.458 14.212 1.662 17.622 c 5.122 3.41 12.683 1.05 16.886 -5.272" />
                                                 </Canvas>
                                             </Viewbox>
-                                            <TextBlock Text="Android" FontSize="14" FontWeight="Medium"
+                                            <TextBlock x:Name="AboutPlatformAndroidText" FontSize="14" FontWeight="Medium"
                                                        VerticalAlignment="Center" />
                                         </StackPanel>
 
@@ -1453,7 +1449,7 @@
                                                           Data="F1 M 97.905 67.885 c .174 18.8 16.494 25.057 16.674 25.137 c -.138 .44 -2.607 8.916 -8.597 17.669 c -5.178 7.568 -10.553 15.108 -19.018 15.266 c -8.318 .152 -10.993 -4.934 -20.504 -4.934 c -9.508 0 -12.479 4.776 -20.354 5.086 c -8.172 .31 -14.395 -8.185 -19.616 -15.724 C 15.822 94.961 7.669 66.8 18.616 47.791 c 5.438 -9.44 15.158 -15.417 25.707 -15.571 c 8.024 -.153 15.598 5.398 20.503 5.398 c 4.902 0 14.106 -6.676 23.782 -5.696 c 4.051 .169 15.421 1.636 22.722 12.324 c -.587 .365 -13.566 7.921 -13.425 23.639 M 82.272 21.719 c 4.338 -5.251 7.258 -12.563 6.462 -19.836 c -6.254 .251 -13.816 4.167 -18.301 9.416 c -4.02 4.647 -7.54 12.087 -6.591 19.216 c 6.971 .54 14.091 -3.542 18.43 -8.796" />
                                                 </Canvas>
                                             </Viewbox>
-                                            <TextBlock Text="macOS" FontSize="14" FontWeight="Medium"
+                                            <TextBlock x:Name="AboutPlatformMacText" FontSize="14" FontWeight="Medium"
                                                        VerticalAlignment="Center" />
                                         </StackPanel>
                                     </StackPanel>
@@ -1526,7 +1522,6 @@
                         </Border>
 
                         <TextBlock x:Name="AboutFooterCopyrightText"
-                                   Text="A project of Osmium Dev Team &amp; CodeCubist © All rights reserved."
                                    FontSize="12"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    Opacity="0.82"
