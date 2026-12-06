@@ -1,11 +1,9 @@
 import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { AccountSession, Device, DeviceJson, HistoryEntry } from '../models/Models';
+import { Languages } from '../common/I18n';
 
 export class Store {
-  static readonly maxStreamFps: number = 460;
-  static readonly resolutionPresets: string[] = ['720p', '1080p', '2K', '4K', '5K', '8K'];
-  static readonly fpsPresets: string[] = ['30', '60', '90', '120', '144', '165', '240', '360', '460'];
   private static pref: preferences.Preferences | null = null;
 
   static init(context: common.UIAbilityContext): void {
@@ -32,6 +30,7 @@ export class Store {
     AppStorage.setOrCreate('yuv444', Store.getBool('yuv444', false));
     AppStorage.setOrCreate('relayOnly', Store.getBool('relayOnly', false));
     AppStorage.setOrCreate('conservativeNat', Store.getBool('conservativeNat', false));
+    AppStorage.setOrCreate('remoteChat', Store.getBool('remoteChat', true));
     AppStorage.setOrCreate('autoKeyboard', Store.getBool('autoKeyboard', true));
     AppStorage.setOrCreate('pinchZoom', Store.getBool('pinchZoom', true));
     AppStorage.setOrCreate('magnifier', Store.getBool('magnifier', true));
@@ -42,6 +41,17 @@ export class Store {
     AppStorage.setOrCreate('userName', '访客');
     AppStorage.setOrCreate('userEmail', '');
     AppStorage.setOrCreate('avatarText', 'O');
+
+    // The dictionary-based localisation layer switches instantly, so the
+    // selected language is a normal preference rather than a system config.
+    const savedLang = Store.getString('lang', '');
+    const explicit = Store.getBool('langExplicit', false);
+    const lang = (explicit && savedLang.length > 0) ? Languages.normalize(savedLang) : Languages.detectSystem();
+    AppStorage.setOrCreate('lang', lang);
+    AppStorage.setOrCreate('langExplicit', explicit);
+
+    // Liquid glass quality tier: 0 off, 1 smooth, 2 balanced, 3 ultra.
+    AppStorage.setOrCreate('glassLevel', Store.getNumber('glassLevel', 2));
   }
 
   static getBool(key: string, fallback: boolean): boolean {
@@ -206,6 +216,7 @@ export class Store {
   }
 
   static resetSettings(): void {
+    Store.setNumber('glassLevel', 2);
     Store.setString('themeMode', 'system');
     Store.setNumber('fps', 60);
     Store.setString('resolution', '1080p');
@@ -222,6 +233,7 @@ export class Store {
     Store.setBool('yuv444', false);
     Store.setBool('relayOnly', false);
     Store.setBool('conservativeNat', false);
+    Store.setBool('remoteChat', true);
     Store.setBool('autoKeyboard', true);
     Store.setBool('pinchZoom', true);
     Store.setBool('magnifier', true);

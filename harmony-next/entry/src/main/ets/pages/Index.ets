@@ -2,6 +2,8 @@ import { common } from '@kit.AbilityKit';
 import { promptAction, router, window } from '@kit.ArkUI';
 import { C, TextStyles } from '../common/Theme';
 import { AppIcon } from '../common/Icons';
+import { Layout } from '../common/Layout';
+import { T } from '../common/I18n';
 import {
   AccountSession,
   Device,
@@ -10,6 +12,7 @@ import {
   SessionParams
 } from '../models/Models';
 import { Store } from '../services/Store';
+import { DeviceIdentity } from '../services/DeviceIdentity';
 import { ThemeManager } from '../services/ThemeManager';
 import { SystemBars } from '../common/SystemBars';
 import { OsmiumApi } from '../services/OsmiumApi';
@@ -27,6 +30,15 @@ import { LaunchSplash } from '../components/Splash';
 struct Index {
   @StorageLink('isDark') isDark: boolean = false;
   @StorageLink('themeMode') themeMode: string = 'system';
+  @StorageLink('lang') lang: string = 'zh-Hans';
+
+  private tr(key: string): string {
+    return T.tl(key, this.lang);
+  }
+
+  private trf(key: string, a: string, b: string = '', c: string = ''): string {
+    return T.fl(key, this.lang, a, b, c);
+  }
   @State tab: number = 0;
   @State session: AccountSession | null = null;
   @State devices: Device[] = [];
@@ -42,22 +54,47 @@ struct Index {
   @State renaming: boolean = false;
   @State renameText: string = '';
   @State showSplash: boolean = true;
+  @State vpWidth: number = 360;
 
   private lastReload: number = 0;
 
   aboutToAppear(): void {
     this.bootstrap();
     this.syncSystemBars();
+    this.bindWindowSize();
+  }
+
+  private bindWindowSize(): void {
+    const context = getContext(this) as common.UIAbilityContext;
+    window.getLastWindow(context).then((win: window.Window) => {
+      const rect = win.getWindowProperties().windowRect;
+      this.vpWidth = px2vp(rect.width);
+      win.on('windowSizeChange', (size: window.Size) => {
+        this.vpWidth = px2vp(size.width);
+      });
+    }).catch(() => {
+    });
   }
 
   onPageShow(): void {
     this.history = Store.loadHistory();
+    if (Store.getBool('devices_dirty', false)) {
+      Store.setBool('devices_dirty', false);
+      // Paint the optimistic cache first (it may already contain a local rename)
+      // and then reconcile with the server.
+      this.devices = Store.loadDevices();
+      if (this.session !== null) {
+        this.reload(true);
+      }
+    }
     // Returning from the landscape session page must always land back in the
     // portrait shell, even if the session page was torn down mid-rotation.
     const context = getContext(this) as common.UIAbilityContext;
     window.getLastWindow(context).then((win: window.Window) => {
-      win.setPreferredOrientation(window.Orientation.PORTRAIT).catch(() => {
-      });
+      if (Layout.isPhone()) {
+        win.setPreferredOrientation(window.Orientation.PORTRAIT).catch(() => {
+        });
+      }
     }).catch(() => {
     });
     // Refresh on resume only when the cached list is a minute old; frequent
@@ -173,6 +210,13 @@ struct Index {
     promptAction.showToast({ message: message, duration: 2200 });
   }
 
+  private openExternal(url: string): void {
+    const context = getContext(this) as common.UIAbilityContext;
+    context.openLink(url).catch(() => {
+      this.toast(this.tr('无法打开链接'));
+    });
+  }
+
   private openSession(deviceId: string, deviceName: string, accessCode: string, sameAccount: boolean): void {
     const entry = new HistoryEntry();
     entry.deviceId = deviceId;
@@ -215,12 +259,12 @@ struct Index {
 
   private themeLabel(): string {
     if (this.themeMode === 'light') {
-      return '浅色';
+      return this.tr('浅色');
     }
     if (this.themeMode === 'dark') {
-      return '深色';
+      return this.tr('深色');
     }
-    return '跟随系统';
+    return this.tr('跟随系统');
   }
 
   private cycleTheme(): void {
@@ -238,16 +282,16 @@ struct Index {
 
   private logout(): void {
     AlertDialog.show({
-      title: '退出登录',
-      message: '退出后本机将清除账号令牌，设备列表需要重新登录后同步。',
+      title: this.tr('退出登录'),
+      message: this.tr('退出后本机将清除账号令牌，设备列表需要重新登录后同步。'),
       autoCancel: true,
       primaryButton: {
-        value: '取消',
+        value: this.tr('取消'),
         action: () => {
         }
       },
       secondaryButton: {
-        value: '退出',
+        value: this.tr('退出'),
         fontColor: C.red,
         action: () => {
           Store.saveSession(null);
@@ -257,7 +301,7 @@ struct Index {
           this.apps = [];
           this.showLogin = true;
           this.syncSystemBars();
-          this.toast('已退出登录');
+          this.toast(this.tr('已退出登录'));
         }
       }
     });
@@ -266,7 +310,7 @@ struct Index {
   private async applyRename(): Promise<void> {
     const name = this.renameText.trim();
     if (name.length === 0) {
-      this.toast('设备名称不能为空');
+      this.toast(this.tr('设备名称不能为空'));
       return;
     }
     const current = this.session;
@@ -289,8 +333,14 @@ struct Index {
     this.devices = next;
     this.actionDevice.customName = name;
     Store.saveDevices(this.devices);
+    if (this.actionDevice.deviceId === DeviceIdentity.getDeviceId()) {
+      // Keep the local identity in sync so the next signal registration and the
+      // settings page both use the new name.
+      DeviceIdentity.setDeviceName(name);
+      Store.setBool('devices_dirty', true);
+    }
     this.renaming = false;
-    this.toast('设备已重命名');
+    this.toast(this.tr('设备已重命名'));
   }
 
   private async powerDevice(): Promise<void> {
@@ -303,22 +353,22 @@ struct Index {
         return;
       }
     }
-    this.toast(action === 'wake' ? '已发送开机指令' : '已发送关机指令');
+    this.toast(action === 'wake' ? this.tr('已发送开机指令') : this.tr('已发送关机指令'));
   }
 
   private removeDevice(): void {
     const device = this.actionDevice;
     AlertDialog.show({
-      title: '移除设备',
-      message: '确定要从账号中移除「' + device.displayName() + '」吗？此操作不会卸载主机端。',
+      title: this.tr('移除设备'),
+      message: this.trf('确定要从账号中移除「{0}」吗？此操作不会卸载主机端。', device.displayName()),
       autoCancel: true,
       primaryButton: {
-        value: '取消',
+        value: this.tr('取消'),
         action: () => {
         }
       },
       secondaryButton: {
-        value: '移除',
+        value: this.tr('移除'),
         fontColor: C.red,
         action: () => {
           this.performRemove(device);
@@ -345,14 +395,14 @@ struct Index {
     this.devices = next;
     Store.saveDevices(this.devices);
     this.showActions = false;
-    this.toast('设备已移除');
+    this.toast(this.tr('设备已移除'));
   }
 
   private onLoginSuccess(session: AccountSession): void {
     this.session = session;
     this.showLogin = false;
     this.syncSystemBars();
-    this.toast('欢迎回来，' + session.displayName());
+    this.toast(this.trf('欢迎回来，{0}', session.displayName()));
     this.reload(true);
   }
 
@@ -373,12 +423,12 @@ struct Index {
       .backgroundColor(danger ? C.redSoft(this.isDark) : C.brandSoft(this.isDark))
 
       Column({ space: 2 }) {
-        Text(title)
+        Text(this.tr(title))
           .fontSize(15)
           .fontColor(danger ? C.red : C.text(this.isDark))
           .fontWeight(FontWeight.Medium)
         if (subtitle.length > 0) {
-          Text(subtitle)
+          Text(this.tr(subtitle))
             .fontSize(10.5)
             .fontColor(C.text3(this.isDark))
         }
@@ -439,47 +489,50 @@ struct Index {
         .color(C.line(this.isDark))
 
       if (this.renaming) {
-        Column({ space: 10 }) {
-          TextInput({ placeholder: '新的设备名称', text: this.renameText })
+        Column({ space: 12 }) {
+          Row() {
+            Text(this.tr('重命名设备'))
+              .fontSize(TextStyles.body2)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(C.text(this.isDark))
+              .layoutWeight(1)
+
+            Text(this.tr('取消'))
+              .fontSize(TextStyles.body2)
+              .fontColor(C.text2(this.isDark))
+              .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+              .onClick(() => {
+                this.renaming = false;
+              })
+
+            Text(this.tr('保存'))
+              .fontSize(TextStyles.body2)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(Color.White)
+              .padding({ left: 16, right: 16, top: 7, bottom: 7 })
+              .borderRadius(16)
+              .backgroundColor(C.brand)
+              .onClick(() => {
+                this.applyRename();
+              })
+          }
+          .width('100%')
+
+          TextInput({ placeholder: this.tr('新的设备名称'), text: this.renameText })
             .placeholderColor(C.text3(this.isDark))
             .fontColor(C.text(this.isDark))
             .fontSize(TextStyles.body2)
             .height(48)
+            .selectAll(true)
+            .defaultFocus(true)
             .borderRadius(C.radiusSmall)
             .backgroundColor(C.fill(this.isDark))
             .onChange((value: string) => {
               this.renameText = value;
             })
-
-          Row({ space: 10 }) {
-            Text('取消')
-              .fontSize(TextStyles.body2)
-              .fontColor(C.text2(this.isDark))
-              .textAlign(TextAlign.Center)
-              .layoutWeight(1)
-              .height(44)
-              .borderRadius(22)
-              .backgroundColor(C.fill(this.isDark))
-              .onClick(() => {
-                this.renaming = false;
-              })
-
-            Row() {
-              Text('保存')
-                .fontSize(TextStyles.body2)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(Color.White)
-            }
-            .justifyContent(FlexAlign.Center)
-            .layoutWeight(1)
-            .height(44)
-            .borderRadius(22)
-            .backgroundColor(C.brand)
-            .onClick(() => {
+            .onSubmit(() => {
               this.applyRename();
             })
-          }
-          .width('100%')
         }
         .width('100%')
         .padding({ top: 10, bottom: 6 })
@@ -528,8 +581,9 @@ struct Index {
             Swiper() {
               DevicesView({
                 isDark: this.isDark,
+                vpWidth: this.vpWidth,
                 devices: this.devices,
-                userName: this.session !== null ? this.session.displayName() : '访客',
+                userName: this.session !== null ? this.session.displayName() : this.tr('访客'),
                 avatarText: this.session !== null ? this.session.initial() : 'O',
                 loading: this.loadingDevices,
                 error: this.deviceError,
@@ -553,6 +607,7 @@ struct Index {
 
               QuickLaunchView({
                 isDark: this.isDark,
+                vpWidth: this.vpWidth,
                 apps: this.apps,
                 loading: this.loadingApps,
                 error: this.appError,
@@ -566,9 +621,10 @@ struct Index {
 
               ConnectView({
                 isDark: this.isDark,
+                vpWidth: this.vpWidth,
                 history: this.history,
                 onConnect: (deviceId: string, accessCode: string, sameAccount: boolean) => {
-                  this.openSession(deviceId, '远程设备', accessCode, sameAccount);
+                  this.openSession(deviceId, this.tr('远程设备'), accessCode, sameAccount);
                 },
                 onScan: () => router.pushUrl({ url: 'pages/QrScanPage' }),
                 onRemoveHistory: (entry: HistoryEntry) => this.removeHistory(entry)
@@ -576,6 +632,7 @@ struct Index {
 
               MeView({
                 isDark: this.isDark,
+                vpWidth: this.vpWidth,
                 session: this.session,
                 deviceCount: this.devices.length,
                 appCount: this.apps.length,
@@ -587,12 +644,13 @@ struct Index {
                 onSettings: () => router.pushUrl({ url: 'pages/SettingsPage' }),
                 onAbout: () => router.pushUrl({ url: 'pages/AboutPage' }),
                 onTheme: () => this.cycleTheme(),
-                onHelp: () => this.toast('帮助文档即将上线，可访问 osmiumremote.org')
+                onHelp: () => this.openExternal('https://github.com/OsmiumRemote/Osmium/issues')
               })
             }
             .index(this.tab)
             .loop(false)
             .indicator(false)
+            .disableSwipe(true)
             .duration(300)
             .curve(Curve.EaseOut)
             .width('100%')
@@ -603,15 +661,15 @@ struct Index {
           }
           .width('100%')
           .height('100%')
-          .padding({ top: 34 })
+          .padding({ top: Layout.topInset(this.vpWidth) })
 
           BottomDock({
             active: this.tab,
             isDark: this.isDark,
+            vpWidth: this.vpWidth,
             onSelect: (index: number) => {
               this.tab = index;
-            },
-            onScan: () => router.pushUrl({ url: 'pages/QrScanPage' })
+            }
           })
           .margin({ bottom: 14 })
         }
@@ -633,6 +691,8 @@ struct Index {
     .bindSheet($$this.showActions, this.deviceSheet(), {
       height: 430,
       dragBar: true,
+      showClose: false,
+      keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
       backgroundColor: C.card(this.isDark),
       onDisappear: () => {
         this.showActions = false;

@@ -5,6 +5,7 @@
     "pages/SettingsPage",
     "pages/AboutPage",
     "pages/AddDevicePage",
-    "pages/QrScanPage"
+    "pages/QrScanPage",
+    "pages/LanguagePage"
   ]
 }

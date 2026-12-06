@@ -2,9 +2,14 @@ import { common } from '@kit.AbilityKit';
 import { promptAction, router } from '@kit.ArkUI';
 import { C, TextStyles } from '../common/Theme';
 import { AppIcon } from '../common/Icons';
+import { Layout } from '../common/Layout';
+import { T, Languages } from '../common/I18n';
 import { IconButton, SectionHeader, SliderRow, ToggleRow, ValueRow } from '../components/Basics';
 import { Store } from '../services/Store';
 import { ThemeManager } from '../services/ThemeManager';
+import { DeviceIdentity } from '../services/DeviceIdentity';
+import { OsmiumApi } from '../services/OsmiumApi';
+import { Device } from '../models/Models';
 
 @Entry
 @Component
@@ -27,6 +32,25 @@ struct SettingsPage {
   @StorageLink('clipboard') clipboard: boolean = true;
   @StorageLink('haptics') haptics: boolean = true;
   @StorageLink('audio') audio: boolean = true;
+  @StorageLink('remoteChat') remoteChat: boolean = true;
+  @StorageLink('lang') lang: string = 'zh-Hans';
+
+  private tr(key: string): string {
+    return T.tl(key, this.lang);
+  }
+
+  private trf(key: string, a: string, b: string = '', c: string = ''): string {
+    return T.fl(key, this.lang, a, b, c);
+  }
+  @StorageLink('glassLevel') glassLevel: number = 2;
+  @State pageWidth: number = 360;
+  @State localName: string = '';
+  @State showNameSheet: boolean = false;
+  @State nameDraft: string = '';
+
+  aboutToAppear(): void {
+    this.localName = DeviceIdentity.getDeviceName();
+  }
 
   private choose(options: string[], selected: number, apply: (value: string) => void): void {
     TextPickerDialog.show({
@@ -63,42 +87,226 @@ struct SettingsPage {
 
   private themeLabel(mode: string): string {
     if (mode === 'light') {
-      return '浅色';
+      return this.tr('浅色');
     }
     if (mode === 'dark') {
-      return '深色';
+      return this.tr('深色');
     }
-    return '跟随系统';
+    return this.tr('跟随系统');
+  }
+
+  private languageLabel(): string {
+    const option = Languages.all[Languages.indexOf(this.lang)];
+    return option.native;
+  }
+
+  private setGlassLevel(level: number): void {
+    this.glassLevel = level;
+    Store.setNumber('glassLevel', level);
+  }
+
+  private openNameEditor(): void {
+    this.nameDraft = this.localName;
+    this.showNameSheet = true;
+  }
+
+  private async saveLocalName(): Promise<void> {
+    const name = this.nameDraft.trim();
+    if (name.length === 0) {
+      promptAction.showToast({ message: this.tr('设备名称不能为空') });
+      return;
+    }
+    this.localName = name;
+    DeviceIdentity.setDeviceName(name);
+    this.showNameSheet = false;
+    promptAction.showToast({ message: this.tr('本机名称已更新') });
+    // Mark the device list dirty right away so returning to the home tab starts
+    // a refresh even if the network rename is still in flight.
+    Store.setBool('devices_dirty', true);
+
+    const localId = DeviceIdentity.getDeviceId();
+    // Update the cached list immediately so the new name is visible even if the
+    // network rename is still in flight.
+    const cached: Device[] = Store.loadDevices();
+    let cachedChanged = false;
+    for (let i = 0; i < cached.length; i++) {
+      if (cached[i].deviceId === localId && cached[i].customName !== name) {
+        cached[i].customName = name;
+        cachedChanged = true;
+      }
+    }
+    if (cachedChanged) {
+      Store.saveDevices(cached);
+    }
+
+    const session = Store.loadSession();
+    if (session !== null && !session.isDemo) {
+      const result = await OsmiumApi.renameDevice(session, localId, name);
+      if (result.ok) {
+        const devices: Device[] = Store.loadDevices();
+        for (let i = 0; i < devices.length; i++) {
+          if (devices[i].deviceId === localId) {
+            devices[i].customName = name;
+          }
+        }
+        Store.saveDevices(devices);
+      }
+    }
+    // Ask the device list to refresh from the server after the rename settles.
+    Store.setBool('devices_dirty', true);
+  }
+
+  @Builder
+  nameSheet() {
+    Column({ space: 14 }) {
+      Row() {
+        Text(this.tr('本机名称'))
+          .fontSize(18)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(C.text(this.isDark))
+          .layoutWeight(1)
+
+        Text(this.tr('取消'))
+          .fontSize(TextStyles.body2)
+          .fontColor(C.text2(this.isDark))
+          .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+          .onClick(() => {
+            this.showNameSheet = false;
+          })
+
+        Text(this.tr('保存'))
+          .fontSize(TextStyles.body2)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(Color.White)
+          .padding({ left: 16, right: 16, top: 7, bottom: 7 })
+          .borderRadius(16)
+          .backgroundColor(C.brand)
+          .onClick(() => {
+            this.saveLocalName();
+          })
+      }
+      .width('100%')
+
+      Text(this.tr('这台设备在账号设备列表和会话中显示的名称'))
+        .fontSize(TextStyles.caption)
+        .fontColor(C.text3(this.isDark))
+        .lineHeight(18)
+        .width('100%')
+
+      TextInput({ placeholder: this.tr('请输入本机名称'), text: this.nameDraft })
+        .placeholderColor(C.text3(this.isDark))
+        .fontColor(C.text(this.isDark))
+        .fontSize(TextStyles.body2)
+        .height(48)
+        .maxLength(32)
+        .selectAll(true)
+        .defaultFocus(true)
+        .borderRadius(C.radiusSmall)
+        .backgroundColor(C.fill(this.isDark))
+        .onChange((value: string) => {
+          this.nameDraft = value;
+        })
+        .onSubmit(() => {
+          this.saveLocalName();
+        })
+    }
+    .width('100%')
+    .padding({ left: 20, right: 20, top: 6, bottom: 16 })
+  }
+
+  @Builder
+  glassRow(name: string, note: string, icon: string, level: number, last: boolean) {
+    Row({ space: 12 }) {
+      Stack({ alignContent: Alignment.Center }) {
+        Column()
+          .width(38)
+          .height(38)
+          .borderRadius(12)
+          .backgroundColor(C.fill(this.isDark))
+        AppIcon({
+          name: icon,
+          iconSize: 17,
+          color: this.glassLevel === level ? C.brand : C.text2(this.isDark),
+          strokeWidth: 1.9
+        })
+      }
+      .width(38)
+      .height(38)
+
+      Column({ space: 2 }) {
+        Text(this.tr(name))
+          .fontSize(TextStyles.body)
+          .fontWeight(this.glassLevel === level ? FontWeight.Medium : FontWeight.Normal)
+          .fontColor(C.text(this.isDark))
+        Text(this.tr(note))
+          .fontSize(TextStyles.tiny)
+          .fontColor(C.text3(this.isDark))
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+
+      Stack({ alignContent: Alignment.Center }) {
+        Column()
+          .width(22)
+          .height(22)
+          .borderRadius(11)
+          .backgroundColor(this.glassLevel === level ? C.brand : Color.Transparent)
+          .border({
+            width: this.glassLevel === level ? 0 : 1.4,
+            color: this.isDark ? '#59616F' : '#C4CCD8'
+          })
+        if (this.glassLevel === level) {
+          AppIcon({ name: 'check', iconSize: 12, color: Color.White, strokeWidth: 2.4 })
+        }
+      }
+      .width(22)
+      .height(22)
+    }
+    .width('100%')
+    .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+    .backgroundColor(this.glassLevel === level
+      ? (this.isDark ? '#2C2C2E' : '#F2F2F7')
+      : Color.Transparent)
+    .border({
+      width: { bottom: last ? 0 : 0.5 },
+      color: C.line(this.isDark)
+    })
+    .onClick(() => this.setGlassLevel(level))
   }
 
   @Builder
   themeSegment() {
-    Row({ space: 6 }) {
+    Row({ space: 4 }) {
       ForEach(['system', 'light', 'dark'], (mode: string) => {
-        Column({ space: 5 }) {
+        Row({ space: 5 }) {
           AppIcon({
             name: mode === 'system' ? 'phone' : (mode === 'light' ? 'sun' : 'moon'),
-            iconSize: 17,
-            color: this.themeMode === mode ? Color.White : C.text2(this.isDark),
+            iconSize: 15,
+            color: this.themeMode === mode ? C.text(this.isDark) : C.text2(this.isDark),
             strokeWidth: 1.9
           })
           Text(this.themeLabel(mode))
-            .fontSize(11)
+            .fontSize(TextStyles.caption)
             .fontWeight(this.themeMode === mode ? FontWeight.Medium : FontWeight.Normal)
-            .fontColor(this.themeMode === mode ? Color.White : C.text2(this.isDark))
+            .fontColor(this.themeMode === mode ? C.text(this.isDark) : C.text2(this.isDark))
         }
         .layoutWeight(1)
-        .height(64)
+        .height(38)
         .justifyContent(FlexAlign.Center)
-        .borderRadius(15)
-        .backgroundColor(this.themeMode === mode ? C.brand : (this.isDark ? '#1B2130' : '#F4F7FC'))
+        .borderRadius(9)
+        .backgroundColor(this.themeMode === mode
+          ? (this.isDark ? '#3A3A3C' : '#FFFFFF')
+          : Color.Transparent)
+        .shadow(this.themeMode === mode && !this.isDark
+          ? { radius: 4, color: '#14000000', offsetX: 0, offsetY: 1 }
+          : { radius: 0, color: Color.Transparent })
         .onClick(() => this.setTheme(mode))
       }, (mode: string) => mode)
     }
     .width('100%')
-    .padding(5)
-    .borderRadius(19)
-    .backgroundColor(this.isDark ? '#141A26' : '#EEF2F9')
+    .padding(3)
+    .borderRadius(12)
+    .backgroundColor(C.fill(this.isDark))
   }
 
   build() {
@@ -112,7 +320,7 @@ struct SettingsPage {
           onTap: () => router.back()
         })
         Blank()
-        Text('设置')
+        Text(this.tr('设置'))
           .fontSize(17)
           .fontWeight(FontWeight.Medium)
           .fontColor(C.text(this.isDark))
@@ -122,10 +330,11 @@ struct SettingsPage {
           .height(40)
       }
       .width('100%')
-      .padding({ left: C.pagePadding, right: C.pagePadding, top: 34, bottom: 8 })
+      .padding({ left: C.pagePadding, right: C.pagePadding, top: Layout.topInset(this.pageWidth), bottom: 8 })
 
       Scroll() {
-        Column() {
+        Row() {
+          Column() {
           Row() {
             SectionHeader({ title: '外观', isDark: this.isDark })
           }
@@ -133,6 +342,72 @@ struct SettingsPage {
           .margin({ top: 8 })
 
           this.themeSegment()
+
+          Column() {
+            ValueRow({
+              icon: 'globe',
+              title: '语言',
+              value: this.languageLabel(),
+              isDark: this.isDark,
+              showDivider: false,
+              onTap: () => router.pushUrl({ url: 'pages/LanguagePage' })
+            })
+          }
+          .width('100%')
+          .margin({ top: 12 })
+          .borderRadius(16)
+          .backgroundColor(C.card(this.isDark))
+          .border({ width: 0.7, color: C.line(this.isDark) })
+          .clip(true)
+
+          Row() {
+            SectionHeader({ title: '设备', isDark: this.isDark })
+          }
+          .width('100%')
+          .margin({ top: 24 })
+
+          Column() {
+            ValueRow({
+              icon: 'phone',
+              title: '本机名称',
+              value: this.localName,
+              isDark: this.isDark,
+              showDivider: false,
+              onTap: () => this.openNameEditor()
+            })
+          }
+          .width('100%')
+          .borderRadius(16)
+          .backgroundColor(C.card(this.isDark))
+          .border({ width: 0.7, color: C.line(this.isDark) })
+          .clip(true)
+
+          Row() {
+            SectionHeader({ title: '视觉效果', isDark: this.isDark })
+          }
+          .width('100%')
+          .margin({ top: 24 })
+
+          Column() {
+            this.glassRow('关闭', '最低功耗', 'power', 0, false)
+            this.glassRow('流畅', '低功耗', 'bolt', 1, false)
+            this.glassRow('均衡', '推荐', 'sparkles', 2, false)
+            this.glassRow('精致', '最佳观感', 'star', 3, true)
+            Row({ space: 6 }) {
+              AppIcon({ name: 'info', iconSize: 12, color: C.text3(this.isDark), strokeWidth: 1.9 })
+              Text(this.tr('特效等级与性能消耗') + ' · ' + this.tr('液态玻璃'))
+                .fontSize(TextStyles.tiny)
+                .fontColor(C.text3(this.isDark))
+                .layoutWeight(1)
+            }
+            .width('100%')
+            .padding({ left: 16, right: 16, top: 2, bottom: 14 })
+          }
+          .width('100%')
+          .borderRadius(16)
+          .backgroundColor(C.card(this.isDark))
+          .border({ width: 0.7, color: C.line(this.isDark) })
+          .clip(true)
 
           Row() {
             SectionHeader({ title: '串流质量', isDark: this.isDark })
@@ -146,7 +421,7 @@ struct SettingsPage {
               title: '分辨率',
               value: this.resolution,
               isDark: this.isDark,
-              onTap: () => this.choose(Store.resolutionPresets, this.indexOf(Store.resolutionPresets, this.resolution), (value: string) => {
+              onTap: () => this.choose(['720p', '1080p', '2K', '4K'], this.indexOf(['720p', '1080p', '2K', '4K'], this.resolution), (value: string) => {
                 this.resolution = value;
                 Store.setString('resolution', value);
               })
@@ -157,7 +432,7 @@ struct SettingsPage {
               value: Math.round(this.fps).toString() + ' FPS',
               isDark: this.isDark,
               onTap: () => {
-                const options = Store.fpsPresets;
+                const options = ['30', '60', '90', '120', '144'];
                 this.choose(options, this.indexOf(options, Math.round(this.fps).toString()), (value: string) => {
                   const parsed = Number(value);
                   this.fps = Number.isNaN(parsed) ? 60 : parsed;
@@ -217,7 +492,7 @@ struct SettingsPage {
             })
           }
           .width('100%')
-          .borderRadius(20)
+          .borderRadius(16)
           .backgroundColor(C.card(this.isDark))
           .border({ width: 0.7, color: C.line(this.isDark) })
           .clip(true)
@@ -235,7 +510,7 @@ struct SettingsPage {
               valueText: Math.round(this.fps).toString() + ' FPS',
               value: this.fps,
               minValue: 24,
-              maxValue: Store.maxStreamFps,
+              maxValue: 165,
               step: 1,
               accent: C.brand,
               isDark: this.isDark,
@@ -264,7 +539,7 @@ struct SettingsPage {
             })
             Row({ space: 6 }) {
               AppIcon({ name: 'info', iconSize: 12, color: C.text3(this.isDark), strokeWidth: 1.9 })
-              Text('码率设为 0 时由主机按分辨率与帧率自动协商；数值越高画面越清晰，也越占带宽。')
+              Text(this.tr('码率设为 0 时由主机按分辨率与帧率自动协商；数值越高画面越清晰，也越占带宽。'))
                 .fontSize(TextStyles.tiny)
                 .fontColor(C.text3(this.isDark))
                 .layoutWeight(1)
@@ -274,7 +549,7 @@ struct SettingsPage {
             .padding({ left: 16, right: 16, top: 2, bottom: 14 })
           }
           .width('100%')
-          .borderRadius(20)
+          .borderRadius(16)
           .backgroundColor(C.card(this.isDark))
           .border({ width: 0.7, color: C.line(this.isDark) })
           .clip(true)
@@ -316,11 +591,11 @@ struct SettingsPage {
               value: 'api.osmiumremote.org',
               isDark: this.isDark,
               showDivider: false,
-              onTap: () => promptAction.showToast({ message: '服务器地址由 Osmium 官方提供' })
+              onTap: () => promptAction.showToast({ message: this.tr('服务器地址由 Osmium 官方提供') })
             })
           }
           .width('100%')
-          .borderRadius(20)
+          .borderRadius(16)
           .backgroundColor(C.card(this.isDark))
           .border({ width: 0.7, color: C.line(this.isDark) })
           .clip(true)
@@ -405,7 +680,7 @@ struct SettingsPage {
             })
           }
           .width('100%')
-          .borderRadius(20)
+          .borderRadius(16)
           .backgroundColor(C.card(this.isDark))
           .border({ width: 0.7, color: C.line(this.isDark) })
           .clip(true)
@@ -424,15 +699,27 @@ struct SettingsPage {
               accent: C.green,
               isOn: this.audio,
               isDark: this.isDark,
-              showDivider: false,
               onToggle: (value: boolean) => {
                 this.audio = value;
                 Store.setBool('audio', value);
               }
             })
+            ToggleRow({
+              icon: 'mic',
+              title: '远程语音',
+              subtitle: '允许主机端麦克风输入',
+              accent: C.pink,
+              isOn: this.remoteChat,
+              isDark: this.isDark,
+              showDivider: false,
+              onToggle: (value: boolean) => {
+                this.remoteChat = value;
+                Store.setBool('remoteChat', value);
+              }
+            })
           }
           .width('100%')
-          .borderRadius(20)
+          .borderRadius(16)
           .backgroundColor(C.card(this.isDark))
           .border({ width: 0.7, color: C.line(this.isDark) })
           .clip(true)
@@ -451,7 +738,7 @@ struct SettingsPage {
               danger: true,
               onTap: () => {
                 Store.clearHistory();
-                promptAction.showToast({ message: '连接历史已清除' });
+                promptAction.showToast({ message: this.tr('连接历史已清除') });
               }
             })
             ValueRow({
@@ -462,22 +749,22 @@ struct SettingsPage {
               showDivider: false,
               onTap: () => {
                 AlertDialog.show({
-                  title: '恢复默认设置',
-                  message: '将重置所有串流、控制与外观偏好，账号与设备不会受影响。',
+                  title: this.tr('恢复默认设置'),
+                  message: this.tr('将重置所有串流、控制与外观偏好，账号与设备不会受影响。'),
                   autoCancel: true,
                   primaryButton: {
-                    value: '取消',
+                    value: this.tr('取消'),
                     action: () => {
                     }
                   },
                   secondaryButton: {
-                    value: '恢复',
+                    value: this.tr('恢复'),
                     fontColor: C.red,
                     action: () => {
                       Store.resetSettings();
                       const context = getContext(this) as common.UIAbilityContext;
                       ThemeManager.apply('system', context);
-                      promptAction.showToast({ message: '已恢复默认设置' });
+                      promptAction.showToast({ message: this.tr('已恢复默认设置') });
                     }
                   }
                 });
@@ -485,24 +772,28 @@ struct SettingsPage {
             })
           }
           .width('100%')
-          .borderRadius(20)
+          .borderRadius(16)
           .backgroundColor(C.card(this.isDark))
           .border({ width: 0.7, color: C.line(this.isDark) })
           .clip(true)
 
           Column({ space: 4 }) {
-            Text('Osmium HarmonyOS Client · v1.3.0')
+            Text('Osmium HarmonyOS Client · v1.0.1')
               .fontSize(10.5)
               .fontColor(C.text3(this.isDark))
-            Text('设置会即时保存到本机')
+            Text(this.tr('设置会即时保存到本机'))
               .fontSize(10)
               .fontColor(C.text3(this.isDark))
           }
           .width('100%')
           .margin({ top: 24, bottom: 40 })
+          }
+          .width('100%')
+          .constraintSize({ maxWidth: Layout.formMax(this.pageWidth) })
+          .padding({ left: C.pagePadding, right: C.pagePadding, top: 8 })
         }
         .width('100%')
-        .padding({ left: C.pagePadding, right: C.pagePadding, top: 8 })
+        .justifyContent(FlexAlign.Center)
       }
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring)
@@ -512,5 +803,18 @@ struct SettingsPage {
     .width('100%')
     .height('100%')
     .backgroundColor(C.bg(this.isDark))
+    .onAreaChange((oldArea: Area, newArea: Area) => {
+      this.pageWidth = Number(newArea.width);
+    })
+    .bindSheet($$this.showNameSheet, this.nameSheet(), {
+      height: 300,
+      dragBar: true,
+      showClose: false,
+      keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
+      backgroundColor: C.card(this.isDark),
+      onDisappear: () => {
+        this.showNameSheet = false;
+      }
+    })
   }
 }

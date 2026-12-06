@@ -1,5 +1,7 @@
 import { C, TextStyles } from '../common/Theme';
 import { AppIcon } from '../common/Icons';
+import { Layout } from '../common/Layout';
+import { T } from '../common/I18n';
 import { HistoryEntry } from '../models/Models';
 import { DeviceIdentity } from '../services/DeviceIdentity';
 import { GradientButton, SectionHeader, EmptyState } from '../components/Basics';
@@ -9,6 +11,7 @@ import { HistoryRow } from '../components/Cards';
 export struct ConnectView {
   @Link isDark: boolean;
   @Link history: HistoryEntry[];
+  @Prop vpWidth: number = 360;
   onConnect: (deviceId: string, accessCode: string, sameAccount: boolean) => void = () => {
   };
   onScan: () => void = () => {
@@ -20,6 +23,15 @@ export struct ConnectView {
   @State accessCode: string = '';
   @State sameAccount: boolean = true;
   @State showAccess: boolean = false;
+  @StorageLink('lang') lang: string = 'zh-Hans';
+
+  private tr(key: string): string {
+    return T.tl(key, this.lang);
+  }
+
+  private trf(key: string, a: string, b: string = '', c: string = ''): string {
+    return T.fl(key, this.lang, a, b, c);
+  }
 
   private pretty(raw: string): string {
     const digits = DeviceIdentity.normalize(raw);
@@ -40,14 +52,15 @@ export struct ConnectView {
   build() {
     Column() {
       Scroll() {
-        Column() {
+        Row() {
+          Column() {
           Row() {
             Column({ space: 2 }) {
-              Text('连接')
+              Text(this.tr('连接'))
                 .fontSize(30)
-                .fontWeight(FontWeight.Medium)
+                .fontWeight(FontWeight.Bold)
                 .fontColor(C.text(this.isDark))
-              Text('输入设备码，或扫描主机端二维码')
+              Text(this.tr('输入设备码，或扫描主机端二维码'))
                 .fontSize(TextStyles.body2)
                 .fontColor(C.text2(this.isDark))
             }
@@ -59,19 +72,19 @@ export struct ConnectView {
 
           Column({ space: 8 }) {
             Row() {
-              Text('设备码')
+              Text(this.tr('设备码'))
                 .fontSize(TextStyles.caption)
                 .fontColor(C.text2(this.isDark))
               Blank()
               Row({ space: 4 }) {
                 AppIcon({ name: 'qr', iconSize: 13, color: C.brand, strokeWidth: 1.9 })
-                Text('扫码')
+                Text(this.tr('扫码'))
                   .fontSize(TextStyles.caption)
                   .fontColor(C.brand)
               }
               .padding({ left: 8, right: 8, top: 3, bottom: 3 })
               .borderRadius(C.radiusFull)
-              .backgroundColor(C.brandSoft(this.isDark))
+              .backgroundColor(C.fill(this.isDark))
               .onClick(() => this.onScan())
             }
             .width('100%')
@@ -93,13 +106,13 @@ export struct ConnectView {
                 this.idInput = digits.length > 9 ? digits.substring(0, 9) : digits;
               })
 
-            Text('访问码（可选）')
+            Text(this.tr('访问码（可选）'))
               .fontSize(TextStyles.caption)
               .fontColor(C.text2(this.isDark))
               .margin({ top: 8 })
 
             Row() {
-              TextInput({ placeholder: '同账号连接可留空', text: this.accessCode })
+              TextInput({ placeholder: this.tr('同账号连接可留空'), text: this.accessCode })
                 .placeholderColor(C.text3(this.isDark))
                 .fontColor(C.text(this.isDark))
                 .fontSize(TextStyles.body2)
@@ -136,10 +149,10 @@ export struct ConnectView {
 
             Row({ space: 12 }) {
               Column({ space: 2 }) {
-                Text('同账号免密码连接')
+                Text(this.tr('同账号免密码连接'))
                   .fontSize(TextStyles.body2)
                   .fontColor(C.text(this.isDark))
-                Text('设备与当前账号绑定时可跳过访问码')
+                Text(this.tr('设备与当前账号绑定时可跳过访问码'))
                   .fontSize(TextStyles.tiny)
                   .fontColor(C.text3(this.isDark))
               }
@@ -156,14 +169,15 @@ export struct ConnectView {
             .padding({ top: 12, bottom: 4 })
 
             GradientButton({
-              label: this.ready() ? '连接到 ' + this.pretty(this.idInput) : '输入 9 位设备码',
+              label: this.ready() ? this.trf('连接到 {0}', this.pretty(this.idInput)) : this.tr('输入 9 位设备码'),
               isEnabled: this.ready(),
+              isDark: this.isDark,
               onTap: () => this.onConnect(this.idInput, this.accessCode, this.sameAccount)
             })
 
             Row({ space: 6 }) {
               AppIcon({ name: 'info', iconSize: 13, color: C.text3(this.isDark), strokeWidth: 1.9 })
-              Text('在电脑上安装 Osmium 主机端并登录同一账号，即可获取设备码')
+              Text(this.tr('在电脑上安装 Osmium 主机端并登录同一账号，即可获取设备码'))
                 .fontSize(TextStyles.tiny)
                 .fontColor(C.text3(this.isDark))
                 .layoutWeight(1)
@@ -173,8 +187,9 @@ export struct ConnectView {
           }
           .width('100%')
           .padding(16)
-          .borderRadius(20)
+          .borderRadius(16)
           .backgroundColor(C.card(this.isDark))
+          .border({ width: 0.5, color: C.line(this.isDark) })
           .margin({ top: 4 })
 
           Row() {
@@ -200,26 +215,41 @@ export struct ConnectView {
               isDark: this.isDark
             })
           } else {
-            Column({ space: 10 }) {
-              ForEach(this.history, (entry: HistoryEntry) => {
+            Column() {
+              ForEach(this.history, (entry: HistoryEntry, index: number) => {
                 HistoryRow({
                   name: entry.deviceName,
                   deviceId: entry.deviceId,
                   isDark: this.isDark,
+                  grouped: true,
                   onTap: () => this.onConnect(entry.deviceId, entry.accessCode, entry.sameAccount),
                   onRemove: () => this.onRemoveHistory(entry)
                 })
+                if (index < this.history.length - 1) {
+                  Divider()
+                    .strokeWidth(0.5)
+                    .color(C.line(this.isDark))
+                    .margin({ left: 68, right: 16 })
+                }
               }, (entry: HistoryEntry) => entry.deviceId + '|' + entry.accessCode + '|' + entry.sameAccount)
             }
             .width('100%')
+            .borderRadius(16)
+            .backgroundColor(C.card(this.isDark))
+            .border({ width: 0.5, color: C.line(this.isDark) })
+            .clip(true)
           }
 
           Column()
             .width('100%')
             .height(118)
+          }
+          .width('100%')
+          .constraintSize({ maxWidth: Layout.formMax(this.vpWidth) })
+          .padding({ left: C.pagePadding, right: C.pagePadding })
         }
         .width('100%')
-        .padding({ left: C.pagePadding, right: C.pagePadding })
+        .justifyContent(FlexAlign.Center)
       }
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring)

@@ -1,5 +1,8 @@
+import { router } from '@kit.ArkUI';
 import { C, TextStyles } from '../common/Theme';
 import { AppIcon } from '../common/Icons';
+import { Layout } from '../common/Layout';
+import { T, Languages } from '../common/I18n';
 import { AccountSession } from '../models/Models';
 import { Avatar, SectionHeader, ToggleRow, ValueRow } from '../components/Basics';
 import { Store } from '../services/Store';
@@ -8,6 +11,7 @@ import { Store } from '../services/Store';
 export struct MeView {
   @Link isDark: boolean;
   @Link session: AccountSession | null;
+  @Prop vpWidth: number = 360;
   @Prop deviceCount: number = 0;
   @Prop appCount: number = 0;
   @Prop themeLabel: string = '跟随系统';
@@ -29,19 +33,32 @@ export struct MeView {
   @StorageLink('audio') audio: boolean = true;
   @StorageLink('fps') fps: number = 60;
   @StorageLink('resolution') resolution: string = '1080p';
+  @StorageLink('lang') lang: string = 'zh-Hans';
+
+  private tr(key: string): string {
+    return T.tl(key, this.lang);
+  }
+
+  private trf(key: string, a: string, b: string = '', c: string = ''): string {
+    return T.fl(key, this.lang, a, b, c);
+  }
 
   private displayName(): string {
     if (this.session !== null) {
       return this.session.displayName();
     }
-    return '未登录';
+    return this.tr('未登录');
   }
 
   private emailText(): string {
     if (this.session !== null) {
-      return this.session.email.length > 0 ? this.session.email : '已连接 Osmium 账号';
+      return this.session.email.length > 0 ? this.session.email : this.tr('已连接 Osmium 账号');
     }
-    return '登录后同步设备与快捷启动';
+    return this.tr('登录后同步设备与快捷启动');
+  }
+
+  private languageLabel(): string {
+    return Languages.all[Languages.indexOf(this.lang)].native;
   }
 
   private initial(): string {
@@ -54,11 +71,12 @@ export struct MeView {
   build() {
     Column() {
       Scroll() {
-        Column() {
+        Row() {
+          Column() {
           Row() {
-            Text('我的')
+            Text(this.tr('我的'))
               .fontSize(30)
-              .fontWeight(FontWeight.Medium)
+              .fontWeight(FontWeight.Bold)
               .fontColor(C.text(this.isDark))
           }
           .width('100%')
@@ -66,7 +84,13 @@ export struct MeView {
 
           Column() {
             Row({ space: 12 }) {
-              Avatar({ label: this.initial(), avatarSize: 56, useIcon: true })
+              Avatar({
+                label: this.initial(),
+                avatarSize: 56,
+                useIcon: true,
+                from: C.brandSoft(this.isDark),
+                fg: C.brand
+              })
               Column({ space: 4 }) {
                 Row({ space: 6 }) {
                   Text(this.displayName())
@@ -86,7 +110,7 @@ export struct MeView {
               .layoutWeight(1)
 
               if (this.session === null) {
-                Text('登录')
+                Text(this.tr('登录'))
                   .fontSize(TextStyles.body2)
                   .fontWeight(FontWeight.Medium)
                   .fontColor(C.brand)
@@ -120,7 +144,7 @@ export struct MeView {
                   .fontSize(TextStyles.title)
                   .fontWeight(FontWeight.Medium)
                   .fontColor(C.text(this.isDark))
-                Text('设备')
+                Text(this.tr('设备'))
                   .fontSize(TextStyles.tiny)
                   .fontColor(C.text3(this.isDark))
               }
@@ -132,7 +156,7 @@ export struct MeView {
                   .fontSize(TextStyles.title)
                   .fontWeight(FontWeight.Medium)
                   .fontColor(C.text(this.isDark))
-                Text('快捷应用')
+                Text(this.tr('快捷应用'))
                   .fontSize(TextStyles.tiny)
                   .fontColor(C.text3(this.isDark))
               }
@@ -143,7 +167,7 @@ export struct MeView {
               if (this.session !== null) {
                 Row({ space: 4 }) {
                   AppIcon({ name: 'shutdown', iconSize: 14, color: C.text3(this.isDark), strokeWidth: 1.9 })
-                  Text('退出')
+                  Text(this.tr('退出'))
                     .fontSize(TextStyles.caption)
                     .fontColor(C.text3(this.isDark))
                 }
@@ -158,9 +182,9 @@ export struct MeView {
             .padding({ left: 16, right: 16, top: 12, bottom: 14 })
           }
           .width('100%')
-          .borderRadius(20)
+          .borderRadius(16)
           .backgroundColor(C.card(this.isDark))
-          .shadow({ radius: 12, color: C.shadowColor(this.isDark), offsetX: 0, offsetY: 3 })
+          .border({ width: 0.5, color: C.line(this.isDark) })
 
           Row() {
             SectionHeader({ title: '账户', isDark: this.isDark })
@@ -186,7 +210,7 @@ export struct MeView {
             })
           }
           .width('100%')
-          .borderRadius(20)
+          .borderRadius(16)
           .backgroundColor(C.card(this.isDark))
           .clip(true)
 
@@ -203,6 +227,13 @@ export struct MeView {
               value: this.themeLabel,
               isDark: this.isDark,
               onTap: () => this.onTheme()
+            })
+            ValueRow({
+              icon: 'globe',
+              title: '语言',
+              value: this.languageLabel(),
+              isDark: this.isDark,
+              onTap: () => router.pushUrl({ url: 'pages/LanguagePage' })
             })
             ValueRow({
               icon: 'video',
@@ -268,7 +299,7 @@ export struct MeView {
             ValueRow({
               icon: 'info',
               title: '关于 Osmium',
-              value: 'v1.3.0',
+              value: 'v1.0.1',
               isDark: this.isDark,
               onTap: () => this.onAbout()
             })
@@ -292,7 +323,7 @@ export struct MeView {
           .backgroundColor(C.card(this.isDark))
           .clip(true)
 
-          Text('Osmium for HarmonyOS · v1.3.0')
+          Text('Osmium for HarmonyOS · v1.0.1')
             .fontSize(TextStyles.tiny)
             .fontColor(C.text3(this.isDark))
             .width('100%')
@@ -302,9 +333,13 @@ export struct MeView {
           Column()
             .width('100%')
             .height(118)
+          }
+          .width('100%')
+          .constraintSize({ maxWidth: Layout.formMax(this.vpWidth) })
+          .padding({ left: C.pagePadding, right: C.pagePadding })
         }
         .width('100%')
-        .padding({ left: C.pagePadding, right: C.pagePadding })
+        .justifyContent(FlexAlign.Center)
       }
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring)

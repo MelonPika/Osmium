@@ -2,6 +2,7 @@ import { common, Want } from '@kit.AbilityKit';
 import { webview } from '@kit.ArkWeb';
 import { C, TextStyles } from '../common/Theme';
 import { AppIcon } from '../common/Icons';
+import { T } from '../common/I18n';
 import { AccountSession, ChallengeInfo } from '../models/Models';
 import { DeviceIdentity } from '../services/DeviceIdentity';
 import { OsmiumApi } from '../services/OsmiumApi';
@@ -15,6 +16,7 @@ export struct LoginView {
   onSuccess: (session: AccountSession) => void = () => {
   };
 
+  @State pageWidth: number = 360;
   @State email: string = '';
   @State password: string = '';
   @State loading: boolean = false;
@@ -24,6 +26,15 @@ export struct LoginView {
   @State challengeError: string = '';
   @State captchaLoading: boolean = true;
   @State waiting: boolean = false;
+  @StorageLink('lang') lang: string = 'zh-Hans';
+
+  private tr(key: string): string {
+    return T.tl(key, this.lang);
+  }
+
+  private trf(key: string, a: string, b: string = '', c: string = ''): string {
+    return T.fl(key, this.lang, a, b, c);
+  }
 
   private controller: webview.WebviewController = new webview.WebviewController();
   private pollTimer: number = -1;
@@ -99,7 +110,7 @@ export struct LoginView {
     }
     if (Math.floor(Date.now() / 1000) - challenge.receivedAt > challenge.expiresIn + 30) {
       this.stopPolling();
-      this.challengeError = '安全验证已超时，请关闭后重新登录';
+      this.challengeError = this.tr('安全验证已超时，请关闭后重新登录');
       return;
     }
     this.polling = true;
@@ -123,7 +134,7 @@ export struct LoginView {
     if (outcome.networkError) {
       // Keep the challenge alive and retry on the next tick instead of
       // throwing away a captcha the user has already started.
-      this.challengeError = outcome.message + '，正在重试';
+      this.challengeError = this.tr(outcome.message) + this.tr('，正在重试');
       return;
     }
     // The server finished the challenge with a definitive answer (wrong
@@ -152,7 +163,7 @@ export struct LoginView {
       uri: challenge.captchaUrl
     };
     context.startAbility(want).catch(() => {
-      this.challengeError = '无法打开浏览器，请在本页完成验证';
+      this.challengeError = this.tr('无法打开浏览器，请在本页完成验证');
     });
   }
 
@@ -167,12 +178,16 @@ export struct LoginView {
     .width('100%')
     .height('100%')
     .backgroundColor(C.bg(this.isDark))
+    .onAreaChange((oldArea: Area, newArea: Area) => {
+      this.pageWidth = Number(newArea.width);
+    })
   }
 
   @Builder
   loginPage() {
     Scroll() {
-      Column() {
+      Row() {
+        Column() {
         Column({ space: 8 }) {
           Image($r('app.media.osmium_logo'))
             .width(72)
@@ -182,11 +197,11 @@ export struct LoginView {
 
           Text('Osmium')
             .fontSize(30)
-            .fontWeight(FontWeight.Medium)
+            .fontWeight(FontWeight.Bold)
             .fontColor(C.text(this.isDark))
             .margin({ top: 10 })
 
-          Text('远程桌面与游戏串流')
+          Text(this.tr('远程桌面与游戏串流'))
             .fontSize(TextStyles.body2)
             .fontColor(C.text2(this.isDark))
         }
@@ -195,7 +210,7 @@ export struct LoginView {
         .margin({ top: 44, bottom: 30 })
 
         Column({ space: 0 }) {
-          Text('邮箱')
+          Text(this.tr('邮箱'))
             .fontSize(TextStyles.caption)
             .fontColor(C.text2(this.isDark))
           Row({ space: 8 }) {
@@ -222,13 +237,13 @@ export struct LoginView {
           .backgroundColor(C.fill(this.isDark))
           .margin({ top: 6 })
 
-          Text('密码')
+          Text(this.tr('密码'))
             .fontSize(TextStyles.caption)
             .fontColor(C.text2(this.isDark))
             .margin({ top: 16 })
           Row({ space: 8 }) {
             AppIcon({ name: 'lock', iconSize: 18, color: C.text3(this.isDark), strokeWidth: 1.8 })
-            TextInput({ placeholder: 'Osmium 账号密码', text: this.password })
+            TextInput({ placeholder: this.tr('Osmium 账号密码'), text: this.password })
               .placeholderColor(C.text3(this.isDark))
               .fontColor(C.text(this.isDark))
               .fontSize(TextStyles.body)
@@ -270,7 +285,7 @@ export struct LoginView {
           if (this.error.length > 0) {
             Row({ space: 6 }) {
               AppIcon({ name: 'alert', iconSize: 14, color: C.red, strokeWidth: 2 })
-              Text(this.error)
+              Text(this.tr(this.error))
                 .fontSize(TextStyles.caption)
                 .fontColor(C.red)
                 .layoutWeight(1)
@@ -286,7 +301,7 @@ export struct LoginView {
                 .height(20)
                 .color(Color.White)
             }
-            Text(this.loading ? '正在登录' : '登录')
+            Text(this.loading ? this.tr('正在登录') : this.tr('登录'))
               .fontSize(TextStyles.body)
               .fontWeight(FontWeight.Medium)
               .fontColor(Color.White)
@@ -305,10 +320,11 @@ export struct LoginView {
         .width('100%')
         .alignItems(HorizontalAlign.Start)
         .padding({ left: 20, right: 20, top: 20, bottom: 8 })
-        .borderRadius(20)
+        .borderRadius(16)
         .backgroundColor(C.card(this.isDark))
+        .border({ width: 0.5, color: C.line(this.isDark) })
 
-        Text('登录即表示同意《服务条款》与《隐私政策》')
+        Text(this.tr('登录即表示同意《服务条款》与《隐私政策》'))
           .fontSize(TextStyles.tiny)
           .fontColor(C.text3(this.isDark))
           .width('100%')
@@ -329,7 +345,11 @@ export struct LoginView {
         .margin({ top: 12, bottom: 32 })
       }
       .width('100%')
+      .constraintSize({ maxWidth: 480 })
       .padding({ left: C.pagePadding, right: C.pagePadding, top: 52, bottom: 24 })
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.Center)
     }
     .width('100%')
     .height('100%')
@@ -353,11 +373,11 @@ export struct LoginView {
         .onClick(() => this.closeChallenge())
 
         Column({ space: 1 }) {
-          Text('安全验证')
+          Text(this.tr('安全验证'))
             .fontSize(TextStyles.section)
             .fontWeight(FontWeight.Medium)
             .fontColor(C.text(this.isDark))
-          Text('完成验证后将自动登录')
+          Text(this.tr('完成验证后将自动登录'))
             .fontSize(TextStyles.tiny)
             .fontColor(C.text3(this.isDark))
         }
@@ -370,7 +390,7 @@ export struct LoginView {
               .width(14)
               .height(14)
               .color(C.brand)
-            Text('等待中')
+            Text(this.tr('等待中'))
               .fontSize(TextStyles.tiny)
               .fontColor(C.brand)
           }
@@ -405,7 +425,7 @@ export struct LoginView {
               .width(28)
               .height(28)
               .color(C.brand)
-            Text('正在加载验证')
+            Text(this.tr('正在加载验证'))
               .fontSize(TextStyles.body2)
               .fontColor(C.text2(this.isDark))
           }
@@ -434,7 +454,7 @@ export struct LoginView {
       }
 
       Row({ space: 10 }) {
-        Text('在浏览器中打开')
+        Text(this.tr('在浏览器中打开'))
           .fontSize(TextStyles.body2)
           .fontColor(C.brand)
           .layoutWeight(1)
@@ -444,7 +464,7 @@ export struct LoginView {
           .backgroundColor(C.brandSoft(this.isDark))
           .onClick(() => this.openInBrowser())
 
-        Text('取消')
+        Text(this.tr('取消'))
           .fontSize(TextStyles.body2)
           .fontColor(C.text2(this.isDark))
           .layoutWeight(1)
