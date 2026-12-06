@@ -1491,7 +1491,7 @@ namespace osmium
                     }
                     break;
                 case AgentInputOp::WakeDisplay:
-                    SyncThreadDesktopToInput(&captureDesk, DESKTOP_WRITEOBJECTS);
+                    HostSystemAgent::SyncThreadDesktopToInput(&captureDesk, DESKTOP_WRITEOBJECTS);
                     PulseDisplayWakeLocal();
                     clientAlive = WritePipeWithTimeout(pipe, "OK", 2, 1000);
                     break;
