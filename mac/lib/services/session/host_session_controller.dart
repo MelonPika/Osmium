@@ -7,6 +7,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../../core/constants/osmium_constants.dart';
 import '../../core/models/device_identity.dart';
 import '../../core/models/osmium_settings.dart';
 import '../engine/osmium_engine.dart';
@@ -1322,9 +1323,9 @@ class HostSessionController extends ChangeNotifier {
     }
 
     final spec = request.extendedDisplaySpec ?? const ExtendedDisplaySpec();
-    final reqW = (spec.width > 0 ? spec.width : 1920).clamp(320, 7680) & ~1;
-    final reqH = (spec.height > 0 ? spec.height : 1080).clamp(320, 4320) & ~1;
-    final reqHz = spec.refreshRate.clamp(30, 144);
+    final reqW = (spec.width > 0 ? spec.width : 1920).clamp(320, OsmiumConstants.maxStreamWidth) & ~1;
+    final reqH = (spec.height > 0 ? spec.height : 1080).clamp(320, OsmiumConstants.maxStreamHeight) & ~1;
+    final reqHz = spec.refreshRate.clamp(30, OsmiumConstants.maxStreamFps);
     final deviceLabel =
         (request.controllerDeviceName != null &&
             request.controllerDeviceName!.trim().isNotEmpty)

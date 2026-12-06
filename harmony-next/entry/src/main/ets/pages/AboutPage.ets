@@ -136,7 +136,7 @@ struct AboutPage {
 
           Row({ space: 10 }) {
             this.feature('bolt', '低延迟', 'P2P 直连', C.brand)
-            this.feature('video', '高画质', '4K 120FPS', C.purple)
+            this.feature('video', '高画质', '最高8K、460 FPS', C.purple)
             this.feature('shieldCheck', '更安全', 'AES-256', C.green)
           }
           .width('100%')

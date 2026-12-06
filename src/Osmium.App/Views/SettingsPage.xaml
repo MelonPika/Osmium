@@ -282,15 +282,7 @@
                                                                   ShowIcon="False">
                                             <ComboBox x:Name="HostMaxFpsCombo"
                                                       Style="{StaticResource OsmiumRowComboBoxStyle}"
-                                                      SelectionChanged="HostSettingChanged">
-                                                <ComboBoxItem Tag="30" />
-                                                <ComboBoxItem Tag="60" />
-                                                <ComboBoxItem Tag="90" />
-                                                <ComboBoxItem Tag="120" />
-                                                <ComboBoxItem Tag="144" />
-                                                <ComboBoxItem Tag="165" />
-                                                <ComboBoxItem Tag="240" />
-                                            </ComboBox>
+                                                      SelectionChanged="HostSettingChanged" />
                                         </controls:SettingsRowCard>
 
                                         <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />

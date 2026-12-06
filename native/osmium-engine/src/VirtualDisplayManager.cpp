@@ -2,6 +2,7 @@
 #include "DriverSetupHelper.h"
 #include "HostCapture.h"
 #include "OsmiumCommon.h"
+#include "VideoStreamLimits.h"
 #include "../../osmium-vdd/OsmiumVddShared.h"
 
 #include <setupapi.h>
@@ -207,7 +208,7 @@ namespace osmium
             desired.dmPelsWidth = static_cast<DWORD>(width);
             desired.dmPelsHeight = static_cast<DWORD>(height);
             desired.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
-            if (refreshHz >= 30 && refreshHz <= 240)
+            if (refreshHz >= 30 && refreshHz <= video::kMaxStreamFps)
             {
                 desired.dmDisplayFrequency = static_cast<DWORD>(refreshHz);
                 desired.dmFields |= DM_DISPLAYFREQUENCY;
@@ -520,9 +521,9 @@ namespace osmium
         memset(&outInfo, 0, sizeof(outInfo));
         if (!IsWindowsBuildAtLeast(kVirtualDisplayMinimumBuild)) return false;
 
-        width = std::clamp(width, 320, 7680) & ~1;
-        height = std::clamp(height, 320, 4320) & ~1;
-        refreshHz = std::clamp(refreshHz > 0 ? refreshHz : 60, 30, 240);
+        width = std::clamp(width, 320, video::kMaxStreamWidth) & ~1;
+        height = std::clamp(height, 320, video::kMaxStreamHeight) & ~1;
+        refreshHz = std::clamp(refreshHz > 0 ? refreshHz : 60, 30, video::kMaxStreamFps);
 
         HANDLE hDev = OpenDeviceHandle();
         if (hDev == INVALID_HANDLE_VALUE)

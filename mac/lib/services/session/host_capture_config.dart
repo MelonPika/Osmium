@@ -1,3 +1,4 @@
+import '../../core/constants/osmium_constants.dart';
 import '../../core/models/osmium_settings.dart';
 
 /// Host-side capture and encode limits handed to AppleHost, the macOS
@@ -40,10 +41,10 @@ class HostCaptureConfig {
   final bool allowPrivacyScreen;
   final String? privacyWallpaperPath;
 
-  /// AppleHost caps every stream at 4K and 120 FPS, and its 60 Mbps encoder
-  /// ceiling, so the settings offer nothing above those.
-  static const fpsOptions = [30, 60, 90, 120];
+  static const fpsOptions = OsmiumConstants.fpsPresets;
   static const resolutionOptions = <(int, int, String)>[
+    (7680, 4320, '8K'),
+    (5120, 2880, '5K'),
     (3840, 2160, '4K'),
     (3440, 1440, 'UWQHD'),
     (2560, 1440, '2K'),
@@ -51,7 +52,7 @@ class HostCaptureConfig {
     (1280, 720, '720p'),
   ];
   static const minBitrateKbps = 2000;
-  static const maxBitrateKbps_ = 60000;
+  static const maxBitrateKbps_ = 500000;
 
   /// VideoToolbox encodes H.264 and HEVC; AV1 is decode-only on Apple
   /// silicon, so an AV1 preference falls back to auto.

@@ -11,6 +11,7 @@
 #include "AndroidAudioEngine.h"
 #include "MobileTransport.h"
 #include "WanVideoPolicy.h"
+#include "VideoStreamLimits.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -939,7 +940,7 @@ void Host::ResetEncoder() {
 }
 
 int Host::VideoBitrateLimit(int requested, bool relay) const {
-    const int supported = relay ? 8000 : 60000;
+    const int supported = relay ? 8000 : 500000;
     const int ceiling = config.maxBitrate > 0 ? std::clamp(config.maxBitrate, 500, supported) : supported;
     return std::clamp(requested > 0 ? requested : 6000, 500, ceiling);
 }
@@ -965,14 +966,21 @@ bool Host::SetupEncoder() {
     const int route = transport.GetRoute();
     const bool relay = route == static_cast<int>(TransportRoute::CloudRelay);
     encoderUsesRelay = relay;
-    const auto maxWidth = cap(config.maxWidth, 320, relay ? 1920 : (isExtendedDisplay ? 7680 : 3840));
-    const auto maxHeight = cap(config.maxHeight, 240, relay ? 1080 : (isExtendedDisplay ? 4320 : 2160));
-    const double scale = std::min({1.0, static_cast<double>(cap(profile.desiredWidth, 320, maxWidth)) / nativeW,
-        static_cast<double>(cap(profile.desiredHeight, 240, maxHeight)) / nativeH});
-    width = std::max(2, static_cast<int>(nativeW * scale) & ~1);
-    height = std::max(2, static_cast<int>(nativeH * scale) & ~1);
-    fps = cap(profile.desiredFps > 0 ? profile.desiredFps : 60, 10,
-        cap(config.maxFps, 10, relay ? 60 : (isExtendedDisplay ? 144 : 120)));
+    int targetFps = cap(profile.desiredFps > 0 ? profile.desiredFps : 60, 10,
+        cap(config.maxFps, 10, relay ? 60 : video::kMaxStreamFps));
+    if (auto displayMode = CGDisplayCopyDisplayMode(display)) {
+        const double refreshRate = CGDisplayModeGetRefreshRate(displayMode);
+        if (refreshRate >= 24.0 && refreshRate < targetFps)
+            targetFps = static_cast<int>(std::lround(refreshRate));
+        CGDisplayModeRelease(displayMode);
+    }
+    const auto nonzeroMinimum = [](int requested, int minimum) {
+        return requested > 0 ? std::max(requested, minimum) : 0;
+    };
+    auto mode = video::FitVideoMode({nativeW, nativeH, targetFps},
+        relay ? 1920 : video::kMaxStreamWidth, relay ? 1080 : video::kMaxStreamHeight);
+    mode = video::FitVideoMode(mode, nonzeroMinimum(config.maxWidth, 320), nonzeroMinimum(config.maxHeight, 240));
+    mode = video::FitVideoMode(mode, nonzeroMinimum(profile.desiredWidth, 320), nonzeroMinimum(profile.desiredHeight, 240));
     const int ceiling = VideoBitrateLimit(profile.desiredBitrateKbps, relay);
     bitrate.store(ceiling);
     updatedBitrateLimit.store(0);
@@ -982,25 +990,6 @@ bool Host::SetupEncoder() {
     } else if (config.encoder == 2) {
         specification = @{(__bridge NSString*)kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder: @NO};
     }
-    const auto create = [this, specification] {
-        return VTCompressionSessionCreate(nullptr, width, height, codec, (__bridge CFDictionaryRef)specification, nullptr, nullptr,
-            [](void* ctx, void*, OSStatus result, VTEncodeInfoFlags, CMSampleBufferRef sample) {
-                if (result == noErr && sample) static_cast<Host*>(ctx)->SendFrame(sample);
-            }, this, &encoder) == noErr;
-    };
-    const bool wantHdr = profile.enableHdr != 0 && hostHdrEnabled && !hdrFallback;
-    const auto preferred = profile.codecPreference > 0 ? profile.codecPreference : config.codec;
-    codec = (wantHdr || preferred == static_cast<int>(proto::VideoCodecId::HEVC))
-        ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264;
-    if (!create()) {
-        if (codec == kCMVideoCodecType_H264) return false;
-        codec = kCMVideoCodecType_H264;
-        if (!create()) return false;
-    }
-    hdrActive = false;
-    VTSessionSetProperty(encoder, kVTCompressionPropertyKey_RealTime, kCFBooleanTrue);
-    VTSessionSetProperty(encoder, kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse);
-    VTSessionSetProperty(encoder, kVTCompressionPropertyKey_ExpectedFrameRate, (__bridge CFNumberRef)@(fps));
     if (!pathBitrate || routeAtEncode != route) {
         const bool wanDirect = !relay && route != static_cast<int>(TransportRoute::LanIPv4);
         pathBitrate = wanDirect ? video::StartWanBitrateKbps(ceiling) : ceiling;
@@ -1009,16 +998,48 @@ bool Host::SetupEncoder() {
         if (pathBitrate > ceiling) bitrateProbe.Reset(MobileTransport::NowMillis());
         pathBitrate = std::min(pathBitrate, ceiling);
     }
-    VTSessionSetProperty(encoder, kVTCompressionPropertyKey_AverageBitRate, (__bridge CFNumberRef)@(pathBitrate * 1000));
-    VTSessionSetProperty(encoder, kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, (__bridge CFNumberRef)@2);
-    if (wantHdr && codec == kCMVideoCodecType_HEVC &&
-        VTSessionSetProperty(encoder, kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_HEVC_Main10_AutoLevel) == noErr) {
-        VTSessionSetProperty(encoder, kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_ITU_R_2020);
-        VTSessionSetProperty(encoder, kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ);
-        VTSessionSetProperty(encoder, kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_2020);
-        hdrActive = true;
-    }
-    return VTCompressionSessionPrepareToEncodeFrames(encoder) == noErr;
+    const bool wantHdr = profile.enableHdr != 0 && hostHdrEnabled && !hdrFallback;
+    const auto preferred = profile.codecPreference > 0 ? profile.codecPreference : config.codec;
+    const auto tryCodec = [&](const video::VideoMode& candidate, CMVideoCodecType format) {
+        const auto result = VTCompressionSessionCreate(nullptr, candidate.width, candidate.height, format,
+            (__bridge CFDictionaryRef)specification, nullptr, nullptr,
+            [](void* ctx, void*, OSStatus status, VTEncodeInfoFlags, CMSampleBufferRef sample) {
+                if (status == noErr && sample) static_cast<Host*>(ctx)->SendFrame(sample);
+            }, this, &encoder);
+        if (result != noErr) return false;
+
+        VTSessionSetProperty(encoder, kVTCompressionPropertyKey_RealTime, kCFBooleanTrue);
+        VTSessionSetProperty(encoder, kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse);
+        const auto rateResult = VTSessionSetProperty(encoder, kVTCompressionPropertyKey_ExpectedFrameRate,
+                                                     (__bridge CFNumberRef)@(candidate.fps));
+        VTSessionSetProperty(encoder, kVTCompressionPropertyKey_AverageBitRate, (__bridge CFNumberRef)@(pathBitrate * 1000));
+        VTSessionSetProperty(encoder, kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, (__bridge CFNumberRef)@2);
+        hdrActive = wantHdr && format == kCMVideoCodecType_HEVC &&
+            VTSessionSetProperty(encoder, kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_HEVC_Main10_AutoLevel) == noErr;
+        if (hdrActive) {
+            VTSessionSetProperty(encoder, kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_ITU_R_2020);
+            VTSessionSetProperty(encoder, kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ);
+            VTSessionSetProperty(encoder, kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_2020);
+        }
+        if ((rateResult != noErr && candidate.fps > 240) || VTCompressionSessionPrepareToEncodeFrames(encoder) != noErr) {
+            VTCompressionSessionInvalidate(encoder);
+            CFRelease(encoder);
+            encoder = nullptr;
+            return false;
+        }
+        codec = format;
+        return true;
+    };
+    if (!video::OpenVideoMode(mode, [&](const video::VideoMode& candidate) {
+        const bool useHevc = wantHdr || preferred == static_cast<int>(proto::VideoCodecId::HEVC) ||
+            (preferred == 0 && (candidate.width > 4096 || candidate.height > 4096));
+        return (useHevc && tryCodec(candidate, kCMVideoCodecType_HEVC)) ||
+            tryCodec(candidate, kCMVideoCodecType_H264);
+    })) return false;
+    width = mode.width;
+    height = mode.height;
+    fps = mode.fps;
+    return true;
 }
 
 void Host::OnSample(CMSampleBufferRef sample) {
@@ -1725,9 +1746,9 @@ EXPORT int32_t OsmiumMac_CreateVirtualDisplay(
     if (!OsmiumMac_IsVirtualDisplaySupported()) return 0;
 
     @autoreleasepool {
-        const int32_t clampedW = std::clamp(width, 320, 7680) & ~1;
-        const int32_t clampedH = std::clamp(height, 320, 4320) & ~1;
-        const int32_t clampedHz = std::clamp(refreshHz, 30, 144);
+        const int32_t clampedW = std::clamp(width, 320, video::kMaxStreamWidth) & ~1;
+        const int32_t clampedH = std::clamp(height, 320, video::kMaxStreamHeight) & ~1;
+        const int32_t clampedHz = std::clamp(refreshHz, 30, video::kMaxStreamFps);
 
         OsmiumMac_DestroyVirtualDisplay(slotId);
 

@@ -274,10 +274,10 @@ class RemoteSessionController extends ChangeNotifier {
         final logicalW = (rawSize.width / dpr).round();
         final logicalH = (rawSize.height / dpr).round();
         if (logicalW > 0 && logicalH > 0) {
-          final w = logicalW.clamp(320, 3840) & ~1;
-          final h = logicalH.clamp(320, 2160) & ~1;
+          final w = logicalW.clamp(320, OsmiumConstants.maxStreamWidth) & ~1;
+          final h = logicalH.clamp(320, OsmiumConstants.maxStreamHeight) & ~1;
           final hz = display.refreshRate > 0
-              ? display.refreshRate.round().clamp(30, 144)
+              ? display.refreshRate.round().clamp(30, OsmiumConstants.maxStreamFps)
               : 60;
           return (width: w, height: h, refreshRate: hz);
         }
@@ -678,21 +678,21 @@ class RemoteSessionController extends ChangeNotifier {
           ? ((req.extendedDisplayWidth > 0
                     ? req.extendedDisplayWidth
                     : nativeExtSpec!.width)
-                .clamp(320, 7680) &
+                .clamp(320, OsmiumConstants.maxStreamWidth) &
               ~1)
           : 0;
       final extHeight = req.extendedDisplay
           ? ((req.extendedDisplayHeight > 0
                     ? req.extendedDisplayHeight
                     : nativeExtSpec!.height)
-                .clamp(320, 4320) &
+                .clamp(320, OsmiumConstants.maxStreamHeight) &
               ~1)
           : 0;
       final extRefreshHz = req.extendedDisplay
           ? (req.extendedDisplayRefreshRate > 0
                   ? req.extendedDisplayRefreshRate
                   : nativeExtSpec!.refreshRate)
-              .clamp(30, 144)
+              .clamp(30, OsmiumConstants.maxStreamFps)
           : 0;
       final effectiveSettings = req.extendedDisplay
           ? _settings.copyWith(

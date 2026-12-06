@@ -172,8 +172,14 @@ struct SessionPage {
     } else if (resolution === '4K') {
       targetW = 3840;
       targetH = 2160;
+    } else if (resolution === '5K') {
+      targetW = 5120;
+      targetH = 2880;
+    } else if (resolution === '8K') {
+      targetW = 7680;
+      targetH = 4320;
     }
-    const targetFps = Math.max(24, Math.min(165, Math.round(Store.getNumber('fps', 60))));
+    const targetFps = Math.max(24, Math.min(Store.maxStreamFps, Math.round(Store.getNumber('fps', 60))));
     let customBitrate = 0;
     const customMbps = Store.getNumber('bitrateMbps', 0);
     if (customMbps > 0) {

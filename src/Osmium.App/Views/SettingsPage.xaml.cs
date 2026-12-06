@@ -437,7 +437,7 @@ public sealed partial class SettingsPage : Page
         SelectByTag(HostMaxResCombo, $"{s.HostMaxWidth}x{s.HostMaxHeight}");
         HostLimitVideoRatesSwitch.IsOn = s.HostLimitVideoRates;
         HostVideoRateLimits.Visibility = s.HostLimitVideoRates ? Visibility.Visible : Visibility.Collapsed;
-        SelectByTag(HostMaxFpsCombo, Math.Min(s.HostMaxFps, OsmiumSettings.MaxStreamFps).ToString());
+        SelectByTag(HostMaxFpsCombo, Math.Clamp(s.HostMaxFps, OsmiumSettings.MinStreamFps, OsmiumSettings.MaxStreamFps).ToString());
         HostBitrateSlider.Value = Math.Clamp(s.HostMaxBitrateKbps, 2000, 500000);
         HostBitrateLabel.Text = LocalizationService.Format("Settings_HostBitrateFmt", HostBitrateSlider.Value / 1000.0);
 
@@ -625,8 +625,15 @@ public sealed partial class SettingsPage : Page
         RowHostMaxRes.Description = LocalizationService.GetString("Host_RowMaxResDesc");
         RowHostLimitVideoRates.Title = LocalizationService.GetString("Host_LimitVideoRates");
         RowHostMaxFps.Title = LocalizationService.GetString("Host_RowMaxFps");
-        foreach (ComboBoxItem item in HostMaxFpsCombo.Items)
-            item.Content = LocalizationService.Format("Settings_FrameRateFmt", item.Tag);
+        int hostMaxFps = Math.Clamp(App.Engine.SettingsService.Settings.HostMaxFps,
+            OsmiumSettings.MinStreamFps, OsmiumSettings.MaxStreamFps);
+        HostMaxFpsCombo.Items.Clear();
+        foreach (int fps in OsmiumSettings.StreamFpsPresets.Append(hostMaxFps).Distinct().Order())
+        {
+            HostMaxFpsCombo.Items.Add(new ComboBoxItem
+                { Content = LocalizationService.Format("Settings_FrameRateFmt", fps), Tag = fps.ToString() });
+        }
+        SelectByTag(HostMaxFpsCombo, hostMaxFps.ToString());
         RowHostMaxBitrate.Title = LocalizationService.GetString("Host_RowMaxBitrate");
         RowHostCodec.Title = LocalizationService.GetString("Host_RowCodec");
         RowHostEncoderMode.Title = LocalizationService.GetString("Host_RowEncoderMode");
@@ -1033,7 +1040,7 @@ public sealed partial class SettingsPage : Page
             Content = LocalizationService.GetString("Set_FpsLocalDisplay"),
             Tag = OsmiumSettings.LocalDisplayFps.ToString()
         });
-        var rates = new SortedSet<int> { 30, 60, 90, 120, 144, 165, OsmiumSettings.MaxStreamFps };
+        var rates = new SortedSet<int>(OsmiumSettings.StreamFpsPresets);
         if (currentFps >= OsmiumSettings.MinStreamFps && currentFps <= OsmiumSettings.MaxStreamFps)
             rates.Add(currentFps);
         foreach (var d in App.Engine.Displays)

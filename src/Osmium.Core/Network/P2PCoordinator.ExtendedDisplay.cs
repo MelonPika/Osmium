@@ -641,7 +641,8 @@ public sealed partial class P2PCoordinator : IDisposable
                 var spec = args.ExtendedDisplaySpec ?? new ExtendedDisplaySpec();
                 int reqW = spec.Width > 0 ? spec.Width : (negotiatedProfile.TargetWidth > 0 ? negotiatedProfile.TargetWidth : 1920);
                 int reqH = spec.Height > 0 ? spec.Height : (negotiatedProfile.TargetHeight > 0 ? negotiatedProfile.TargetHeight : 1080);
-                int reqHz = Math.Clamp(spec.RefreshRate > 0 ? spec.RefreshRate : (negotiatedProfile.Fps > 0 ? negotiatedProfile.Fps : 60), 30, 144);
+                int reqHz = Math.Clamp(spec.RefreshRate > 0 ? spec.RefreshRate : (negotiatedProfile.Fps > 0 ? negotiatedProfile.Fps : 60),
+                    30, OsmiumSettings.MaxStreamFps);
 
                 bool plugOk = await Task.Run(() => NativeMethods.Osmium_PlugVirtualDisplay(
                     reqW, reqH, reqHz, spec.PhysicalWidthMm, spec.PhysicalHeightMm, out vddInfo) != 0);
@@ -654,6 +655,7 @@ public sealed partial class P2PCoordinator : IDisposable
                 }
 
                 pluggedVdd = true;
+                int displayHz = vddInfo.RefreshRate > 0 ? vddInfo.RefreshRate : reqHz;
 
                 var s = _settings.Settings;
                 var hostCfg = new OsmiumHostConfig
@@ -661,7 +663,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     DisplayIndex = vddInfo.DisplayIndex,
                     MaxWidth = vddInfo.Width,
                     MaxHeight = vddInfo.Height,
-                    MaxFps = reqHz,
+                    MaxFps = Math.Min(reqHz, displayHz),
                     MaxBitrateKbps = s.HostLimitVideoRates ? s.HostMaxBitrateKbps : 0,
                     RelayMaxBitrateKbps = GetEffectiveRelayMaxBitrateKbps(),
                     CodecPreference = (int)s.HostCodec,
@@ -680,7 +682,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
                 negotiatedProfile.TargetWidth = vddInfo.Width;
                 negotiatedProfile.TargetHeight = vddInfo.Height;
-                negotiatedProfile.Fps = reqHz;
+                negotiatedProfile.Fps = hostCfg.MaxFps;
                 if (negotiatedProfile.BitrateKbps <= 0)
                 {
                     negotiatedProfile.BitrateKbps = transportRoute == 4 ? 12000 : 25000;
@@ -700,7 +702,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     DeviceName = vddInfo.DeviceName,
                     Width = vddInfo.Width,
                     Height = vddInfo.Height,
-                    RefreshRate = vddInfo.RefreshRate > 0 ? vddInfo.RefreshRate : reqHz,
+                    RefreshRate = displayHz,
                     TransportRoute = transportRoute,
                     StartedAtUtc = DateTime.UtcNow
                 };

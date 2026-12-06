@@ -26,8 +26,10 @@ class OsmiumConstants {
 
   /// Frame-rate choices supported by the Windows host.
   static const int minStreamFps = 10;
-  static const int maxStreamFps = 240;
-  static const List<int> fpsPresets = [30, 60, 90, 120, 144, 165, maxStreamFps];
+  static const int maxStreamWidth = 8192;
+  static const int maxStreamHeight = 4320;
+  static const int maxStreamFps = 460;
+  static const List<int> fpsPresets = [30, 60, 90, 120, 144, 165, 240, 360, maxStreamFps];
 }
 
 /// Mirrors Windows `Osmium.Core.Models.OsmiumErrorCode`.

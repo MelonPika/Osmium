@@ -626,6 +626,8 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
       (1920, 1080, '1080P'),
       (2560, 1440, '2K'),
       (3840, 2160, '4K'),
+      (5120, 2880, '5K'),
+      (7680, 4320, '8K'),
     ];
     const fps = OsmiumConstants.fpsPresets;
 

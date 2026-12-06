@@ -671,7 +671,7 @@ public sealed partial class RemoteSessionWindow : Window
 
     private void PopulateFpsMenu()
     {
-        int[] options = [OsmiumSettings.FollowHostFps, OsmiumSettings.LocalDisplayFps, 30, 60, 90, 120, 144, 165, 240];
+        int[] options = [OsmiumSettings.FollowHostFps, OsmiumSettings.LocalDisplayFps, .. OsmiumSettings.StreamFpsPresets];
         MenuSubFps.Items.Clear();
         foreach (int fps in options.Append(_fpsPreference).Distinct())
         {
@@ -681,7 +681,7 @@ public sealed partial class RemoteSessionWindow : Window
                 {
                     OsmiumSettings.FollowHostFps => LocalizationService.GetString("Set_FpsFollowHost"),
                     OsmiumSettings.LocalDisplayFps => LocalizationService.GetString("Set_FpsLocalDisplay"),
-                    _ => $"{fps} FPS"
+                    _ => LocalizationService.Format("Settings_FrameRateFmt", fps)
                 },
                 GroupName = "FpsGroup",
                 Tag = fps,

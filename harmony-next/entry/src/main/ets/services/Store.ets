@@ -3,6 +3,9 @@ import { common } from '@kit.AbilityKit';
 import { AccountSession, Device, DeviceJson, HistoryEntry } from '../models/Models';
 
 export class Store {
+  static readonly maxStreamFps: number = 460;
+  static readonly resolutionPresets: string[] = ['720p', '1080p', '2K', '4K', '5K', '8K'];
+  static readonly fpsPresets: string[] = ['30', '60', '90', '120', '144', '165', '240', '360', '460'];
   private static pref: preferences.Preferences | null = null;
 
   static init(context: common.UIAbilityContext): void {

@@ -20,17 +20,18 @@
 #include <vector>
 
 #include "OsmiumVddShared.h"
+#include "../osmium-engine/include/VideoStreamLimits.h"
 
 using Microsoft::WRL::ComPtr;
 
 namespace
 {
     constexpr uint32_t kMinWidth = 320;
-    constexpr uint32_t kMaxWidth = 7680;
+    constexpr uint32_t kMaxWidth = osmium::video::kMaxStreamWidth;
     constexpr uint32_t kMinHeight = 320;
-    constexpr uint32_t kMaxHeight = 4320;
+    constexpr uint32_t kMaxHeight = osmium::video::kMaxStreamHeight;
     constexpr uint32_t kMinRefreshHz = 30;
-    constexpr uint32_t kMaxRefreshHz = 240;
+    constexpr uint32_t kMaxRefreshHz = osmium::video::kMaxStreamFps;
     constexpr uint32_t kDefaultLeaseMs = 20000;
     constexpr uint32_t kMinLeaseMs = 5000;
     constexpr uint32_t kMaxLeaseMs = 120000;

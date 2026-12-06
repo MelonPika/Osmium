@@ -760,7 +760,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final s = app.settings;
     final save = app.updateSettings;
     final selected = (s.desiredWidth, s.desiredHeight);
-    const presets = [(1280, 720), (1920, 1080), (2560, 1440), (3840, 2160)];
+    const presets = [(1280, 720), (1920, 1080), (2560, 1440), (3840, 2160), (5120, 2880), (7680, 4320)];
     final rates = {...OsmiumConstants.fpsPresets, s.desiredFps}.toList()
       ..sort();
     final rec = OsmiumSettings.recommendedBitrateKbps(
@@ -1021,7 +1021,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (parsed == null ||
         parsed < OsmiumConstants.minStreamFps ||
         parsed > OsmiumConstants.maxStreamFps) {
-      OsmiumToast.show(context, '请输入 10–240 FPS');
+      OsmiumToast.show(context, '请输入${OsmiumConstants.minStreamFps}–${OsmiumConstants.maxStreamFps} FPS');
       return;
     }
     await app.updateSettings(app.settings.copyWith(desiredFps: parsed));

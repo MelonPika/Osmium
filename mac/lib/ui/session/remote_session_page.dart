@@ -10,6 +10,7 @@ import 'package:macos_glass/macos_glass.dart' show GlassMenuItem, showGlassMenu;
 import 'package:macos_ui/macos_ui.dart';
 
 import '../../core/models/host_status.dart';
+import '../../core/constants/osmium_constants.dart';
 import '../../core/models/osmium_settings.dart';
 import '../../core/models/remote_session_profile.dart';
 import '../../services/session/remote_session_controller.dart';
@@ -403,12 +404,14 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           (1920, 1080),
           (2560, 1440),
           (3840, 2160),
+          (5120, 2880),
+          (7680, 4320),
         ])
           _item(
             '${s.desiredHeight == h ? '✓ ' : ''}$w×$h',
             () => _settings(s.copyWith(desiredWidth: w, desiredHeight: h)),
           ),
-        for (final fps in [30, 60, 120, 240])
+        for (final fps in OsmiumConstants.fpsPresets)
           _item(
             '${s.desiredFps == fps ? '✓ ' : ''}$fps FPS',
             () => _settings(s.copyWith(desiredFps: fps)),

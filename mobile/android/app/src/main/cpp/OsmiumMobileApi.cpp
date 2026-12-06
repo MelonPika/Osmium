@@ -1234,6 +1234,7 @@ extern "C"
         ctx->config = *cfg;
 
 #if defined(__ANDROID__)
+        ctx->decoder.SetRequestedFps(cfg->desiredFps);
         ANativeWindow* win = AcquireSurfaceById(surfaceHandleId);
         if (win)
         {
@@ -1601,6 +1602,9 @@ extern "C"
     {
         if (!session) return;
         auto* ctx = static_cast<MobileSessionContext*>(session);
+#if defined(__ANDROID__)
+        ctx->decoder.SetRequestedFps(fps);
+#endif
         osmium::proto::ControlVideoParamsPayload pkt{};
         pkt.targetWidth = w;
         pkt.targetHeight = h;

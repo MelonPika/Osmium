@@ -254,9 +254,13 @@ public sealed class OsmiumSettings
 
     public const string FixedSignalingServerUrl = "wss://api.osmiumremote.org";
     public const int MinStreamFps = 10;
-    public const int MaxStreamFps = 240;
+    public const int MaxStreamWidth = 8192;
+    public const int MaxStreamHeight = 4320;
+    public const int MaxStreamFps = 460;
     public const int FollowHostFps = -1;
     public const int LocalDisplayFps = -2;
+    public static IReadOnlyList<int> StreamFpsPresets { get; } =
+        Array.AsReadOnly<int>([30, 60, 90, 120, 144, 165, 240, 360, MaxStreamFps]);
 
     public static int ResolveStreamFps(int preference, int localHz = 0, int hostHz = 0)
     {

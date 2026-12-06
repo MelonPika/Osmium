@@ -1,4 +1,5 @@
 #include "WaylandCapture.h"
+#include "VideoStreamLimits.h"
 
 #include <pipewire/pipewire.h>
 #include <spa/param/video/format-utils.h>
@@ -12,7 +13,8 @@
 
 namespace osmium::linux_desktop {
 namespace {
-constexpr uint32_t kMaxFramePixels = 32 * 1024 * 1024;
+constexpr uint64_t kMaxFramePixels = static_cast<uint64_t>(osmium::video::kMaxStreamWidth) *
+                                     osmium::video::kMaxStreamHeight;
 constexpr uint32_t kMaxCursorSize = 256;
 
 class LoopLock {
@@ -140,7 +142,7 @@ struct WaylandCapture::State {
         spa_video_info_raw format{};
         if (spa_format_video_raw_parse(param, &format) < 0 || format.size.width < 2 || format.size.height < 2 ||
             format.size.width > 16384 || format.size.height > 16384 ||
-            format.size.width * format.size.height > kMaxFramePixels) return;
+            static_cast<uint64_t>(format.size.width) * format.size.height > kMaxFramePixels) return;
         stream.display.width = format.size.width;
         stream.display.height = format.size.height;
         stream.frame.pixels.clear();

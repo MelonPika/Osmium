@@ -2,6 +2,7 @@
 #include "MobileTransport.h"
 #include "PulseStream.h"
 #include "LinuxDesktop.h"
+#include "VideoStreamLimits.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -25,6 +26,7 @@ extern "C" {
 #include <thread>
 
 namespace proto = osmium::proto;
+namespace video = osmium::video;
 using namespace osmium::mobile;
 using namespace osmium::linux_desktop;
 
@@ -69,18 +71,19 @@ VideoProfile ChooseProfile(const DisplayInfo& display, const CaptureLimits& limi
     const auto cap = [](int a, int b, int limit) {
         return std::min({a > 0 ? a : limit, b > 0 ? b : limit, limit});
     };
-    const int maxWidth = cap(limits.width, request.desiredWidth, relay ? 1920 : 3840);
-    const int maxHeight = cap(limits.height, request.desiredHeight, relay ? 1080 : 2160);
-    const double scale = std::min({1.0, static_cast<double>(maxWidth) / display.width,
-                                static_cast<double>(maxHeight) / display.height});
-    int codec = limits.codec > 0 ? limits.codec : request.codecPreference;
+    const int targetFps = std::max(10, cap(limits.fps, request.desiredFps > 0 ? request.desiredFps : 30,
+                                          relay ? 60 : video::kMaxStreamFps));
+    auto mode = video::FitVideoMode({display.width, display.height, targetFps},
+                                    relay ? 1920 : video::kMaxStreamWidth, relay ? 1080 : video::kMaxStreamHeight);
+    mode = video::FitVideoMode(mode, limits.width, limits.height);
+    mode = video::FitVideoMode(mode, request.desiredWidth, request.desiredHeight);
+    const int codec = limits.codec > 0 ? limits.codec : request.codecPreference;
     return {
-        std::max(2, static_cast<int>(display.width * scale) & ~1),
-        std::max(2, static_cast<int>(display.height * scale) & ~1),
-        std::max(10, cap(limits.fps, request.desiredFps > 0 ? request.desiredFps : 30, 60)),
+        mode.width, mode.height, mode.fps,
         std::max(250, cap(limits.bitrate, request.desiredBitrateKbps > 0 ? request.desiredBitrateKbps : 8000,
-                          relay ? 8000 : 40000)),
-        codec == static_cast<int>(proto::VideoCodecId::HEVC)
+                          relay ? 8000 : 500000)),
+        codec == static_cast<int>(proto::VideoCodecId::HEVC) ||
+            (codec == 0 && (mode.width > 4096 || mode.height > 4096))
     };
 }
 
@@ -211,9 +214,17 @@ public:
 
 private:
     bool ConfigureVideo(const VideoProfile& profile) {
-        if (profile_ == profile) return true;
-        if (!encoder_.Open(profile)) return false;
-        profile_ = profile;
+        if (requestedProfile_ == profile) return true;
+        video::VideoMode mode{profile.width, profile.height, profile.fps};
+        auto candidate = profile;
+        if (!video::OpenVideoMode(mode, [&](const video::VideoMode& size) {
+            candidate.width = size.width;
+            candidate.height = size.height;
+            candidate.fps = size.fps;
+            return encoder_.Open(candidate);
+        })) return false;
+        requestedProfile_ = profile;
+        profile_ = candidate;
         return true;
     }
 
@@ -248,6 +259,7 @@ private:
     int displayIndex_ = 0;
     VideoEncoder encoder_;
     VideoProfile profile_{};
+    VideoProfile requestedProfile_{};
     std::atomic<bool> forceKey_{true};
     uint64_t lastKeyRequest_ = 0;
     uint32_t frameId_ = 0;
@@ -358,7 +370,7 @@ void Host::RunVideo() {
             withCursor = withCursor_;
             requested = ChooseProfile(displays_[displayIndex], limits_, request_, relay);
         }
-        const bool changed = displayIndex != lastDisplay || route != lastRoute || requested != profile_;
+        const bool changed = displayIndex != lastDisplay || route != lastRoute || requested != requestedProfile_;
         if (!ConfigureVideo(requested)) break;
         if (refresh || changed) {
             SendStatus(displayIndex, route);

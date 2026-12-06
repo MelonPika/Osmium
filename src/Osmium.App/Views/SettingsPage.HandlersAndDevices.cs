@@ -152,12 +152,12 @@ public sealed partial class SettingsPage : Page
         var wBox = new NumberBox
         {
             Header = LocalizationService.GetString("Set_CustomResWidth"), Value = initW, Minimum = 256,
-            Maximum = 8192
+            Maximum = OsmiumSettings.MaxStreamWidth
         };
         var hBox = new NumberBox
         {
             Header = LocalizationService.GetString("Set_CustomResHeight"), Value = initH, Minimum = 144,
-            Maximum = 4320
+            Maximum = OsmiumSettings.MaxStreamHeight
         };
         var panel = new StackPanel { Spacing = 10 };
         panel.Children.Add(wBox);
@@ -176,8 +176,8 @@ public sealed partial class SettingsPage : Page
 
         if (await dlg.ShowAsync() == ContentDialogResult.Primary)
         {
-            int w = double.IsNaN(wBox.Value) ? initW : Math.Clamp((int)wBox.Value, 256, 8192);
-            int h = double.IsNaN(hBox.Value) ? initH : Math.Clamp((int)hBox.Value, 144, 4320);
+            int w = Math.Clamp(double.IsNaN(wBox.Value) ? initW : (int)wBox.Value, 256, OsmiumSettings.MaxStreamWidth);
+            int h = Math.Clamp(double.IsNaN(hBox.Value) ? initH : (int)hBox.Value, 144, OsmiumSettings.MaxStreamHeight);
             s.TargetWidth = w & ~1;
             s.TargetHeight = h & ~1;
 

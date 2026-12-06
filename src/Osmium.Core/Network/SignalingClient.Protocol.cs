@@ -65,9 +65,9 @@ public sealed partial class SignalingClient : IDisposable
 
         return new ExtendedDisplaySpec
         {
-            Width = Math.Clamp(ReadInt("width", 1920), 320, 7680) & ~1,
-            Height = Math.Clamp(ReadInt("height", 1080), 320, 4320) & ~1,
-            RefreshRate = Math.Clamp(ReadInt("refreshRate", ReadInt("refreshHz", 60)), 30, 240),
+            Width = Math.Clamp(ReadInt("width", 1920), 320, OsmiumSettings.MaxStreamWidth) & ~1,
+            Height = Math.Clamp(ReadInt("height", 1080), 320, OsmiumSettings.MaxStreamHeight) & ~1,
+            RefreshRate = Math.Clamp(ReadInt("refreshRate", ReadInt("refreshHz", 60)), 30, OsmiumSettings.MaxStreamFps),
             PhysicalWidthMm = Math.Clamp(ReadInt("physicalWidthMm", 0), 0, 1500),
             PhysicalHeightMm = Math.Clamp(ReadInt("physicalHeightMm", 0), 0, 1000),
             InviteId = spec.TryGetProperty("inviteId", out var iid) && iid.ValueKind == JsonValueKind.String

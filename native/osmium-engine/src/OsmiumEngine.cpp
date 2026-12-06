@@ -5,6 +5,7 @@
 #include "VideoDecodeGate.h"
 #include "VideoKeyframeRepair.h"
 #include "WanVideoPolicy.h"
+#include "VideoStreamLimits.h"
 #include "OsmiumFec.h"
 #include "OsmiumTransport.h"
 #include "DriverSetupHelper.h"
@@ -251,14 +252,13 @@ namespace
     HostVideoSettings ApplyHostVideoLimits(const OsmiumHostConfig& config, HostVideoSettings settings,
                                            int32_t route)
     {
-        constexpr int32_t supportedMaxFps = 240;
         constexpr int32_t supportedRelayMaxBitrateKbps = 16000;
         const int32_t supportedMaxBitrateKbps =
             route == static_cast<int32_t>(TransportRoute::CloudRelay)
                 ? std::clamp(config.relayMaxBitrateKbps > 0 ? config.relayMaxBitrateKbps : supportedRelayMaxBitrateKbps,
                              500, supportedRelayMaxBitrateKbps)
                 : 500000;
-        const int32_t maxFps = std::clamp(config.maxFps > 0 ? config.maxFps : supportedMaxFps, 10, supportedMaxFps);
+        const int32_t maxFps = std::clamp(config.maxFps > 0 ? config.maxFps : video::kMaxStreamFps, 10, video::kMaxStreamFps);
         const int32_t maxBitrateKbps = std::clamp(
             config.maxBitrateKbps > 0 ? config.maxBitrateKbps : supportedMaxBitrateKbps, 500, supportedMaxBitrateKbps);
 
@@ -1285,6 +1285,7 @@ namespace
         ctx->audio.SetVirtualDevices(&ctx->virtualUsb);
 
         int32_t activeFps = 60;
+        int32_t lastRequestedEncoderFps = activeFps;
         int32_t configuredBitrateKbps = 20000;
         int32_t effectiveBitrateKbps = 20000;
         int32_t previousRoute = ctx->transport->GetTransportRoute();
@@ -1412,6 +1413,11 @@ namespace
             orientBox(hostMaxW, hostMaxH);
             maxW = limitAxis(maxW, hostMaxW);
             maxH = limitAxis(maxH, hostMaxH);
+            int streamMaxW = video::kMaxStreamWidth;
+            int streamMaxH = video::kMaxStreamHeight;
+            orientBox(streamMaxW, streamMaxH);
+            maxW = limitAxis(maxW, streamMaxW);
+            maxH = limitAxis(maxH, streamMaxH);
             int outFps = settings.fps;
             const int hostRefreshHz = ctx->capture.GetRefreshRate();
             if (ctx->capture.HasDesktopDuplication() && hostRefreshHz >= 24 && outFps > hostRefreshHz)
@@ -1435,10 +1441,15 @@ namespace
                 maxH > 0 ? static_cast<double>(maxH) / capH : 1.0});
             const int outW = std::max(2, static_cast<int>(capW * scale) & ~1);
             const int outH = std::max(2, static_cast<int>(capH * scale) & ~1);
-            if (!ctx->encoder.Initialize(capW, capH, outW, outH, outFps, openBitrateKbps, codecPref,
-                                         ctx->config.encoderPreference, effectiveHdr, settings.yuv444, captureDevice,
-                                         ctx->preferredEncoderGpuId, allowGpuEncoderInput && !effectiveHdr,
-                                         isWanOrRelay))
+            video::VideoMode mode{outW, outH, outFps};
+            const bool opened = video::OpenVideoMode(mode, [&](const video::VideoMode& candidate)
+            {
+                return ctx->encoder.Initialize(capW, capH, candidate.width, candidate.height, candidate.fps,
+                                               openBitrateKbps, codecPref, ctx->config.encoderPreference,
+                                               effectiveHdr, settings.yuv444, captureDevice, ctx->preferredEncoderGpuId,
+                                               allowGpuEncoderInput && !effectiveHdr, isWanOrRelay);
+            });
+            if (!opened)
             {
                 pipelineFailReason = ctx->encoder.GetLastErrorCode();
                 if (pipelineFailReason.empty()) pipelineFailReason = "HOST_ENCODER_INIT_FAILED";
@@ -1451,10 +1462,11 @@ namespace
             if (isWanP2p && (!pipelineInitialized || nextWanProfile != activeWanProfile))
             {
                 OSM_LOG_INFO("WAN stream profile: %dx%d @ %d fps, target %d kbps",
-                             ctx->encoder.GetOutWidth(), ctx->encoder.GetOutHeight(), outFps, openBitrateKbps);
+                             ctx->encoder.GetOutWidth(), ctx->encoder.GetOutHeight(), mode.fps, openBitrateKbps);
             }
             activeWanProfile = nextWanProfile;
-            activeFps = outFps;
+            lastRequestedEncoderFps = outFps;
+            activeFps = mode.fps;
             configuredBitrateKbps = settings.bitrateKbps;
             effectiveBitrateKbps = openBitrateKbps;
             pipelineInitialized = true;
@@ -2117,7 +2129,7 @@ namespace
                     {
                         nextEffectiveFps = std::min(nextEffectiveFps, video::kWanVideoProfiles[activeWanProfile].fps);
                     }
-                    if (nextEffectiveFps != activeFps)
+                    if (nextEffectiveFps != lastRequestedEncoderFps)
                     {
                         ctx->reconfigNeeded.store(true);
                     }
@@ -4940,8 +4952,8 @@ OSMIUM_API int32_t Osmium_ProbeCapabilities(OsmiumCapabilities* outCaps)
 {
     if (!outCaps) return 0;
     memset(outCaps, 0, sizeof(*outCaps));
-    outCaps->maxWidth = 7680;
-    outCaps->maxHeight = 4320;
+    outCaps->maxWidth = video::kMaxStreamWidth;
+    outCaps->maxHeight = video::kMaxStreamHeight;
 
     std::string chosenEnc;
     std::string chosenDec;

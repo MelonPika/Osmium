@@ -143,6 +143,8 @@ class _MeTabState extends ConsumerState<MeTab> {
     ('1080p', 1920, 1080),
     ('2K', 2560, 1440),
     ('4K', 3840, 2160),
+    ('5K', 5120, 2880),
+    ('8K', 7680, 4320),
   ];
 
   static const _fpsList = OsmiumConstants.fpsPresets;

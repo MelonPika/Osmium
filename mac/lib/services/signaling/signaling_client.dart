@@ -134,9 +134,9 @@ class ExtendedDisplaySpec {
         ? (raw['refreshRate'] as num).toInt()
         : readInt('refreshHz', 60);
     return ExtendedDisplaySpec(
-      width: readInt('width', 1920).clamp(320, 7680) & ~1,
-      height: readInt('height', 1080).clamp(320, 4320) & ~1,
-      refreshRate: rawHz.clamp(30, 240),
+      width: readInt('width', 1920).clamp(320, OsmiumConstants.maxStreamWidth) & ~1,
+      height: readInt('height', 1080).clamp(320, OsmiumConstants.maxStreamHeight) & ~1,
+      refreshRate: rawHz.clamp(30, OsmiumConstants.maxStreamFps),
       physicalWidthMm: readInt('physicalWidthMm', 0).clamp(0, 1500),
       physicalHeightMm: readInt('physicalHeightMm', 0).clamp(0, 1000),
       inviteId: (raw['inviteId'] ?? '').toString(),
@@ -144,9 +144,9 @@ class ExtendedDisplaySpec {
   }
 
   Map<String, dynamic> toJson() => {
-    'width': width.clamp(320, 7680) & ~1,
-    'height': height.clamp(320, 4320) & ~1,
-    'refreshRate': refreshRate.clamp(30, 240),
+    'width': width.clamp(320, OsmiumConstants.maxStreamWidth) & ~1,
+    'height': height.clamp(320, OsmiumConstants.maxStreamHeight) & ~1,
+    'refreshRate': refreshRate.clamp(30, OsmiumConstants.maxStreamFps),
     if (physicalWidthMm > 0)
       'physicalWidthMm': physicalWidthMm.clamp(0, 1500),
     if (physicalHeightMm > 0)

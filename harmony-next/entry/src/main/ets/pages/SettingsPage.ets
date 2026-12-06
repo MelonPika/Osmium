@@ -146,7 +146,7 @@ struct SettingsPage {
               title: '分辨率',
               value: this.resolution,
               isDark: this.isDark,
-              onTap: () => this.choose(['720p', '1080p', '2K', '4K'], this.indexOf(['720p', '1080p', '2K', '4K'], this.resolution), (value: string) => {
+              onTap: () => this.choose(Store.resolutionPresets, this.indexOf(Store.resolutionPresets, this.resolution), (value: string) => {
                 this.resolution = value;
                 Store.setString('resolution', value);
               })
@@ -157,7 +157,7 @@ struct SettingsPage {
               value: Math.round(this.fps).toString() + ' FPS',
               isDark: this.isDark,
               onTap: () => {
-                const options = ['30', '60', '90', '120', '144'];
+                const options = Store.fpsPresets;
                 this.choose(options, this.indexOf(options, Math.round(this.fps).toString()), (value: string) => {
                   const parsed = Number(value);
                   this.fps = Number.isNaN(parsed) ? 60 : parsed;
@@ -235,7 +235,7 @@ struct SettingsPage {
               valueText: Math.round(this.fps).toString() + ' FPS',
               value: this.fps,
               minValue: 24,
-              maxValue: 165,
+              maxValue: Store.maxStreamFps,
               step: 1,
               accent: C.brand,
               isDark: this.isDark,
