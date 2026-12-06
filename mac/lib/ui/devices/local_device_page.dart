@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
@@ -472,6 +473,9 @@ class _ExtendedDisplayCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Virtual extended displays are a macOS feature; showing the macOS copy on
+    // Linux only confuses the user, so the card is omitted there.
+    if (Platform.isLinux) return const SizedBox.shrink();
     final active = host.activeExtendedDisplays;
     final supported = host.isVirtualDisplaySupported;
     final secondary = OsmiumMacTheme.secondaryText(context);

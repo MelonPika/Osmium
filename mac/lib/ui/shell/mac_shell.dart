@@ -45,6 +45,7 @@ class MacShell extends ConsumerStatefulWidget {
 
 class _MacShellState extends ConsumerState<MacShell>
     with WidgetsBindingObserver {
+  final ScrollController _sideScrollController = ScrollController();
   ShellDestination _destination = ShellDestination.localDevice;
   bool _sessionOpen = false;
   StreamSubscription<void>? _unreachableSub;
@@ -91,6 +92,7 @@ class _MacShellState extends ConsumerState<MacShell>
 
   @override
   void dispose() {
+    _sideScrollController.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _unreachableSub?.cancel();
     _announcementsSub?.cancel();
@@ -425,7 +427,12 @@ class _MacShellState extends ConsumerState<MacShell>
         listenable: host,
         child: MacosWindow(
           disableWallpaperTinting: widget.disableWallpaperTinting,
-          sidebar: Sidebar(
+          // Linux: macos_ui clears this region with BlendMode.clear so the
+          // macOS vibrancy layer shows through; there is no such layer here,
+          // so the sidebar is composed inside the window instead.
+          sidebar: Platform.isLinux
+              ? null
+              : Sidebar(
             decoration: widget.disableWallpaperTinting
                 ? BoxDecoration(color: MacosTheme.of(context).canvasColor)
                 : null,
@@ -446,7 +453,41 @@ class _MacShellState extends ConsumerState<MacShell>
           ),
           child: Column(
             children: [
-              Expanded(child: _buildPage()),
+              Expanded(
+                child: Platform.isLinux
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(
+                            width: 232,
+                            child: ColoredBox(
+                              color: MacosTheme.of(context).canvasColor,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  const _SidebarBrand(),
+                                  Expanded(
+                                    child: _SidebarList(
+                                      scrollController: _sideScrollController,
+                                      peers: peers,
+                                      destination: _destination,
+                                      onSelect: _navigate,
+                                    ),
+                                  ),
+                                  _SidebarFooter(
+                                    destination: _destination,
+                                    onSelect: _navigate,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          Container(width: 1, color: MacosTheme.of(context).dividerColor),
+                          Expanded(child: _buildPage()),
+                        ],
+                      )
+                    : _buildPage(),
+              ),
               ListenableBuilder(
                 listenable: Listenable.merge([
                   host,
