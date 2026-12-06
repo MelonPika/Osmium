@@ -37,7 +37,7 @@ jobs:
       matrix: ${{ steps.meta.outputs.matrix }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 1
 
@@ -91,53 +91,23 @@ jobs:
       TARGET_RID: ${{ matrix.rid }}
       TARGET_ARCH: ${{ matrix.rid == 'win-arm64' && 'arm64' || 'x64' }}
       TARGET_PLATFORM: ${{ matrix.rid == 'win-arm64' && 'ARM64' || 'x64' }}
-      WDK_PKG: ${{ matrix.rid == 'win-arm64' && 'microsoft.windows.wdk.arm64' || 'microsoft.windows.wdk.x64' }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Prepare FFmpeg SDK
         shell: pwsh
         run: |
           & scripts/setup-ffmpeg.ps1 -Arch $env:TARGET_ARCH
 
-      - name: Ensure WDK libraries for OsmiumVdd
-        id: wdk
-        shell: pwsh
-        run: |
-          $kitRoot = "C:\Program Files (x86)\Windows Kits\10"
-          $wdfLib = Join-Path $kitRoot "Lib\wdf\umdf\$($env:TARGET_ARCH)\2.25\WdfDriverStubUm.lib"
-          $iddLib = Join-Path $kitRoot "Lib\10.0.26100.0\um\$($env:TARGET_ARCH)\iddcx\1.4\iddcxstub.lib"
-          $inf2cat = Join-Path $kitRoot "bin\10.0.26100.0\x86\Inf2Cat.exe"
-          if ((Test-Path $wdfLib) -and (Test-Path $iddLib) -and (Test-Path $inf2cat)) {
-              Write-Output "Using preinstalled WDK at $kitRoot"
-              "wdk_root=$kitRoot" >> $env:GITHUB_OUTPUT
-              exit 0
-          }
-
-          $wdkVer = "10.0.26100.6584"
-          $pkg = $env:WDK_PKG
-          $url = "https://api.nuget.org/v3-flatcontainer/$pkg/$wdkVer/$pkg.$wdkVer.nupkg"
-          $zipPath = Join-Path $env:RUNNER_TEMP "wdk-$($env:TARGET_ARCH).zip"
-          $extractDir = Join-Path $env:RUNNER_TEMP "wdk-$($env:TARGET_ARCH)"
-          Write-Output "Downloading WDK NuGet package from $url"
-          curl.exe -fSL --retry 3 --retry-delay 5 -o $zipPath $url
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (Test-Path $extractDir) { Remove-Item -Recurse -Force $extractDir }
-          Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
-          $wdkRoot = Join-Path $extractDir "c"
-          "wdk_root=$wdkRoot" >> $env:GITHUB_OUTPUT
-
       - name: Setup MSBuild
-        uses: microsoft/setup-msbuild@v2
+        uses: microsoft/setup-msbuild@v3
         with:
           msbuild-architecture: x64
 
-      - name: Build OsmiumVdd
+      - name: Restore and build OsmiumVdd
         shell: pwsh
-        run: msbuild native\osmium-vdd\OsmiumVdd.vcxproj /m /p:Configuration=$env:BUILD_CONFIGURATION /p:Platform=$env:TARGET_PLATFORM /p:WdkRoot="$($env:WDK_ROOT)"
-        env:
-          WDK_ROOT: ${{ steps.wdk.outputs.wdk_root }}
+        run: msbuild native\osmium-vdd\OsmiumVdd.vcxproj /restore /m /p:Configuration=$env:BUILD_CONFIGURATION /p:Platform=$env:TARGET_PLATFORM
 
       - name: Build OsmiumEngine (SDL3 + Opus + Native Engine)
         shell: pwsh
@@ -185,7 +155,7 @@ jobs:
           }
 
       - name: Upload native build output
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: native-build-${{ matrix.rid }}
           path: native/bin/${{ matrix.rid == 'win-arm64' && 'ARM64' || 'x64' }}/${{ env.BUILD_CONFIGURATION }}
@@ -206,10 +176,10 @@ jobs:
       TARGET_PLATFORM: ${{ matrix.rid == 'win-arm64' && 'ARM64' || 'x64' }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Download native build output
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: native-build-${{ matrix.rid }}
           path: native/bin/${{ matrix.rid == 'win-arm64' && 'ARM64' || 'x64' }}/${{ env.BUILD_CONFIGURATION }}
@@ -217,7 +187,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11
 
       - name: Build Osmium.App
         shell: pwsh
@@ -279,7 +249,7 @@ jobs:
           Write-Output "Build output directory ($($env:TARGET_RID)): $relPath"
 
       - name: Upload app build output
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: app-build-${{ matrix.rid }}
           path: ${{ steps.locate.outputs.output_dir }}
@@ -300,10 +270,10 @@ jobs:
       TARGET_PLATFORM: ${{ matrix.rid == 'win-arm64' && 'ARM64' || 'x64' }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Download app build output
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: app-build-${{ matrix.rid }}
           path: src/Osmium.App/bin/${{ matrix.rid == 'win-arm64' && 'ARM64' || 'x64' }}/${{ env.BUILD_CONFIGURATION }}/net10.0-windows10.0.26100.0/${{ matrix.rid }}
@@ -348,7 +318,7 @@ jobs:
           "- **Generated Installer**: **$newExeName**" >> $env:GITHUB_STEP_SUMMARY
 
       - name: Upload installer artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.meta.outputs.artifact_name }}
           path: installer-staging/*.exe
@@ -363,7 +333,7 @@ jobs:
       matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
     steps:
       - name: Download app build output
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: app-build-${{ matrix.rid }}
           path: portable
@@ -391,7 +361,7 @@ jobs:
           ls -lh "${zip_name}"
 
       - name: Upload portable ZIP artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.pack.outputs.artifact_name }}
           path: Osmium-Portable-*.zip
