@@ -152,6 +152,40 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             return rotation == DXGI_MODE_ROTATION_ROTATE90 || rotation == DXGI_MODE_ROTATION_ROTATE270;
         }
 
+        constexpr DXGI_MODE_ROTATION ResolveDuplicationRotation(
+            DXGI_MODE_ROTATION duplication, DXGI_MODE_ROTATION output, DXGI_MODE_ROTATION desktopMode,
+            UINT frameWidth, UINT frameHeight, UINT desktopWidth, UINT desktopHeight)
+        {
+            auto preferred = duplication == DXGI_MODE_ROTATION_UNSPECIFIED ? output : duplication;
+            if (preferred <= DXGI_MODE_ROTATION_IDENTITY && desktopMode > DXGI_MODE_ROTATION_IDENTITY)
+                preferred = desktopMode;
+
+            // Keep the supported rotation that maps the actual texture to the logical desktop.
+            // The dimensions can distinguish a quarter turn from identity, but not a 90 from a 270.
+            for (const auto rotation : {preferred, output, desktopMode, DXGI_MODE_ROTATION_IDENTITY})
+            {
+                if (rotation < DXGI_MODE_ROTATION_IDENTITY || rotation > DXGI_MODE_ROTATION_ROTATE270)
+                    continue;
+
+                const bool swap = RotationSwapsAxes(rotation);
+                if ((swap ? frameHeight : frameWidth) == desktopWidth &&
+                    (swap ? frameWidth : frameHeight) == desktopHeight)
+                {
+                    return rotation;
+                }
+            }
+            return DXGI_MODE_ROTATION_UNSPECIFIED;
+        }
+
+        static_assert(ResolveDuplicationRotation(DXGI_MODE_ROTATION_IDENTITY, DXGI_MODE_ROTATION_ROTATE90,
+            DXGI_MODE_ROTATION_UNSPECIFIED, 1600, 2560, 2560, 1600) == DXGI_MODE_ROTATION_ROTATE90);
+        static_assert(ResolveDuplicationRotation(DXGI_MODE_ROTATION_UNSPECIFIED, DXGI_MODE_ROTATION_UNSPECIFIED,
+            DXGI_MODE_ROTATION_UNSPECIFIED, 1600, 2560, 2560, 1600) == DXGI_MODE_ROTATION_UNSPECIFIED);
+        static_assert(ResolveDuplicationRotation(DXGI_MODE_ROTATION_ROTATE270, DXGI_MODE_ROTATION_ROTATE270,
+            DXGI_MODE_ROTATION_UNSPECIFIED, 2560, 1600, 2560, 1600) == DXGI_MODE_ROTATION_IDENTITY);
+        static_assert(ResolveDuplicationRotation(DXGI_MODE_ROTATION_ROTATE180, DXGI_MODE_ROTATION_IDENTITY,
+            DXGI_MODE_ROTATION_UNSPECIFIED, 1600, 2560, 1600, 2560) == DXGI_MODE_ROTATION_ROTATE180);
+
         bool ReadDesktopMode(const wchar_t* name, DEVMODEW& mode)
         {
             mode = {};
@@ -1275,20 +1309,22 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
 
         DXGI_OUTDUPL_DESC duplicationDesc{};
         m_Duplication->GetDesc(&duplicationDesc);
-        m_DuplicationRotation = duplicationDesc.Rotation == DXGI_MODE_ROTATION_UNSPECIFIED
-            ? targetDesc.Rotation : duplicationDesc.Rotation;
+        m_ReportedDuplicationRotation = duplicationDesc.Rotation;
+        m_OutputRotation = targetDesc.Rotation;
         const bool hasDesktopMode = ReadDesktopMode(m_DeviceName.c_str(), m_DuplicationDisplayMode);
-        if (hasDesktopMode && m_DuplicationRotation <= DXGI_MODE_ROTATION_IDENTITY &&
-            (m_DuplicationDisplayMode.dmFields & DM_DISPLAYORIENTATION) &&
-            m_DuplicationDisplayMode.dmDisplayOrientation >= DMDO_90 &&
-            m_DuplicationDisplayMode.dmDisplayOrientation <= DMDO_270)
-        {
-            m_DuplicationRotation = static_cast<DXGI_MODE_ROTATION>(
-                m_DuplicationDisplayMode.dmDisplayOrientation + DXGI_MODE_ROTATION_IDENTITY);
-        }
         m_LastDisplayModeCheckMs = NowMillis();
-        m_DesktopRect = hasDesktopMode ? DesktopBounds(m_DuplicationDisplayMode) : targetDesc.DesktopCoordinates;
-        if (!hasDesktopMode) m_DuplicationDisplayMode = {};
+        if (hasDesktopMode)
+        {
+            m_DesktopRect = DesktopBounds(m_DuplicationDisplayMode);
+        }
+        else
+        {
+            m_DuplicationDisplayMode = {};
+            MONITORINFO monitor{};
+            monitor.cbSize = sizeof(monitor);
+            m_DesktopRect = targetDesc.Monitor && GetMonitorInfoW(targetDesc.Monitor, &monitor)
+                ? monitor.rcMonitor : targetDesc.DesktopCoordinates;
+        }
         m_Width = std::max<int>(1, m_DesktopRect.right - m_DesktopRect.left);
         m_Height = std::max<int>(1, m_DesktopRect.bottom - m_DesktopRect.top);
 
@@ -2313,23 +2349,18 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                              m_OutputIsHdr ? 1 : 0, m_SdrWhiteScale);
             }
 
-            const bool swapAxes = RotationSwapsAxes(m_DuplicationRotation);
-            const UINT desktopWidth = swapAxes ? acqDesc.Height : acqDesc.Width;
-            const UINT desktopHeight = swapAxes ? acqDesc.Width : acqDesc.Height;
-            if (m_DuplicationDisplayMode.dmPelsWidth > 0 &&
-                (desktopWidth != m_DuplicationDisplayMode.dmPelsWidth || desktopHeight != m_DuplicationDisplayMode.dmPelsHeight))
+            const auto desktopModeRotation = (m_DuplicationDisplayMode.dmFields & DM_DISPLAYORIENTATION) &&
+                m_DuplicationDisplayMode.dmDisplayOrientation <= DMDO_270
+                ? static_cast<DXGI_MODE_ROTATION>(
+                    m_DuplicationDisplayMode.dmDisplayOrientation + DXGI_MODE_ROTATION_IDENTITY)
+                : DXGI_MODE_ROTATION_UNSPECIFIED;
+            m_DuplicationRotation = ResolveDuplicationRotation(
+                m_ReportedDuplicationRotation, m_OutputRotation, desktopModeRotation,
+                acqDesc.Width, acqDesc.Height, static_cast<UINT>(m_Width), static_cast<UINT>(m_Height));
+            if (m_DuplicationRotation == DXGI_MODE_ROTATION_UNSPECIFIED)
             {
+                m_HasLastFrame = false;
                 return captureGdi(true);
-            }
-            if (desktopWidth > 0 && desktopHeight > 0 &&
-                (desktopWidth != static_cast<UINT>(m_Width) || desktopHeight != static_cast<UINT>(m_Height)))
-            {
-                m_Width = static_cast<int>(desktopWidth);
-                m_Height = static_cast<int>(desktopHeight);
-                m_DesktopRect.right = m_DesktopRect.left + m_Width;
-                m_DesktopRect.bottom = m_DesktopRect.top + m_Height;
-                m_StagingTex.Reset();
-                m_StagingFmt = DXGI_FORMAT_UNKNOWN;
             }
 
             bool outputNv12 = false;
@@ -2371,7 +2402,10 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             }
             else if (bgra)
             {
-                if (!m_StagingTex || m_StagingFmt != DXGI_FORMAT_B8G8R8A8_UNORM)
+                D3D11_TEXTURE2D_DESC stagingDesc{};
+                if (m_StagingTex) m_StagingTex->GetDesc(&stagingDesc);
+                if (stagingDesc.Format != acqDesc.Format || stagingDesc.Width != acqDesc.Width ||
+                    stagingDesc.Height != acqDesc.Height)
                 {
                     m_StagingTex.Reset();
                     D3D11_TEXTURE2D_DESC stDesc{};
