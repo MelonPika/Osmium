@@ -93,7 +93,7 @@ namespace osmium
 
         static std::wstring GetInputAgentPipeName(DWORD sessionId);
         static bool RequestServiceEnsureInputAgent(DWORD timeoutMs = 2000);
-        static bool WakeDisplay();
+        static bool WakeDisplay(bool forcePulse = false);
 
     private:
         bool EnsureSoftwareSasPolicyEnabled();

@@ -133,15 +133,45 @@ namespace
     public:
         explicit ScopedDisplayKeepAlive(bool active) : m_Active(active)
         {
-            if (m_Active)
+            if (!m_Active) return;
+
+            REASON_CONTEXT ctx{};
+            ctx.Version = POWER_REQUEST_CONTEXT_VERSION;
+            ctx.Flags = POWER_REQUEST_CONTEXT_SIMPLE_STRING;
+            ctx.Reason.SimpleReasonString = const_cast<wchar_t*>(L"Osmium remote host session");
+            m_PowerRequest = PowerCreateRequest(&ctx);
+            if (m_PowerRequest != INVALID_HANDLE_VALUE && m_PowerRequest != nullptr)
             {
-                SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
+                m_SystemSet = (PowerSetRequest(m_PowerRequest, PowerRequestSystemRequired) != FALSE);
+                m_DisplaySet = (PowerSetRequest(m_PowerRequest, PowerRequestDisplayRequired) != FALSE);
+                if (m_DisplaySet)
+                {
+                    return;
+                }
+                if (m_SystemSet)
+                {
+                    PowerClearRequest(m_PowerRequest, PowerRequestSystemRequired);
+                    m_SystemSet = false;
+                }
+                CloseHandle(m_PowerRequest);
+                m_PowerRequest = INVALID_HANDLE_VALUE;
             }
+
+            m_ExecutionFallback = true;
+            SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
         }
 
         ~ScopedDisplayKeepAlive()
         {
-            if (m_Active)
+            if (!m_Active) return;
+            if (m_PowerRequest != INVALID_HANDLE_VALUE && m_PowerRequest != nullptr)
+            {
+                if (m_DisplaySet) PowerClearRequest(m_PowerRequest, PowerRequestDisplayRequired);
+                if (m_SystemSet) PowerClearRequest(m_PowerRequest, PowerRequestSystemRequired);
+                CloseHandle(m_PowerRequest);
+                m_PowerRequest = INVALID_HANDLE_VALUE;
+            }
+            if (m_ExecutionFallback)
             {
                 SetThreadExecutionState(ES_CONTINUOUS);
             }
@@ -152,6 +182,10 @@ namespace
 
     private:
         bool m_Active = false;
+        HANDLE m_PowerRequest = INVALID_HANDLE_VALUE;
+        bool m_SystemSet = false;
+        bool m_DisplaySet = false;
+        bool m_ExecutionFallback = false;
     };
 
     bool g_Initialized = false;
@@ -1417,8 +1451,9 @@ namespace
         ScopedHighResTimer hiResTimer;
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
         const bool physicalDisplay = !ctx->isExtendedDisplay;
-        ScopedDisplayKeepAlive displayKeepAlive(physicalDisplay);
-        if (physicalDisplay) HostSystemAgent::WakeDisplay();
+        const bool wakeDisplayEnabled = physicalDisplay && (ctx->config.wakeDisplayOnConnect != 0);
+        ScopedDisplayKeepAlive displayKeepAlive(wakeDisplayEnabled);
+        if (wakeDisplayEnabled) HostSystemAgent::WakeDisplay(false);
         ctx->injector.SetVirtualDevices(&ctx->virtualUsb);
         ctx->audio.SetVirtualDevices(&ctx->virtualUsb);
 
@@ -1638,15 +1673,16 @@ namespace
         {
             if (ctx->stopFlag.load() || !ctx->transport->IsConnected()) return;
             const uint64_t nowMs = NowMillis();
-            const bool allowWakeRetry = physicalDisplay &&
+            const bool allowWakeRetry = wakeDisplayEnabled &&
                 (pipelineFailReason == "HOST_CAPTURE_INIT_FAILED") &&
                 nowMs < (lockedAtStartup ? startupDeadline : wakeDeadline);
             if ((lockedAtStartup && nowMs < startupDeadline) || allowWakeRetry)
             {
                 ++startupRetryCount;
-                if (physicalDisplay && startupRetryCount == 2)
+                if (wakeDisplayEnabled && pipelineFailReason == "HOST_CAPTURE_INIT_FAILED" &&
+                    (startupRetryCount == 1 || startupRetryCount == 3))
                 {
-                    HostSystemAgent::WakeDisplay();
+                    HostSystemAgent::WakeDisplay(true);
                 }
                 Sleep(250);
                 continue;
@@ -2314,8 +2350,8 @@ namespace
                 }
                 if (desktopChanged)
                 {
-                    if (physicalDisplay && curLocked)
-                        HostSystemAgent::WakeDisplay();
+                    if (wakeDisplayEnabled && curLocked)
+                        HostSystemAgent::WakeDisplay(false);
                     OSM_LOG_INFO("Host desktop state: sessionLocked=%d secureDesktop=%d",
                                  curLocked ? 1 : 0, curSecure ? 1 : 0);
                     NotifyHostStatusDirty(ctx);
