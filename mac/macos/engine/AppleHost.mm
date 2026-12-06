@@ -505,6 +505,8 @@ struct Host {
     bool hostHdrEnabled = false;
     bool hdrActive = false;
     bool hdrFallback = false;
+    bool lowLatencyActive = false;
+    bool lowLatencyFallback = false;
     proto::AuthRequestPayload profile;
     std::array<int, 256> keys;
     std::mutex gamepadMutex;
@@ -520,7 +522,8 @@ struct Host {
     std::atomic<bool> stop{false};
     std::atomic<int32_t> status{0}; // starting, streaming, ended (-1), capture error (-2)
     std::atomic<bool> forceKey{true};
-    dispatch_queue_t samples = dispatch_queue_create("osmium.host.capture", DISPATCH_QUEUE_SERIAL);
+    dispatch_queue_t samples = dispatch_queue_create("osmium.host.capture",
+        dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0));
     dispatch_queue_t audioSamples = dispatch_queue_create("osmium.host.audio", DISPATCH_QUEUE_SERIAL);
     std::atomic<MobileTransport*> audioTransport{nullptr};
     std::atomic<int> audioBitrate{128};
@@ -539,6 +542,13 @@ struct Host {
     VTCompressionSessionRef encoder = nullptr;
     CVPixelBufferRef lastImage = nullptr; // sample queue only
     CMTime lastPts = kCMTimeInvalid;
+    CMTime pendingPts = kCMTimeInvalid;
+    bool hasPendingFrame = false; // sample queue only
+    static constexpr int maxEncodesInFlight = 2;
+    std::atomic<int> encodesInFlight{0};
+    std::atomic<int> emptyOutputs{0};
+    std::atomic<bool> pendingEncode{false};
+    std::atomic<bool> encoderClosing{false};
     std::mutex frameMutex;
     std::mutex auxMutex;
     std::deque<std::vector<uint8_t>> auxPackets;
@@ -577,6 +587,7 @@ struct Host {
     ~Host() {
         stop.store(true);
         if (worker.joinable()) worker.join();
+        dispatch_sync(samples, ^{});
         if (audioEncoder) opus_encoder_destroy(audioEncoder);
         mbedtls_platform_zeroize(profile.authTag, sizeof(profile.authTag));
         if (source) CFRelease(source);
@@ -814,7 +825,8 @@ void Host::RunCapture() {
             config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
         }
         config.minimumFrameInterval = CMTimeMake(1, fps);
-        config.queueDepth = 3;
+        // Up to maxEncodesInFlight (2) surfaces in VideoToolbox + 1 latest in lastImage + 1 free for WindowServer.
+        config.queueDepth = maxEncodesInFlight + 2;
         config.showsCursor = showCursor;
         if (!filter) filter = [[SCContentFilter alloc] initWithDisplay:selected excludingWindows:@[]];
         auto* output = [OsmiumCaptureOutput new];
@@ -861,6 +873,12 @@ void Host::RunCapture() {
                         Process(packet);
                     }
                     if (OnRelay() != encoderUsesRelay) {
+                        reconfigure = true;
+                        break;
+                    }
+                    // Rebuild without low-latency rate control if the encoder keeps dropping frames.
+                    if (lowLatencyActive && emptyOutputs.load(std::memory_order_relaxed) >= 8) {
+                        lowLatencyFallback = true;
                         reconfigure = true;
                         break;
                     }
@@ -924,17 +942,24 @@ void Host::RunCapture() {
 
 void Host::ResetEncoder() {
     dispatch_sync(samples, ^{
+        encoderClosing.store(true, std::memory_order_seq_cst);
+        pendingEncode.store(false, std::memory_order_seq_cst);
+        hasPendingFrame = false;
         if (encoder) {
             VTCompressionSessionCompleteFrames(encoder, kCMTimeInvalid);
             VTCompressionSessionInvalidate(encoder);
             CFRelease(encoder);
             encoder = nullptr;
         }
+        encodesInFlight.store(0, std::memory_order_seq_cst);
+        emptyOutputs.store(0, std::memory_order_relaxed);
+        encoderClosing.store(false, std::memory_order_seq_cst);
         if (lastImage) {
             CVPixelBufferRelease(lastImage);
             lastImage = nullptr;
         }
         lastPts = kCMTimeInvalid;
+        pendingPts = kCMTimeInvalid;
         forceKey.store(true);
     });
 }
@@ -984,11 +1009,11 @@ bool Host::SetupEncoder() {
     const int ceiling = VideoBitrateLimit(profile.desiredBitrateKbps, relay);
     bitrate.store(ceiling);
     updatedBitrateLimit.store(0);
-    NSDictionary* specification = nil;
+    NSMutableDictionary* specification = [NSMutableDictionary dictionary];
     if (config.encoder == 1) {
-        specification = @{(__bridge NSString*)kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: @YES};
+        specification[(__bridge NSString*)kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder] = @YES;
     } else if (config.encoder == 2) {
-        specification = @{(__bridge NSString*)kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder: @NO};
+        specification[(__bridge NSString*)kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder] = @NO;
     }
     if (!pathBitrate || routeAtEncode != route) {
         const bool wanDirect = !relay && route != static_cast<int>(TransportRoute::LanIPv4);
@@ -1001,37 +1026,74 @@ bool Host::SetupEncoder() {
     const bool wantHdr = profile.enableHdr != 0 && hostHdrEnabled && !hdrFallback;
     const auto preferred = profile.codecPreference > 0 ? profile.codecPreference : config.codec;
     const auto tryCodec = [&](const video::VideoMode& candidate, CMVideoCodecType format) {
-        const auto result = VTCompressionSessionCreate(nullptr, candidate.width, candidate.height, format,
-            (__bridge CFDictionaryRef)specification, nullptr, nullptr,
-            [](void* ctx, void*, OSStatus status, VTEncodeInfoFlags, CMSampleBufferRef sample) {
-                if (status == noErr && sample) static_cast<Host*>(ctx)->SendFrame(sample);
-            }, this, &encoder);
-        if (result != noErr) return false;
+        const auto openConfigured = [&](NSDictionary* spec) {
+            const auto result = VTCompressionSessionCreate(nullptr, candidate.width, candidate.height, format,
+                (__bridge CFDictionaryRef)spec, nullptr, nullptr,
+                [](void* ctx, void*, OSStatus status, VTEncodeInfoFlags, CMSampleBufferRef sample) {
+                    auto* host = static_cast<Host*>(ctx);
+                    host->encodesInFlight.fetch_sub(1, std::memory_order_seq_cst);
+                    if (!host->encoderClosing.load(std::memory_order_seq_cst) &&
+                        host->pendingEncode.exchange(false, std::memory_order_seq_cst)) {
+                        dispatch_async(host->samples, ^{
+                            if (!host->encoder || !host->hasPendingFrame || !host->lastImage || host->Stopping()) return;
+                            if (host->encodesInFlight.load(std::memory_order_seq_cst) >= Host::maxEncodesInFlight) {
+                                host->pendingEncode.store(true, std::memory_order_seq_cst);
+                                if (host->encodesInFlight.load(std::memory_order_seq_cst) >= Host::maxEncodesInFlight) return;
+                                host->pendingEncode.store(false, std::memory_order_seq_cst);
+                            }
+                            host->hasPendingFrame = false;
+                            host->Encode(host->lastImage, host->pendingPts);
+                        });
+                    }
+                    if (status == noErr && sample) {
+                        host->emptyOutputs.store(0, std::memory_order_relaxed);
+                        host->SendFrame(sample);
+                    } else {
+                        host->emptyOutputs.fetch_add(1, std::memory_order_relaxed);
+                    }
+                }, this, &encoder);
+            if (result != noErr) return false;
 
-        VTSessionSetProperty(encoder, kVTCompressionPropertyKey_RealTime, kCFBooleanTrue);
-        VTSessionSetProperty(encoder, kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse);
-        const auto rateResult = VTSessionSetProperty(encoder, kVTCompressionPropertyKey_ExpectedFrameRate,
-                                                     (__bridge CFNumberRef)@(candidate.fps));
-        VTSessionSetProperty(encoder, kVTCompressionPropertyKey_AverageBitRate, (__bridge CFNumberRef)@(pathBitrate * 1000));
-        VTSessionSetProperty(encoder, kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, (__bridge CFNumberRef)@2);
-        hdrActive = wantHdr && format == kCMVideoCodecType_HEVC &&
-            VTSessionSetProperty(encoder, kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_HEVC_Main10_AutoLevel) == noErr;
-        if (hdrActive) {
-            VTSessionSetProperty(encoder, kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_ITU_R_2020);
-            VTSessionSetProperty(encoder, kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ);
-            VTSessionSetProperty(encoder, kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_2020);
+            VTSessionSetProperty(encoder, kVTCompressionPropertyKey_RealTime, kCFBooleanTrue);
+            VTSessionSetProperty(encoder, kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, kCFBooleanTrue);
+            VTSessionSetProperty(encoder, kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse);
+            const auto rateResult = VTSessionSetProperty(encoder, kVTCompressionPropertyKey_ExpectedFrameRate,
+                                                         (__bridge CFNumberRef)@(candidate.fps));
+            VTSessionSetProperty(encoder, kVTCompressionPropertyKey_AverageBitRate, (__bridge CFNumberRef)@(pathBitrate * 1000));
+            // On direct paths, avoid periodic multi-frame-sized keyframes; recover from loss via IDR/NACK requests.
+            VTSessionSetProperty(encoder, kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration,
+                                 (__bridge CFNumberRef)@(relay ? 2 : 0));
+            hdrActive = wantHdr && format == kCMVideoCodecType_HEVC &&
+                VTSessionSetProperty(encoder, kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_HEVC_Main10_AutoLevel) == noErr;
+            if (hdrActive) {
+                VTSessionSetProperty(encoder, kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_ITU_R_2020);
+                VTSessionSetProperty(encoder, kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ);
+                VTSessionSetProperty(encoder, kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_2020);
+            }
+            if ((rateResult != noErr && candidate.fps > 240) || VTCompressionSessionPrepareToEncodeFrames(encoder) != noErr) {
+                VTCompressionSessionInvalidate(encoder);
+                CFRelease(encoder);
+                encoder = nullptr;
+                hdrActive = false;
+                return false;
+            }
+            return true;
+        };
+        lowLatencyActive = false;
+        // Low-latency rate control removes lookahead buffering on HEVC; skip H.264 where Apple Silicon drops frames.
+        if (!lowLatencyFallback && config.encoder != 2 && format == kCMVideoCodecType_HEVC) {
+            NSMutableDictionary* lowLatencySpec = [specification mutableCopy];
+            lowLatencySpec[(__bridge NSString*)kVTVideoEncoderSpecification_EnableLowLatencyRateControl] = @YES;
+            lowLatencyActive = openConfigured(lowLatencySpec);
         }
-        if ((rateResult != noErr && candidate.fps > 240) || VTCompressionSessionPrepareToEncodeFrames(encoder) != noErr) {
-            VTCompressionSessionInvalidate(encoder);
-            CFRelease(encoder);
-            encoder = nullptr;
-            return false;
-        }
+        if (!lowLatencyActive && !openConfigured(specification.count ? specification : nil)) return false;
         codec = format;
         return true;
     };
     if (!video::OpenVideoMode(mode, [&](const video::VideoMode& candidate) {
         const bool useHevc = wantHdr || preferred == static_cast<int>(proto::VideoCodecId::HEVC) ||
+            (config.encoder != 2 &&
+             (preferred == 0 || preferred == static_cast<int>(proto::VideoCodecId::AV1))) ||
             (preferred == 0 && (candidate.width > 4096 || candidate.height > 4096));
         return (useHevc && tryCodec(candidate, kCMVideoCodecType_HEVC)) ||
             tryCodec(candidate, kCMVideoCodecType_H264);
@@ -1055,7 +1117,18 @@ void Host::OnSample(CMSampleBufferRef sample) {
     CVPixelBufferRetain(image);
     if (lastImage) CVPixelBufferRelease(lastImage);
     lastImage = image;
-    Encode(image, CMSampleBufferGetPresentationTimeStamp(sample));
+    const CMTime pts = CMSampleBufferGetPresentationTimeStamp(sample);
+    // Keep at most maxEncodesInFlight frames inside VideoToolbox; coalesce newer captures into lastImage.
+    if (encodesInFlight.load(std::memory_order_seq_cst) >= maxEncodesInFlight &&
+        !forceKey.load(std::memory_order_relaxed)) {
+        hasPendingFrame = true;
+        pendingPts = pts;
+        pendingEncode.store(true, std::memory_order_seq_cst);
+        if (encodesInFlight.load(std::memory_order_seq_cst) >= maxEncodesInFlight) return;
+    }
+    hasPendingFrame = false;
+    pendingEncode.store(false, std::memory_order_seq_cst);
+    Encode(image, pts);
 }
 
 void Host::OnAudioSample(CMSampleBufferRef sample) {
@@ -1155,7 +1228,7 @@ void Host::ProcessAudio(MobileTransport& channel, const std::vector<uint8_t>& pa
 }
 
 void Host::Encode(CVPixelBufferRef image, CMTime pts) {
-    if (Stopping()) return;
+    if (Stopping() || !encoder) return;
     const int route = transport.GetRoute();
     const bool relay = route == static_cast<int>(TransportRoute::CloudRelay);
     if (relay != encoderUsesRelay) return; // Capture restarts with the new path's limits.
@@ -1207,8 +1280,10 @@ void Host::Encode(CVPixelBufferRef image, CMTime pts) {
         }
     }
     NSDictionary* options = forceKey.exchange(false) ? @{(__bridge NSString*)kVTEncodeFrameOptionKey_ForceKeyFrame: @YES} : nil;
+    encodesInFlight.fetch_add(1, std::memory_order_seq_cst);
     if (VTCompressionSessionEncodeFrame(encoder, image, pts, CMTimeMake(1, fps),
             (__bridge CFDictionaryRef)options, nullptr, nullptr) != noErr) {
+        encodesInFlight.fetch_sub(1, std::memory_order_seq_cst);
         status.store(-2);
         stop.store(true);
     }
@@ -1256,8 +1331,10 @@ void Host::SendFrame(CMSampleBufferRef sample) {
     }
     const int route = transport.GetRoute();
     const bool relay = route == static_cast<int>(TransportRoute::CloudRelay);
+    const bool lan = route == static_cast<int>(TransportRoute::LanIPv4);
     if (relay != encoderUsesRelay) return;
-    size_t chunkSize = relay ? proto::kMaxRelayVideoChunkPayload : proto::kMaxWanVideoChunkPayload;
+    size_t chunkSize = relay ? proto::kMaxRelayVideoChunkPayload
+                             : (lan ? proto::kMaxLanVideoChunkPayload : proto::kMaxWanVideoChunkPayload);
     if (!relay && config.udpVideoMtu != 0) {
         constexpr size_t overhead = sizeof(proto::EncryptedFrameHeader) + sizeof(proto::VideoChunkHeader) + 48;
         const size_t mtu = std::clamp(config.udpVideoMtu, 1000, 1280);
@@ -1295,7 +1372,7 @@ void Host::SendFrame(CMSampleBufferRef sample) {
             lastVideoSendFailureMs.store(MobileTransport::NowMillis());
             if (keyframe) forceKey.store(true);
         }
-        if (!relay && i % 8 == 7 && i + 1 < chunks)
+        if (!relay && !lan && i % 8 == 7 && i + 1 < chunks)
             std::this_thread::sleep_for(std::chrono::microseconds(350));
     }
     int32_t starting = 0;
@@ -1510,7 +1587,11 @@ void Host::Process(const std::vector<uint8_t>& packet) {
         dispatch_async(samples, ^{
             // Recover a lost first frame even if the desktop has not changed.
             forceKey.store(true);
-            if (lastImage) Encode(lastImage, kCMTimeInvalid);
+            if (encoder && lastImage) {
+                hasPendingFrame = false;
+                pendingEncode.store(false, std::memory_order_seq_cst);
+                Encode(lastImage, kCMTimeInvalid);
+            }
         });
     }
     if (viewOnly || Stopping()) return;

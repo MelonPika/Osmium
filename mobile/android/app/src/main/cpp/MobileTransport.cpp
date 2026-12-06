@@ -101,7 +101,11 @@ namespace osmium::mobile
         void ConfigureUdpBuffers(int sock)
         {
             int rcvBuf = 2 * 1024 * 1024;
+#ifdef __APPLE__
+            int sndBuf = 512 * 1024;
+#else
             int sndBuf = 256 * 1024;
+#endif
             setsockopt(sock, SOL_SOCKET, SO_RCVBUF, &rcvBuf, sizeof(rcvBuf));
             setsockopt(sock, SOL_SOCKET, SO_SNDBUF, &sndBuf, sizeof(sndBuf));
         }
