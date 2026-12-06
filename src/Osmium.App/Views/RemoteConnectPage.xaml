@@ -7,23 +7,33 @@
     NavigationCacheMode="Required">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Spacing="16" HorizontalAlignment="Stretch">
-            <TextBlock x:Name="AssistPageTitle"
-                       Style="{StaticResource OsmiumPageTitleStyle}" />
+        <StackPanel HorizontalAlignment="Stretch" Spacing="16">
+            <TextBlock x:Name="AssistPageTitle" Style="{StaticResource OsmiumPageTitleStyle}" />
 
-            <Border Style="{StaticResource OsmiumCardContainerStyle}" Padding="22,18">
+            <Border Padding="22,18" Style="{StaticResource OsmiumCardContainerStyle}">
                 <StackPanel Spacing="18">
-                    <StackPanel Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
-                        <TextBlock x:Name="ThisDeviceHeader"
-                                   FontSize="15"
-                                   FontWeight="SemiBold"
-                                   VerticalAlignment="Center" />
+                    <StackPanel
+                        VerticalAlignment="Center"
+                        Orientation="Horizontal"
+                        Spacing="16">
+                        <TextBlock
+                            x:Name="ThisDeviceHeader"
+                            VerticalAlignment="Center"
+                            FontSize="15"
+                            FontWeight="SemiBold" />
 
-                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                            <TextBlock x:Name="AllowAssistLabel" FontSize="13" VerticalAlignment="Center" />
-                            <ToggleSwitch x:Name="AllowRemoteSwitch"
-                                          Style="{StaticResource OsmiumCompactToggleStyle}"
-                                          Toggled="AllowRemoteSwitch_Toggled" />
+                        <StackPanel
+                            VerticalAlignment="Center"
+                            Orientation="Horizontal"
+                            Spacing="10">
+                            <TextBlock
+                                x:Name="AllowAssistLabel"
+                                VerticalAlignment="Center"
+                                FontSize="13" />
+                            <ToggleSwitch
+                                x:Name="AllowRemoteSwitch"
+                                Style="{StaticResource OsmiumCompactToggleStyle}"
+                                Toggled="AllowRemoteSwitch_Toggled" />
                         </StackPanel>
                     </StackPanel>
 
@@ -34,93 +44,121 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <StackPanel Grid.Column="0" Spacing="6" VerticalAlignment="Bottom">
-                            <TextBlock x:Name="MyDeviceIdLabel"
-                                       FontSize="12"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <TextBlock x:Name="MyDeviceIdText"
-                                       Text="000 000 000"
-                                       FontSize="26"
-                                       FontWeight="SemiBold"
-                                       IsTextSelectionEnabled="True" />
+                        <StackPanel
+                            Grid.Column="0"
+                            VerticalAlignment="Bottom"
+                            Spacing="6">
+                            <TextBlock
+                                x:Name="MyDeviceIdLabel"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock
+                                x:Name="MyDeviceIdText"
+                                FontSize="26"
+                                FontWeight="SemiBold"
+                                IsTextSelectionEnabled="True"
+                                Text="000 000 000" />
                         </StackPanel>
 
-                        <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Bottom">
-                            <Border Background="{ThemeResource OsmiumSubtlePillBrush}"
-                                    CornerRadius="6"
-                                    Height="36"
-                                    Padding="12,0">
+                        <StackPanel
+                            Grid.Column="1"
+                            VerticalAlignment="Bottom"
+                            Spacing="8">
+                            <Border
+                                Height="36"
+                                Padding="12,0"
+                                Background="{ThemeResource OsmiumSubtlePillBrush}"
+                                CornerRadius="6">
                                 <Grid ColumnSpacing="4">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock x:Name="VerifyMethodLabel"
-                                               Grid.Column="0"
-                                               FontSize="13"
-                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                               VerticalAlignment="Center" />
-                                    <ComboBox x:Name="VerifyMethodCombo"
-                                              Grid.Column="1"
-                                              HorizontalAlignment="Stretch"
-                                              VerticalAlignment="Center"
-                                              MinWidth="148"
-                                              Background="Transparent"
-                                              BorderThickness="0"
-                                              CornerRadius="4"
-                                              SelectionChanged="VerifyMethodCombo_SelectionChanged" />
+                                    <TextBlock
+                                        x:Name="VerifyMethodLabel"
+                                        Grid.Column="0"
+                                        VerticalAlignment="Center"
+                                        FontSize="13"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <ComboBox
+                                        x:Name="VerifyMethodCombo"
+                                        Grid.Column="1"
+                                        MinWidth="148"
+                                        HorizontalAlignment="Stretch"
+                                        VerticalAlignment="Center"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        CornerRadius="4"
+                                        SelectionChanged="VerifyMethodCombo_SelectionChanged" />
                                 </Grid>
                             </Border>
 
-                            <Border Background="{ThemeResource OsmiumSubtlePillBrush}"
-                                    CornerRadius="6"
-                                    Height="36"
-                                    Padding="12,0">
-                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                    <TextBlock x:Name="AccessCodePrefixText"
-                                               FontSize="13"
-                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                               VerticalAlignment="Center" />
-                                    <TextBlock x:Name="MyAccessCodeText"
-                                               FontSize="15"
-                                               FontWeight="SemiBold"
-                                               IsTextSelectionEnabled="False"
-                                               VerticalAlignment="Center"
-                                               MinWidth="64" />
-                                    <Button x:Name="ToggleCodeVisibilityBtn"
-                                            Click="ToggleCodeVisibility_Click"
-                                            Background="Transparent" BorderThickness="0" Padding="4" CornerRadius="4">
-                                        <FontIcon x:Name="CodeVisibilityIcon"
-                                                  FontFamily="{StaticResource FluentIconsFont}"
-                                                  Glyph="&#xE5F6;"
-                                                  FontSize="16"
-                                                  Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                            <Border
+                                Height="36"
+                                Padding="12,0"
+                                Background="{ThemeResource OsmiumSubtlePillBrush}"
+                                CornerRadius="6">
+                                <StackPanel
+                                    VerticalAlignment="Center"
+                                    Orientation="Horizontal"
+                                    Spacing="8">
+                                    <TextBlock
+                                        x:Name="AccessCodePrefixText"
+                                        VerticalAlignment="Center"
+                                        FontSize="13"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock
+                                        x:Name="MyAccessCodeText"
+                                        MinWidth="64"
+                                        VerticalAlignment="Center"
+                                        FontSize="15"
+                                        FontWeight="SemiBold"
+                                        IsTextSelectionEnabled="False" />
+                                    <Button
+                                        x:Name="ToggleCodeVisibilityBtn"
+                                        Padding="4"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Click="ToggleCodeVisibility_Click"
+                                        CornerRadius="4">
+                                        <FontIcon
+                                            x:Name="CodeVisibilityIcon"
+                                            FontFamily="{StaticResource FluentIconsFont}"
+                                            FontSize="16"
+                                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                            Glyph="&#xE5F6;" />
                                     </Button>
-                                    <Button x:Name="RefreshAccessCodeBtn"
-                                            Click="RefreshAccessCode_Click"
-                                            Background="Transparent" BorderThickness="0" Padding="4" CornerRadius="4">
-                                        <FontIcon FontFamily="{StaticResource FluentIconsFont}"
-                                                  Glyph="&#xF13E;"
-                                                  FontSize="16"
-                                                  Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                    <Button
+                                        x:Name="RefreshAccessCodeBtn"
+                                        Padding="4"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Click="RefreshAccessCode_Click"
+                                        CornerRadius="4">
+                                        <FontIcon
+                                            FontFamily="{StaticResource FluentIconsFont}"
+                                            FontSize="16"
+                                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                            Glyph="&#xF13E;" />
                                     </Button>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
 
-                        <Button x:Name="CopyShareButton"
-                                Grid.Column="2"
-                                CornerRadius="6"
-                                Padding="16,8"
-                                Height="36"
-                                VerticalAlignment="Bottom"
-                                Click="CopyInviteBundle_Click" />
+                        <Button
+                            x:Name="CopyShareButton"
+                            Grid.Column="2"
+                            Height="36"
+                            Padding="16,8"
+                            VerticalAlignment="Bottom"
+                            Click="CopyInviteBundle_Click"
+                            CornerRadius="6" />
                     </Grid>
                 </StackPanel>
             </Border>
 
 
-            <Border Style="{StaticResource OsmiumCardContainerStyle}" Padding="22,18">
+            <Border Padding="22,18" Style="{StaticResource OsmiumCardContainerStyle}">
                 <StackPanel Spacing="14">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -128,128 +166,165 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <TextBlock x:Name="PartnerHeader"
-                                   FontSize="15"
-                                   FontWeight="SemiBold"
-                                   VerticalAlignment="Center" />
+                        <TextBlock
+                            x:Name="PartnerHeader"
+                            VerticalAlignment="Center"
+                            FontSize="15"
+                            FontWeight="SemiBold" />
 
-                        <StackPanel x:Name="PartnerLoginHintPanel"
-                                    Grid.Column="1"
-                                    Orientation="Horizontal"
-                                    Spacing="6"
-                                    VerticalAlignment="Center"
-                                    Visibility="Collapsed">
-                            <TextBlock x:Name="PartnerLoginHintText"
-                                       FontSize="12"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                       VerticalAlignment="Center" />
-                            <HyperlinkButton x:Name="PartnerGoLoginBtn"
-                                             Padding="4,2"
-                                             FontSize="12"
-                                             VerticalAlignment="Center"
-                                             Click="PartnerGoLoginBtn_Click" />
+                        <StackPanel
+                            x:Name="PartnerLoginHintPanel"
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Orientation="Horizontal"
+                            Spacing="6"
+                            Visibility="Collapsed">
+                            <TextBlock
+                                x:Name="PartnerLoginHintText"
+                                VerticalAlignment="Center"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <HyperlinkButton
+                                x:Name="PartnerGoLoginBtn"
+                                Padding="4,2"
+                                VerticalAlignment="Center"
+                                Click="PartnerGoLoginBtn_Click"
+                                FontSize="12" />
                         </StackPanel>
                     </Grid>
 
-                    <Grid ColumnSpacing="12">
+                    <Grid ColumnSpacing="12" RowSpacing="6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="1.15*" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
 
-                        <StackPanel Grid.Column="0" Spacing="6">
-                            <TextBlock x:Name="PartnerIdLabel"
-                                       FontSize="12"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <TextBox x:Name="TargetDeviceIdBox"
-                                     Height="38"
-                                     CornerRadius="6"
-                                     KeyDown="ConnectInput_KeyDown" />
-                        </StackPanel>
+                        <TextBlock
+                            x:Name="PartnerIdLabel"
+                            Grid.Column="0"
+                            VerticalAlignment="Bottom"
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock
+                            x:Name="PartnerCodeLabel"
+                            Grid.Column="1"
+                            VerticalAlignment="Bottom"
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
-                        <StackPanel Grid.Column="1" Spacing="6">
-                            <TextBlock x:Name="PartnerCodeLabel"
-                                       FontSize="12"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <controls:TogglePasswordBox x:Name="TargetAccessCodeBox"
-                                                        Height="38"
-                                                        CornerRadius="6"
-                                                        KeyDown="ConnectInput_KeyDown" />
-                        </StackPanel>
+                        <controls:VerticallyAlignedTextBox
+                            x:Name="TargetDeviceIdBox"
+                            Grid.Row="1"
+                            Grid.Column="0"
+                            Height="38"
+                            VerticalAlignment="Bottom"
+                            VerticalContentAlignment="Bottom"
+                            CornerRadius="6"
+                            KeyDown="ConnectInput_KeyDown" />
+                        <controls:TogglePasswordBox
+                            x:Name="TargetAccessCodeBox"
+                            Grid.Row="1"
+                            Grid.Column="1"
+                            Height="38"
+                            VerticalAlignment="Bottom"
+                            VerticalContentAlignment="Bottom"
+                            CornerRadius="6"
+                            KeyDown="ConnectInput_KeyDown" />
 
-                        <Button x:Name="ConnectButton"
-                                Grid.Column="2"
-                                Style="{StaticResource AccentButtonStyle}"
-                                Height="38"
-                                MinWidth="106"
-                                CornerRadius="6"
-                                VerticalAlignment="Bottom"
-                                Click="ConnectButton_Click" />
+                        <Button
+                            x:Name="ConnectButton"
+                            Grid.Row="1"
+                            Grid.Column="2"
+                            Height="38"
+                            MinWidth="106"
+                            VerticalAlignment="Bottom"
+                            Click="ConnectButton_Click"
+                            CornerRadius="6"
+                            Style="{StaticResource AccentButtonStyle}" />
                     </Grid>
 
-                    <Border x:Name="ClientLiveStatsCard"
-                            Visibility="Collapsed"
-                            Background="{ThemeResource OsmiumCardSubtleBrush}"
-                            BorderBrush="{ThemeResource OsmiumCardBorderBrush}"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Padding="14,10">
+                    <Border
+                        x:Name="ClientLiveStatsCard"
+                        Padding="14,10"
+                        Background="{ThemeResource OsmiumCardSubtleBrush}"
+                        BorderBrush="{ThemeResource OsmiumCardBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Visibility="Collapsed">
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <FontIcon FontFamily="{StaticResource FluentIconsFont}"
-                                      Glyph="&#xE49E;"
-                                      FontSize="20"
-                                      Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                            <TextBlock x:Name="ClientLiveStatsText" Grid.Column="1" FontSize="13" TextWrapping="Wrap"
-                                       VerticalAlignment="Center" />
-                            <Button x:Name="StopSessionBtn" Grid.Column="2" Click="StopClientSession_Click"
-                                    CornerRadius="6" />
+                            <FontIcon
+                                FontFamily="{StaticResource FluentIconsFont}"
+                                FontSize="20"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                Glyph="&#xE49E;" />
+                            <TextBlock
+                                x:Name="ClientLiveStatsText"
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                FontSize="13"
+                                TextWrapping="Wrap" />
+                            <Button
+                                x:Name="StopSessionBtn"
+                                Grid.Column="2"
+                                Click="StopClientSession_Click"
+                                CornerRadius="6" />
                         </Grid>
                     </Border>
 
-                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" Margin="0,4,0,2" />
+                    <Border Margin="0,4,0,2" Style="{StaticResource OsmiumHorizontalDividerStyle}" />
 
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="RecentTitleText"
-                                   FontSize="13"
-                                   FontWeight="SemiBold"
-                                   VerticalAlignment="Center" />
-                        <Button x:Name="ClearHistoryBtn"
-                                Grid.Column="1"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Padding="8,4"
-                                CornerRadius="6"
-                                Click="ClearHistory_Click">
+                        <TextBlock
+                            x:Name="RecentTitleText"
+                            VerticalAlignment="Center"
+                            FontSize="13"
+                            FontWeight="SemiBold" />
+                        <Button
+                            x:Name="ClearHistoryBtn"
+                            Grid.Column="1"
+                            Padding="8,4"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Click="ClearHistory_Click"
+                            CornerRadius="6">
                             <StackPanel Orientation="Horizontal" Spacing="5">
-                                <FontIcon FontFamily="{StaticResource FluentIconsFont}"
-                                          Glyph="&#xF34D;"
-                                          FontSize="16"
-                                          Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <TextBlock x:Name="ClearHistoryText"
-                                           FontSize="12"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <FontIcon
+                                    FontFamily="{StaticResource FluentIconsFont}"
+                                    FontSize="16"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Glyph="&#xF34D;" />
+                                <TextBlock
+                                    x:Name="ClearHistoryText"
+                                    FontSize="12"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
                         </Button>
                     </Grid>
 
-                    <TextBlock x:Name="NoRecentText"
-                               FontSize="12"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock
+                        x:Name="NoRecentText"
+                        FontSize="12"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
-                    <GridView x:Name="RecentSessionsGrid"
-                              SelectionMode="None"
-                              IsItemClickEnabled="True"
-                              ItemClick="RecentSessionsGrid_ItemClick">
+                    <GridView
+                        x:Name="RecentSessionsGrid"
+                        IsItemClickEnabled="True"
+                        ItemClick="RecentSessionsGrid_ItemClick"
+                        SelectionMode="None">
                         <GridView.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <ItemsWrapGrid Orientation="Horizontal" />
@@ -266,15 +341,17 @@
                         </GridView.ItemContainerStyle>
                         <GridView.ItemTemplate>
                             <DataTemplate x:DataType="models:RecentSessionRecord">
-                                <Border Width="172" Height="36"
-                                        Background="{ThemeResource OsmiumCardBrush}"
-                                        BorderBrush="{ThemeResource OsmiumCardBorderBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="6"
-                                        Padding="10,0">
+                                <Border
+                                    Width="172"
+                                    Height="36"
+                                    Padding="10,0"
+                                    Background="{ThemeResource OsmiumCardBrush}"
+                                    BorderBrush="{ThemeResource OsmiumCardBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="6">
                                     <Border.ContextFlyout>
                                         <MenuFlyout Opening="RecentSessionMenu_Opening">
-                                            <MenuFlyoutItem Tag="{x:Bind}" Click="EditRecentRemark_Click" />
+                                            <MenuFlyoutItem Click="EditRecentRemark_Click" Tag="{x:Bind}" />
                                         </MenuFlyout>
                                     </Border.ContextFlyout>
                                     <Grid ColumnSpacing="8">
@@ -284,32 +361,36 @@
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
 
-                                        <FontIcon FontFamily="{StaticResource FluentIconsFont}"
-                                                  Glyph="&#xF35A;"
-                                                  FontSize="16"
-                                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                  VerticalAlignment="Center" />
+                                        <FontIcon
+                                            VerticalAlignment="Center"
+                                            FontFamily="{StaticResource FluentIconsFont}"
+                                            FontSize="16"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Glyph="&#xF35A;" />
 
-                                        <TextBlock Grid.Column="1"
-                                                   Text="{x:Bind DisplayName}"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   ToolTipService.ToolTip="{x:Bind FormattedId}"
-                                                   FontSize="13"
-                                                   VerticalAlignment="Center" />
+                                        <TextBlock
+                                            Grid.Column="1"
+                                            VerticalAlignment="Center"
+                                            FontSize="13"
+                                            Text="{x:Bind DisplayName}"
+                                            TextTrimming="CharacterEllipsis"
+                                            ToolTipService.ToolTip="{x:Bind FormattedId}" />
 
-                                        <Button Grid.Column="2"
-                                                Tag="{x:Bind DeviceId}"
-                                                Click="RemoveRecentItem_Click"
-                                                Background="Transparent"
-                                                BorderThickness="0"
-                                                Padding="4"
-                                                MinWidth="0"
-                                                MinHeight="0"
-                                                VerticalAlignment="Center">
-                                            <FontIcon FontFamily="{StaticResource FluentIconsFont}"
-                                                      Glyph="&#xF36E;"
-                                                      FontSize="14"
-                                                      Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <Button
+                                            Grid.Column="2"
+                                            MinWidth="0"
+                                            MinHeight="0"
+                                            Padding="4"
+                                            VerticalAlignment="Center"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            Click="RemoveRecentItem_Click"
+                                            Tag="{x:Bind DeviceId}">
+                                            <FontIcon
+                                                FontFamily="{StaticResource FluentIconsFont}"
+                                                FontSize="14"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                Glyph="&#xF36E;" />
                                         </Button>
                                     </Grid>
                                 </Border>

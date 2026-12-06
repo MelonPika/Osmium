@@ -299,7 +299,26 @@
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
-    <Style x:Key="OsmiumRowComboBoxStyle" TargetType="ComboBox">
+    <DataTemplate x:Key="OsmiumComboBoxTextTemplate">
+        <TextBlock Text="{Binding}" VerticalAlignment="Center" />
+    </DataTemplate>
+
+    <Style x:Key="OsmiumComboBoxItemStyle" BasedOn="{StaticResource DefaultComboBoxItemStyle}" TargetType="ComboBoxItem">
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Padding" Value="11,6,11,6" />
+        <Setter Property="ContentTemplate" Value="{StaticResource OsmiumComboBoxTextTemplate}" />
+    </Style>
+
+    <Style x:Key="OsmiumComboBoxStyle" BasedOn="{StaticResource DefaultComboBoxStyle}" TargetType="ComboBox">
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Padding" Value="12,6,0,6" />
+        <Setter Property="ItemTemplate" Value="{StaticResource OsmiumComboBoxTextTemplate}" />
+        <Setter Property="ItemContainerStyle" Value="{StaticResource OsmiumComboBoxItemStyle}" />
+    </Style>
+
+    <Style TargetType="ComboBox" BasedOn="{StaticResource OsmiumComboBoxStyle}" />
+
+    <Style x:Key="OsmiumRowComboBoxStyle" BasedOn="{StaticResource OsmiumComboBoxStyle}" TargetType="ComboBox">
         <Setter Property="FontFamily" Value="{StaticResource AppGlobalFont}" />
         <Setter Property="MinWidth" Value="195" />
         <Setter Property="CornerRadius" Value="6" />

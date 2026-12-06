@@ -4,7 +4,10 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Background="Transparent">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Spacing="16" MaxWidth="1120" HorizontalAlignment="Stretch">
+        <StackPanel
+            MaxWidth="1120"
+            HorizontalAlignment="Stretch"
+            Spacing="16">
             <TextBlock x:Name="PageTitle" Style="{StaticResource OsmiumPageTitleStyle}" />
 
             <Grid ColumnSpacing="12">
@@ -14,24 +17,43 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Spacing="4">
-                    <ComboBox x:Name="DeviceSelector" MinWidth="220"
-                              SelectionChanged="DeviceSelector_SelectionChanged" />
-                    <TextBlock x:Name="ConnectionStatus" TextWrapping="Wrap"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <ComboBox
+                        x:Name="DeviceSelector"
+                        MinWidth="220"
+                        SelectionChanged="DeviceSelector_SelectionChanged">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock VerticalAlignment="Center" Text="{Binding Name}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock
+                        x:Name="ConnectionStatus"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        TextWrapping="Wrap" />
                 </StackPanel>
-                <Button x:Name="ConnectButton" Grid.Column="1" VerticalAlignment="Bottom"
-                        Click="ConnectButton_Click" />
-                <Button x:Name="AddRuleButton" Grid.Column="2" VerticalAlignment="Bottom"
-                        Style="{StaticResource AccentButtonStyle}" Click="AddRuleButton_Click" />
+                <Button
+                    x:Name="ConnectButton"
+                    Grid.Column="1"
+                    VerticalAlignment="Bottom"
+                    Click="ConnectButton_Click" />
+                <Button
+                    x:Name="AddRuleButton"
+                    Grid.Column="2"
+                    VerticalAlignment="Bottom"
+                    Click="AddRuleButton_Click"
+                    Style="{StaticResource AccentButtonStyle}" />
             </Grid>
 
-            <Border Style="{StaticResource OsmiumGroupedCardContainerStyle}" Padding="12">
+            <Border Padding="12" Style="{StaticResource OsmiumGroupedCardContainerStyle}">
                 <StackPanel x:Name="RuleList" Spacing="8" />
             </Border>
 
-            <TextBlock x:Name="ActionStatus" TextWrapping="Wrap"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       AutomationProperties.LiveSetting="Polite" />
+            <TextBlock
+                x:Name="ActionStatus"
+                AutomationProperties.LiveSetting="Polite"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                TextWrapping="Wrap" />
         </StackPanel>
     </ScrollViewer>
 </Page>

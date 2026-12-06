@@ -46,7 +46,6 @@ public sealed partial class PortMappingPage : Page
             _devices = devices;
             _updating = true;
             DeviceSelector.ItemsSource = devices;
-            DeviceSelector.DisplayMemberPath = nameof(Device.Name);
             DeviceSelector.SelectedItem = Array.Find(devices, device => device.Id == _selectedDevice)
                 ?? devices.FirstOrDefault();
             _updating = false;

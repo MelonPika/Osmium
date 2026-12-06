@@ -1,5 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
+using Microsoft.UI.Xaml.Media;
 
 namespace Osmium.App.Controls;
 
@@ -133,6 +135,30 @@ public sealed partial class TogglePasswordBox : UserControl
         _isPasswordRevealed = !_isPasswordRevealed;
         ApplyRevealVisuals();
         InnerPasswordBox.Focus(FocusState.Programmatic);
+    }
+
+    private void InnerPasswordBox_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (VisualTreeHelper.GetChildrenCount(InnerPasswordBox) == 0 ||
+            VisualTreeHelper.GetChild(InnerPasswordBox, 0) is not FrameworkElement templateRoot)
+        {
+            return;
+        }
+
+        BindVerticalContentAlignment(templateRoot.FindName("ContentElement"));
+        BindVerticalContentAlignment(templateRoot.FindName("PlaceholderTextContentPresenter"));
+    }
+
+    private void BindVerticalContentAlignment(object? part)
+    {
+        if (part is FrameworkElement element)
+        {
+            element.SetBinding(VerticalAlignmentProperty, new Binding
+            {
+                Source = InnerPasswordBox,
+                Path = new PropertyPath(nameof(VerticalContentAlignment))
+            });
+        }
     }
 
     private void InnerPasswordBox_PasswordChanged(object sender, RoutedEventArgs e)
