@@ -86,7 +86,7 @@ Priority: optional
 Maintainer: Osmium Linux Build <osmium@localhost>
 Installed-Size: $installed_size
 Depends: $depends
-Recommends: gnome-keyring, libgl1-mesa-dri, zenity | kdialog, xdg-desktop-portal, pipewire
+Recommends: gnome-keyring, libgl1-mesa-dri, zenity | kdialog, xdg-desktop-portal, pipewire, xclip
 Suggests: xdg-desktop-portal-gnome | xdg-desktop-portal-kde
 Homepage: https://www.osmiumremote.org
 Description: Osmium remote desktop

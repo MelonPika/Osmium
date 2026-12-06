@@ -1,4 +1,5 @@
 #include "WaylandCapture.h"
+#include "X11Clipboard.h"
 
 #include <gio/gio.h>
 #include <gio/gunixfdlist.h>
@@ -6,6 +7,11 @@
 #include <linux/input-event-codes.h>
 #include <poll.h>
 #include <unistd.h>
+
+#ifdef OSMIUM_XKBCOMMON
+#include <sys/mman.h>
+#include <xkbcommon/xkbcommon.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -24,6 +30,50 @@ constexpr char kScreenCast[] = "org.freedesktop.portal.ScreenCast";
 constexpr char kPortalSession[] = "org.freedesktop.portal.Session";
 constexpr guint32 kPointerAndKeyboard = 3;
 constexpr std::array<uint32_t, 5> kButtons{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, BTN_SIDE, BTN_EXTRA};
+
+// PC set-1 (Windows) scan code -> Linux evdev key code. The two are not the
+// same numbering: letters in particular live at different positions in evdev,
+// so a scan code cannot be used as an evdev code directly.
+constexpr uint32_t kSet1Base[0x59] = {
+    /* 0x00 */ 0,
+    /* 0x01 */ KEY_ESC,
+    /* 0x02 */ KEY_1,     /* 0x03 */ KEY_2,     /* 0x04 */ KEY_3,
+    /* 0x05 */ KEY_4,     /* 0x06 */ KEY_5,     /* 0x07 */ KEY_6,
+    /* 0x08 */ KEY_7,     /* 0x09 */ KEY_8,     /* 0x0A */ KEY_9,
+    /* 0x0B */ KEY_0,
+    /* 0x0C */ KEY_MINUS, /* 0x0D */ KEY_EQUAL, /* 0x0E */ KEY_BACKSPACE,
+    /* 0x0F */ KEY_TAB,
+    /* 0x10 */ KEY_Q,     /* 0x11 */ KEY_W,     /* 0x12 */ KEY_E,
+    /* 0x13 */ KEY_R,     /* 0x14 */ KEY_T,     /* 0x15 */ KEY_Y,
+    /* 0x16 */ KEY_U,     /* 0x17 */ KEY_I,     /* 0x18 */ KEY_O,
+    /* 0x19 */ KEY_P,     /* 0x1A */ KEY_LEFTBRACE, /* 0x1B */ KEY_RIGHTBRACE,
+    /* 0x1C */ KEY_ENTER, /* 0x1D */ KEY_LEFTCTRL,
+    /* 0x1E */ KEY_A,     /* 0x1F */ KEY_S,     /* 0x20 */ KEY_D,
+    /* 0x21 */ KEY_F,     /* 0x22 */ KEY_G,     /* 0x23 */ KEY_H,
+    /* 0x24 */ KEY_J,     /* 0x25 */ KEY_K,     /* 0x26 */ KEY_L,
+    /* 0x27 */ KEY_SEMICOLON, /* 0x28 */ KEY_APOSTROPHE,
+    /* 0x29 */ KEY_GRAVE, /* 0x2A */ KEY_LEFTSHIFT, /* 0x2B */ KEY_BACKSLASH,
+    /* 0x2C */ KEY_Z,     /* 0x2D */ KEY_X,     /* 0x2E */ KEY_C,
+    /* 0x2F */ KEY_V,     /* 0x30 */ KEY_B,     /* 0x31 */ KEY_N,
+    /* 0x32 */ KEY_M,     /* 0x33 */ KEY_COMMA, /* 0x34 */ KEY_DOT,
+    /* 0x35 */ KEY_SLASH,
+    /* 0x36 */ KEY_RIGHTSHIFT, /* 0x37 */ KEY_KPASTERISK,
+    /* 0x38 */ KEY_LEFTALT, /* 0x39 */ KEY_SPACE, /* 0x3A */ KEY_CAPSLOCK,
+    /* 0x3B */ KEY_F1,    /* 0x3C */ KEY_F2,    /* 0x3D */ KEY_F3,
+    /* 0x3E */ KEY_F4,    /* 0x3F */ KEY_F5,    /* 0x40 */ KEY_F6,
+    /* 0x41 */ KEY_F7,    /* 0x42 */ KEY_F8,    /* 0x43 */ KEY_F9,
+    /* 0x44 */ KEY_F10,
+    /* 0x45 */ KEY_NUMLOCK, /* 0x46 */ KEY_SCROLLLOCK,
+    /* 0x47 */ KEY_KP7,   /* 0x48 */ KEY_KP8,   /* 0x49 */ KEY_KP9,
+    /* 0x4A */ KEY_KPMINUS,
+    /* 0x4B */ KEY_KP4,   /* 0x4C */ KEY_KP5,   /* 0x4D */ KEY_KP6,
+    /* 0x4E */ KEY_KPPLUS,
+    /* 0x4F */ KEY_KP1,   /* 0x50 */ KEY_KP2,   /* 0x51 */ KEY_KP3,
+    /* 0x52 */ KEY_KP0,   /* 0x53 */ KEY_KPDOT,
+    /* 0x54 */ 0,         /* 0x55 */ 0,
+    /* 0x56 */ KEY_102ND,
+    /* 0x57 */ KEY_F11,   /* 0x58 */ KEY_F12,
+};
 
 uint32_t EvdevKey(uint16_t vk, uint16_t scan, bool extended) {
     if (vk == 0x13) return KEY_PAUSE;
@@ -49,9 +99,10 @@ uint32_t EvdevKey(uint16_t vk, uint16_t scan, bool extended) {
         case 0x5d: return KEY_COMPOSE;
         default: break;
         }
-    } else if (scan > 0 && scan <= KEY_F12) {
-        // Linux evdev keycodes follow the PC set 1 scancodes for these keys.
-        return scan;
+    } else if (scan > 0 && scan < sizeof(kSet1Base) / sizeof(kSet1Base[0])) {
+        // A scan code is a PC set-1 code, not an evdev code: translate it.
+        const uint32_t code = kSet1Base[scan];
+        if (code) return code;
     }
     constexpr std::array<uint32_t, 26> letters{KEY_A, KEY_B, KEY_C, KEY_D, KEY_E, KEY_F,
         KEY_G, KEY_H, KEY_I, KEY_J, KEY_K, KEY_L, KEY_M, KEY_N, KEY_O, KEY_P, KEY_Q,
@@ -195,6 +246,37 @@ public:
         keys_[vk] = down ? code : 0;
     }
 
+    void Text(const std::string& utf8) {
+        std::vector<uint32_t> codePoints;
+        if (!DecodeUtf8(utf8, codePoints) || codePoints.empty()) return;
+#ifdef OSMIUM_XKBCOMMON
+        {
+            std::lock_guard lock(mutex_);
+            Dispatch();
+            if (auto* keyboard = Device(EI_DEVICE_CAP_KEYBOARD)) {
+                if (TypeWithKeymap(keyboard, codePoints)) return;
+            } else {
+                return;
+            }
+        }
+#endif
+        if (CopyTextToX11Clipboard(utf8)) Combo(KEY_LEFTCTRL, KEY_V);
+    }
+
+    /// Presses a modifier plus a letter together (for Ctrl+V).
+    void Combo(uint32_t modifier, uint32_t letter) {
+        std::lock_guard lock(mutex_);
+        Dispatch();
+        auto* device = Device(EI_DEVICE_CAP_KEYBOARD);
+        if (!device) return;
+        ei_device_keyboard_key(device, modifier, true);
+        Frame(device);
+        ei_device_keyboard_key(device, letter, true);
+        ei_device_keyboard_key(device, letter, false);
+        ei_device_keyboard_key(device, modifier, false);
+        Frame(device);
+    }
+
     void Button(unsigned index, bool down) {
         if (index >= buttons_.size()) return;
         std::lock_guard lock(mutex_);
@@ -257,6 +339,12 @@ private:
                 if (std::erase(devices_, device)) {
                     if (ei_device_has_capability(device, EI_DEVICE_CAP_KEYBOARD)) keys_.fill(0);
                     if (ei_device_has_capability(device, EI_DEVICE_CAP_BUTTON)) buttons_.fill(false);
+#ifdef OSMIUM_XKBCOMMON
+                    if (keymapDevice_ == device) {
+                        keymap_.reset();
+                        keymapDevice_ = nullptr;
+                    }
+#endif
                     ei_device_unref(device);
                 }
             } else if (type == EI_EVENT_DISCONNECT) {
@@ -286,10 +374,95 @@ private:
 
     void Frame(ei_device* device) { ei_device_frame(device, ei_now(context_)); }
 
+#ifdef OSMIUM_XKBCOMMON
+    using XkbKeymap = std::unique_ptr<xkb_keymap, decltype(&xkb_keymap_unref)>;
+
+    static XkbKeymap ReadKeymap(ei_device* keyboard) {
+        XkbKeymap keymap(nullptr, xkb_keymap_unref);
+        auto* map = ei_device_keyboard_get_keymap(keyboard);
+        if (!map || ei_keymap_get_type(map) != EI_KEYMAP_TYPE_XKB) return keymap;
+
+        const int fd = ei_keymap_get_fd(map);
+        const size_t size = ei_keymap_get_size(map);
+        if (fd < 0 || !size) return keymap;
+        void* buffer = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+        if (buffer == MAP_FAILED) return keymap;
+        const auto* text = static_cast<const char*>(buffer);
+        const size_t length = text[size - 1] == '\0' ? size - 1 : size;
+        if (auto* context = xkb_context_new(XKB_CONTEXT_NO_FLAGS)) {
+            keymap.reset(xkb_keymap_new_from_buffer(context, text, length,
+                XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS));
+            xkb_context_unref(context);
+        }
+        munmap(buffer, size);
+        return keymap;
+    }
+
+    bool TypeWithKeymap(ei_device* keyboard, const std::vector<uint32_t>& codePoints) {
+        if (keymapDevice_ != keyboard) {
+            keymapDevice_ = keyboard;
+            keymap_ = ReadKeymap(keyboard);
+        }
+        // The active layout is ambiguous on compositors that do not report group changes.
+        if (!keymap_ || xkb_keymap_num_layouts(keymap_.get()) != 1) return false;
+
+        struct Keystroke {
+            uint32_t code;
+            bool shift;
+        };
+        std::vector<Keystroke> sequence;
+        sequence.reserve(codePoints.size());
+        auto* keymap = keymap_.get();
+        using XkbState = std::unique_ptr<xkb_state, decltype(&xkb_state_unref)>;
+        XkbState plain(xkb_state_new(keymap), xkb_state_unref);
+        XkbState shifted(xkb_state_new(keymap), xkb_state_unref);
+        if (!plain || !shifted) return false;
+        const auto shiftIndex = xkb_keymap_mod_get_index(keymap, XKB_MOD_NAME_SHIFT);
+        if (shiftIndex != XKB_MOD_INVALID)
+            xkb_state_update_mask(shifted.get(), xkb_mod_mask_t{1} << shiftIndex, 0, 0, 0, 0, 0);
+        for (uint32_t point : codePoints) {
+            const xkb_keysym_t desired = xkb_utf32_to_keysym(point);
+            if (desired == XKB_KEY_NoSymbol) return false;
+            Keystroke stroke{};
+            constexpr uint32_t kXkbOffset = 8;
+            for (xkb_keycode_t kc = std::max<xkb_keycode_t>(xkb_keymap_min_keycode(keymap), kXkbOffset + 1);
+                 kc <= xkb_keymap_max_keycode(keymap) && !stroke.code; ++kc) {
+                if (xkb_state_key_get_one_sym(plain.get(), kc) == desired) {
+                    stroke = {kc - kXkbOffset, false};
+                } else if (shiftIndex != XKB_MOD_INVALID &&
+                           xkb_state_key_get_one_sym(shifted.get(), kc) == desired) {
+                    stroke = {kc - kXkbOffset, true};
+                }
+            }
+            if (!stroke.code) return false;
+            sequence.push_back(stroke);
+        }
+
+        for (const auto& stroke : sequence) {
+            if (stroke.shift) {
+                ei_device_keyboard_key(keyboard, KEY_LEFTSHIFT, true);
+                Frame(keyboard);
+            }
+            ei_device_keyboard_key(keyboard, stroke.code, true);
+            ei_device_keyboard_key(keyboard, stroke.code, false);
+            Frame(keyboard);
+            if (stroke.shift) {
+                ei_device_keyboard_key(keyboard, KEY_LEFTSHIFT, false);
+                Frame(keyboard);
+            }
+        }
+        return true;
+    }
+#endif
+
     ei* context_ = nullptr;
     std::mutex mutex_;
     std::atomic<bool> disconnected_{false};
     std::vector<ei_device*> devices_;
+#ifdef OSMIUM_XKBCOMMON
+    ei_device* keymapDevice_ = nullptr;
+    XkbKeymap keymap_{nullptr, xkb_keymap_unref};
+#endif
     std::array<uint32_t, 256> keys_{};
     std::array<bool, kButtons.size()> buttons_{};
     uint32_t emulationSequence_ = 0;
@@ -435,6 +608,7 @@ bool PortalRequest(GDBusConnection* bus, const char* interface, const char* meth
 
 struct PermissionRequest {
     bool input;
+    bool remember;
     std::function<void(const char*)> reply;
     const char* result = "wayland_error";
     std::shared_ptr<PortalGrant> granted;
@@ -462,8 +636,9 @@ void Authorize(PermissionRequest& request, GCancellable* cancellable) {
     g_autofree char* path = g_build_filename(g_get_user_config_dir(), "com.osmium.desktop",
         request.input ? "wayland-control-token" : "wayland-view-token", nullptr);
     g_autofree char* token = nullptr;
-    g_file_get_contents(path, &token, nullptr, nullptr);
+    if (request.remember) g_file_get_contents(path, &token, nullptr, nullptr);
     const auto addPersistence = [&] {
+        if (!request.remember) return;
         g_variant_builder_add(&options, "{sv}", "persist_mode", g_variant_new_uint32(2));
         if (token && *token) g_variant_builder_add(&options, "{sv}", "restore_token", g_variant_new_string(token));
     };
@@ -510,7 +685,7 @@ void Authorize(PermissionRequest& request, GCancellable* cancellable) {
         }
     }
     const char* restore;
-    if (g_variant_lookup(started.values, "restore_token", "&s", &restore) && *restore) {
+    if (request.remember && g_variant_lookup(started.values, "restore_token", "&s", &restore) && *restore) {
         g_autofree char* directory = g_path_get_dirname(path);
         if (g_mkdir_with_parents(directory, 0700) == 0)
             g_file_set_contents_full(path, restore, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, nullptr);
@@ -576,6 +751,10 @@ public:
     void Key(uint16_t vk, uint16_t scan, bool down, bool extended) override {
         if (input_ && Available()) input_->Key(vk, scan, down, extended);
     }
+    void Text(const std::string& utf8) override {
+        if (utf8.empty() || !input_ || !Available()) return;
+        input_->Text(utf8);
+    }
     void Button(unsigned index, bool down) override {
         if (input_ && Available()) input_->Button(index, down);
     }
@@ -622,7 +801,7 @@ void ReleaseWaylandPermissions() {
     if (previous) previous->Close();
 }
 
-void RequestWaylandPermissions(bool input, std::function<void(const char*)> reply) {
+void RequestWaylandPermissions(bool input, bool remember, std::function<void(const char*)> reply) {
     const auto permissions = WaylandPermissions();
     if ((permissions & 1) && (!input || (permissions & 2))) {
         reply("ready");
@@ -632,7 +811,7 @@ void RequestWaylandPermissions(bool input, std::function<void(const char*)> repl
     g_autoptr(GCancellable) cancellable = g_cancellable_new();
     pendingRequest = cancellable;
     g_autoptr(GTask) task = g_task_new(nullptr, cancellable, Authorized, nullptr);
-    g_task_set_task_data(task, new PermissionRequest{input, std::move(reply)},
+    g_task_set_task_data(task, new PermissionRequest{input, remember, std::move(reply)},
         [](gpointer data) { delete static_cast<PermissionRequest*>(data); });
     g_task_run_in_thread(task, AuthorizeThread);
 }

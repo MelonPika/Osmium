@@ -1,4 +1,5 @@
 #include "X11Desktop.h"
+#include "X11Clipboard.h"
 
 #include <X11/Xlib-xcb.h>
 #include <X11/extensions/XTest.h>
@@ -11,6 +12,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <string_view>
 
 namespace osmium::linux_desktop {
@@ -245,6 +247,48 @@ void X11Desktop::Key(uint16_t vk, bool down, bool extended) {
     if (!down) keys_[vk] = 0;
 }
 
+void X11Desktop::Text(const std::string& utf8) {
+    if (!AllowsInput() || utf8.empty()) return;
+    std::vector<uint32_t> codePoints;
+    if (!DecodeUtf8(utf8, codePoints)) return;
+    bool allMapped = true;
+    for (uint32_t codePoint : codePoints) {
+        if (!codePoint) { allMapped = false; break; }
+        if (codePoint > 0xFFFF) { allMapped = false; break; }
+        if (!XKeysymToKeycode(x_->display, static_cast<KeySym>(codePoint))) {
+            allMapped = false;
+            break;
+        }
+    }
+    if (!allMapped) {
+        // Characters without a keycode (CJK) go through the clipboard.
+        if (!CopyTextToX11Clipboard(utf8)) return;
+        Key(0x11, true);   // Ctrl
+        Key(0x56, true);   // V
+        Key(0x56, false);
+        Key(0x11, false);
+        return;
+    }
+    for (uint32_t codePoint : codePoints) {
+        const KeySym symbol = static_cast<KeySym>(codePoint);
+        const KeyCode code = XKeysymToKeycode(x_->display, symbol);
+        if (!code) continue;
+        bool needsShift = false;
+        int levels = 0;
+        KeySym* symbols = XGetKeyboardMapping(x_->display, code, 1, &levels);
+        if (symbols) {
+            if (levels > 1) needsShift = symbols[1] == symbol && symbols[0] != symbol;
+            XFree(symbols);
+        }
+        const KeyCode shift = needsShift ? XKeysymToKeycode(x_->display, XK_Shift_L) : 0;
+        if (shift) XTestFakeKeyEvent(x_->display, shift, True, CurrentTime);
+        XTestFakeKeyEvent(x_->display, code, True, CurrentTime);
+        XTestFakeKeyEvent(x_->display, code, False, CurrentTime);
+        if (shift) XTestFakeKeyEvent(x_->display, shift, False, CurrentTime);
+    }
+    XFlush(x_->display);
+}
+
 void X11Desktop::Button(unsigned index, bool down) {
     if (!AllowsInput() || index >= buttons_.size() || buttons_[index] == down) return;
     buttons_[index] = down;
@@ -305,6 +349,7 @@ public:
         input_.Move(display, absolute, x, y);
     }
     void Key(uint16_t vk, uint16_t, bool down, bool extended) override { input_.Key(vk, down, extended); }
+    void Text(const std::string& utf8) override { input_.Text(utf8); }
     void Button(unsigned index, bool down) override { input_.Button(index, down); }
     void Scroll(int x, int y) override { input_.Scroll(x, y); }
     void SyncInput(const uint8_t (&keys)[32], uint8_t buttons) override { input_.SyncInput(keys, buttons); }
@@ -326,7 +371,7 @@ std::unique_ptr<HostDesktop> OpenX11HostDesktop(bool input) {
 std::unique_ptr<HostDesktop> OpenWaylandHostDesktop(bool) { return nullptr; }
 int WaylandPermissions() { return 0; }
 std::vector<DisplayInfo> WaylandDisplays() { return {}; }
-void RequestWaylandPermissions(bool, std::function<void(const char*)> reply) { reply("unsupported"); }
+void RequestWaylandPermissions(bool, bool, std::function<void(const char*)> reply) { reply("unsupported"); }
 void ReleaseWaylandPermissions() {}
 #endif
 } // namespace osmium::linux_desktop

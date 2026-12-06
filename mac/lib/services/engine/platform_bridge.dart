@@ -198,8 +198,15 @@ class PlatformBridge {
   Future<bool> openDisplaySettings() async =>
       await _invoke<bool>('openDisplaySettings') ?? false;
 
-  Future<String?> hostPermissions({bool request = false, bool input = true}) =>
-      _invoke<String>('hostPermissions', {'request': request, 'input': input});
+  Future<String?> hostPermissions({
+    bool request = false,
+    bool input = true,
+    bool remember = false,
+  }) => _invoke<String>('hostPermissions', {
+    'request': request,
+    'input': input,
+    'remember': remember,
+  });
 
   Future<void> releaseHostPermissions() =>
       _invoke<void>('releaseHostPermissions');

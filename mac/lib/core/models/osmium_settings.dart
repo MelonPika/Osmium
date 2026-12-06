@@ -87,6 +87,7 @@ class OsmiumSettings {
     this.hostAllowFileTransfer = true,
     this.hostAllowClipboard = false,
     this.hostAllowQuickLaunch = false,
+    this.hostRememberAuthorization = false,
     this.hostAllowRemotePower = false,
     this.osdLevel = OsdLevel.compact,
     this.themePreference = ThemePreference.system,
@@ -210,6 +211,8 @@ class OsmiumSettings {
   final bool hostAllowFileTransfer;
   final bool hostAllowClipboard;
   final bool hostAllowQuickLaunch;
+  /// Reuse a portal grant when the user next enables hosting.
+  final bool hostRememberAuthorization;
   final bool hostAllowRemotePower;
   final OsdLevel osdLevel;
   final ThemePreference themePreference;
@@ -300,6 +303,7 @@ class OsmiumSettings {
     bool? hostAllowFileTransfer,
     bool? hostAllowClipboard,
     bool? hostAllowQuickLaunch,
+    bool? hostRememberAuthorization,
     bool? hostAllowRemotePower,
     OsdLevel? osdLevel,
     ThemePreference? themePreference,
@@ -369,6 +373,8 @@ class OsmiumSettings {
           hostAllowFileTransfer ?? this.hostAllowFileTransfer,
       hostAllowClipboard: hostAllowClipboard ?? this.hostAllowClipboard,
       hostAllowQuickLaunch: hostAllowQuickLaunch ?? this.hostAllowQuickLaunch,
+      hostRememberAuthorization:
+          hostRememberAuthorization ?? this.hostRememberAuthorization,
       hostAllowRemotePower: hostAllowRemotePower ?? this.hostAllowRemotePower,
       osdLevel: osdLevel ?? this.osdLevel,
       themePreference: themePreference ?? this.themePreference,
@@ -444,6 +450,7 @@ class OsmiumSettings {
     'hostAllowFileTransfer': hostAllowFileTransfer,
     'hostAllowClipboard': hostAllowClipboard,
     'hostAllowQuickLaunch': hostAllowQuickLaunch,
+    'hostRememberAuthorization': hostRememberAuthorization,
     'hostAllowRemotePower': hostAllowRemotePower,
     'osdLevel': osdLevel.index,
     'themePreference': themePreference.index,
@@ -527,6 +534,7 @@ class OsmiumSettings {
       hostAllowFileTransfer: json['hostAllowFileTransfer'] != false,
       hostAllowClipboard: json['hostAllowClipboard'] == true,
       hostAllowQuickLaunch: json['hostAllowQuickLaunch'] == true,
+      hostRememberAuthorization: json['hostRememberAuthorization'] == true,
       hostAllowRemotePower: json['hostAllowRemotePower'] == true,
       osdLevel: enumAt(OsdLevel.values, json['osdLevel'], OsdLevel.compact),
       themePreference: enumAt(

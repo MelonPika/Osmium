@@ -454,6 +454,7 @@ class HostSessionController extends ChangeNotifier {
     final permission = await _platform.hostPermissions(
       request: true,
       input: _settings().hostAllowInputControl,
+      remember: _settings().hostRememberAuthorization,
     );
     if (_disposed) return;
     _changing = false;

@@ -16,6 +16,7 @@ public:
     bool Capture(const DisplayInfo&, bool withCursor, DesktopFrame&);
     void Move(const DisplayInfo&, bool absolute, double x, double y);
     void Key(uint16_t vk, bool down, bool extended = false);
+    void Text(const std::string& utf8);
     void Button(unsigned index, bool down);
     void Scroll(int deltaX, int deltaY);
     void SyncInput(const uint8_t (&keys)[32], uint8_t mouseButtons);

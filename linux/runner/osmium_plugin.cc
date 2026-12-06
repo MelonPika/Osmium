@@ -143,7 +143,7 @@ void Methods(FlMethodChannel*, FlMethodCall* call, gpointer data) {
     const bool input = !Argument(call, "input") || BoolArg(call, "input");
     if (wayland && BoolArg(call, "request")) {
       g_object_ref(call);
-      RequestWaylandPermissions(input, [call](const char* result) {
+      RequestWaylandPermissions(input, BoolArg(call, "remember"), [call](const char* result) {
         g_autoptr(FlValue) value = fl_value_new_string(result);
         Respond(call, value);
         g_object_unref(call);

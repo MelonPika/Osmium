@@ -593,6 +593,15 @@ void Host::Input(Type type, const std::vector<uint8_t>& packet) {
         ApplyMouseMove();
         desktop_->Scroll(wheel->deltaX, wheel->deltaY);
     }
+    if (type == Type::InputUnicodeText) {
+        // The payload is a header followed by raw UTF-8. The whole block is
+        // handed over at once: characters without a keycode (CJK) are pasted
+        // through the clipboard, so they must not be split.
+        const auto* payload = packet.data() + sizeof(proto::AppPacketHeader);
+        const size_t remaining = packet.size() - sizeof(proto::AppPacketHeader);
+        ApplyMouseMove();
+        desktop_->Text(std::string(reinterpret_cast<const char*>(payload), remaining));
+    }
 }
 
 void Host::ProcessAudio(MobileTransport& channel, const std::vector<uint8_t>& packet) {
