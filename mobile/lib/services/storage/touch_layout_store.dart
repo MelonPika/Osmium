@@ -2,8 +2,9 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../core/constants/osmium_strings.dart';
-import '../../core/models/touch_key_layout.dart';
+import 'package:osmium_mobile/core/constants/osmium_strings.dart';
+import 'package:osmium_mobile/core/models/touch_key_layout.dart';
+import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 
 /// Persists the virtual touch button layouts (#11).
 ///
@@ -241,16 +242,16 @@ TouchLayoutPreset _vrchatPreset() {
         size: 0.30,
       ),
       // Right edge column, below the top-right safety menu.
-      key('chatbubble', '气泡', 'Y', 0.93, 0.38, 0.10),
-      key('radial', '圆盘', 'R', 0.93, 0.53, 0.10),
-      key('mic', '麦', 'V', 0.93, 0.68, 0.10),
+      key('chatbubble', OsmiumI18n.current.chat, 'Y', 0.93, 0.38, 0.10),
+      key('radial', OsmiumI18n.current.radial, 'R', 0.93, 0.53, 0.10),
+      key('mic', OsmiumI18n.current.mic, 'V', 0.93, 0.68, 0.10),
       // Top row: menu first, then third-person toggle.
-      key('menu', '菜单', 'Esc', 0.35, 0.10, 0.10),
-      key('thirdperson', '第三人称', 'F5', 0.50, 0.10, 0.10),
+      key('menu', OsmiumI18n.current.menu, 'Esc', 0.35, 0.10, 0.10),
+      key('thirdperson', OsmiumI18n.current.thirdPerson, 'F5', 0.50, 0.10, 0.10),
       // Bottom row: movement, left to right.
-      key('crouch', '蹲', 'C', 0.38, 0.93, 0.10),
-      key('prone', '趴', 'Z', 0.52, 0.93, 0.10),
-      key('jump', '跳', 'Space', 0.66, 0.93, 0.11),
+      key('crouch', OsmiumI18n.current.crouch, 'C', 0.38, 0.93, 0.10),
+      key('prone', OsmiumI18n.current.prone, 'Z', 0.52, 0.93, 0.10),
+      key('jump', OsmiumI18n.current.jump, 'Space', 0.66, 0.93, 0.11),
     ],
   );
 }

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/osmium_motion.dart';
-import '../../../core/theme/osmium_theme.dart';
+import 'package:osmium_mobile/core/theme/osmium_motion.dart';
+import 'package:osmium_mobile/core/theme/osmium_theme.dart';
 
 /// One button on the [SessionRail].
 class SessionRailAction {

@@ -10,6 +10,9 @@ dependencies:
   crypto: ^3.0.8
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any
   flutter_miuix: ^1.4.0
   flutter_riverpod: ^2.6.1
   dio: ^5.8.0
@@ -31,6 +34,7 @@ dev_dependencies:
 flutter:
   config:
     enable-swift-package-manager: false
+  generate: true
   uses-material-design: true
 
   assets:

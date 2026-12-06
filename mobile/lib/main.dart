@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'app.dart';
-import 'services/storage/crash_log.dart';
-import 'services/storage/secure_storage_service.dart';
-import 'state/app_controller.dart';
+import 'package:osmium_mobile/app.dart';
+import 'package:osmium_mobile/services/storage/crash_log.dart';
+import 'package:osmium_mobile/services/storage/secure_storage_service.dart';
+import 'package:osmium_mobile/state/app_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

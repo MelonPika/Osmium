@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../core/models/port_mapping_rule.dart';
+import 'package:osmium_mobile/core/models/port_mapping_rule.dart';
 
 /// Keeps the port mapping rules per remote device.
 ///

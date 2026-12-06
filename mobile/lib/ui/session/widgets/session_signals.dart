@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Size;
 
-import '../../../core/models/host_status.dart';
-import '../../../services/session/aux_channel.dart';
-import '../../../services/session/remote_session_controller.dart';
+import 'package:osmium_mobile/core/models/host_status.dart';
+import 'package:osmium_mobile/services/session/aux_channel.dart';
+import 'package:osmium_mobile/services/session/remote_session_controller.dart';
 
 /// Immutable snapshot of what the video surface needs to know.
 @immutable

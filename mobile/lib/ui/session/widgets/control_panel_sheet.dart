@@ -6,17 +6,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter_miuix/miuix.dart';
 
-import '../../../core/constants/osmium_constants.dart';
-import '../../../core/constants/osmium_strings.dart';
-import '../../../core/models/host_status.dart';
-import '../../../core/models/osmium_settings.dart';
-import '../../../core/theme/osmium_motion.dart';
-import '../../../core/theme/osmium_theme.dart';
-import '../../../services/session/aux_channel.dart';
-import '../../../services/session/remote_session_controller.dart';
-import 'session_panel_widgets.dart';
-import 'session_signals.dart';
-import 'virtual_keyboard_overlay.dart';
+import 'package:osmium_mobile/core/constants/osmium_constants.dart';
+import 'package:osmium_mobile/core/constants/osmium_strings.dart';
+import 'package:osmium_mobile/core/models/host_status.dart';
+import 'package:osmium_mobile/core/models/osmium_settings.dart';
+import 'package:osmium_mobile/core/theme/osmium_motion.dart';
+import 'package:osmium_mobile/core/theme/osmium_theme.dart';
+import 'package:osmium_mobile/services/session/aux_channel.dart';
+import 'package:osmium_mobile/services/session/remote_session_controller.dart';
+import 'package:osmium_mobile/ui/session/widgets/session_panel_widgets.dart';
+import 'package:osmium_mobile/ui/session/widgets/session_signals.dart';
+import 'package:osmium_mobile/ui/session/widgets/virtual_keyboard_overlay.dart';
+import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 
 /// Frosted session secondary menu docked flush against the [SessionRail].
 /// Slides out from the right rail in landscape and up from the bottom rail in portrait.
@@ -283,13 +284,13 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SessionSectionTitle('操作', first: true),
+                SessionSectionTitle(context.l10n.controls, first: true),
                 _buildControlGroup(),
-                const SessionSectionTitle('显示'),
+                SessionSectionTitle(context.l10n.display),
                 _buildDisplayGroup(),
-                const SessionSectionTitle('声音与传输'),
+                SessionSectionTitle(context.l10n.audioTransfer),
                 _buildAudioTransferGroup(),
-                const SessionSectionTitle('系统'),
+                SessionSectionTitle(context.l10n.system),
                 _buildSystemGroup(),
               ],
             ),
@@ -411,16 +412,16 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
     final tiles = [
       SessionQuickTile(
         icon: Icons.logout_rounded,
-        label: '退出远控',
+        label: context.l10n.endSession,
         danger: true,
         onTap: widget.onDisconnect,
       ),
       SessionQuickTile(
         icon: Icons.screen_rotation_rounded,
         label: switch (ctrl.orientationMode) {
-          1 => '竖屏',
-          2 => '横屏',
-          _ => '跟随系统',
+          1 => context.l10n.portrait,
+          2 => context.l10n.landscape,
+          _ => context.l10n.languageSystem,
         },
         active: ctrl.orientationMode != 0,
         onTap: ctrl.cycleOrientation,
@@ -429,7 +430,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
         icon: ctrl.audioMuted
             ? Icons.volume_off_rounded
             : Icons.volume_up_rounded,
-        label: '声音',
+        label: context.l10n.sound,
         active: !ctrl.audioMuted,
         onTap: ctrl.toggleMute,
         // Long press is the mute button's second job: the volume level.
@@ -439,13 +440,13 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
         icon: ctrl.viewOnly
             ? Icons.visibility_rounded
             : Icons.visibility_outlined,
-        label: '仅观看',
+        label: context.l10n.viewOnly,
         active: ctrl.viewOnly,
         onTap: ctrl.viewOnlyLocked ? null : ctrl.toggleViewOnly,
       ),
       SessionQuickTile(
         icon: Icons.refresh_rounded,
-        label: '刷新画面',
+        label: context.l10n.refreshPicture,
         onTap: () {
           ctrl.requestIdr();
           widget.onClose();
@@ -491,10 +492,10 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
     return SessionGroup(
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
+          padding: EdgeInsets.symmetric(vertical: 8),
           child: SessionSegmented(
             height: 38,
-            labels: const ['屏幕触控', '鼠标指针'],
+            labels: [context.l10n.screenTouch, context.l10n.mousePointer],
             icons: const [Icons.touch_app_rounded, Icons.near_me_rounded],
             selected: isDirect ? 0 : 1,
             onSelect: (i) => widget.onSettingsChanged(
@@ -526,7 +527,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
         ),
         if (!isDirect) ...[
           SessionSliderRow(
-            label: '指针速度',
+            label: context.l10n.pointerSpeed,
             valueText: '${s.cursorSensitivity.toStringAsFixed(2)}x',
             value: s.cursorSensitivity,
             min: 0.4,
@@ -535,7 +536,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
                 widget.onSettingsChanged(s.copyWith(cursorSensitivity: v)),
           ),
           SessionSliderRow(
-            label: '指针大小',
+            label: context.l10n.pointerSize,
             valueText: '${(s.cursorScale * 100).round()}%',
             value: s.cursorScale,
             min: OsmiumSettings.minCursorScale,
@@ -544,39 +545,39 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
                 widget.onSettingsChanged(s.copyWith(cursorScale: v)),
           ),
           SessionToggleRow(
-            label: '放大镜',
+            label: context.l10n.magnifier,
             value: s.precisionMagnifierEnabled,
             onChanged: (v) => widget.onSettingsChanged(
               s.copyWith(precisionMagnifierEnabled: v),
             ),
           ),
           SessionToggleRow(
-            label: '底部鼠标栏',
+            label: context.l10n.bottomMouseBar,
             value: s.precisionDockEnabled,
             onChanged: (v) =>
                 widget.onSettingsChanged(s.copyWith(precisionDockEnabled: v)),
           ),
         ],
         SessionToggleRow(
-          label: '双指缩放',
+          label: context.l10n.pinchToZoom,
           value: s.pinchZoomEnabled,
           onChanged: (v) =>
               widget.onSettingsChanged(s.copyWith(pinchZoomEnabled: v)),
         ),
         SessionToggleRow(
-          label: '自动唤起输入法',
+          label: context.l10n.autoShowKeyboard,
           value: s.autoShowIme,
           onChanged: (v) =>
               widget.onSettingsChanged(s.copyWith(autoShowIme: v)),
         ),
         SessionToggleRow(
-          label: '外接鼠标捕获',
+          label: context.l10n.captureExternalMouse,
           value: ctrl.pointerCaptureActive,
           onChanged: (_) => ctrl.togglePointerCapture(),
         ),
         if (ctrl.pointerCaptureActive)
           SessionSliderRow(
-            label: '外接鼠标灵敏度',
+            label: context.l10n.externalMouseSensitivity,
             valueText: '${s.capturedMouseSensitivity.toStringAsFixed(2)}x',
             value: s.capturedMouseSensitivity,
             min: 0.4,
@@ -592,7 +593,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
               Expanded(
                 child: SessionGroupButton(
                   icon: Icons.keyboard_alt_outlined,
-                  label: '输入法',
+                  label: context.l10n.ime,
                   onTap: () {
                     widget.onClose();
                     widget.onOpenKeyboard(KeyboardOverlayMode.systemIme);
@@ -603,7 +604,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
               Expanded(
                 child: SessionGroupButton(
                   icon: Icons.keyboard_rounded,
-                  label: 'PC键盘',
+                  label: context.l10n.pcKeyboard,
                   onTap: () {
                     widget.onClose();
                     widget.onOpenKeyboard(KeyboardOverlayMode.pcFull);
@@ -640,7 +641,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
       children: [
         if (displays.length > 1)
           _LabeledRow(
-            label: '显示器',
+            label: context.l10n.display2,
             child: SessionSegmented(
               labels: [for (final d in displays) '${d.index + 1}'],
               selected: displays.indexWhere(
@@ -660,7 +661,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
           ),
         ),
         _LabeledRow(
-          label: '串流分辨率',
+          label: context.l10n.streamResolution,
           child: SessionSegmented(
             mono: true,
             labels: [for (final r in resolutions) r.$3],
@@ -676,7 +677,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
           ),
         ),
         _LabeledRow(
-          label: '帧率',
+          label: context.l10n.frameRate,
           child: SessionSegmented(
             mono: true,
             labels: [for (final f in fps) '$f'],
@@ -685,7 +686,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
           ),
         ),
         SessionToggleRow(
-          label: '自动码率',
+          label: context.l10n.autoBitrate,
           value: s.autoBitrate,
           onChanged: (v) => applyVideo(
             s.copyWith(
@@ -697,7 +698,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
           ),
         ),
         SessionToggleRow(
-          label: '解锁 500M 上限',
+          label: context.l10n.unlock500MbpsCap,
           value: s.unlockBitrate,
           onChanged: (v) {
             final cap = v
@@ -713,7 +714,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
         ),
         if (!s.autoBitrate)
           SessionSliderRow(
-            label: '码率',
+            label: context.l10n.bitrate,
             valueText:
                 '${(s.desiredBitrateKbps.clamp(2000, s.maxBitrateKbps) / 1000).toStringAsFixed(0)} Mbps',
             value: (s.desiredBitrateKbps / 1000.0).clamp(2.0, s.maxBitrateMbps),
@@ -735,7 +736,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
         _LabeledRow(
           label: 'OSD',
           child: SessionSegmented(
-            labels: const ['关', '简', '标', '详'],
+            labels: [context.l10n.off, context.l10n.compact, context.l10n.standard, context.l10n.detailed],
             selected: OsdLevel.values.indexOf(s.osdLevel),
             onSelect: (i) => widget.onSettingsChanged(
               s.copyWith(osdLevel: OsdLevel.values[i]),
@@ -752,12 +753,12 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
     return SessionGroup(
       children: [
         SessionToggleRow(
-          label: '麦克风',
+          label: context.l10n.microphone,
           value: ctrl.micEnabled,
           onChanged: (_) => ctrl.toggleMicPassthrough(),
         ),
         SessionToggleRow(
-          label: '虚拟声卡',
+          label: context.l10n.virtualAudioDevice,
           value: ctrl.virtualSpeaker,
           onChanged: (_) => ctrl.toggleVirtualSpeaker(),
         ),
@@ -768,7 +769,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
               Expanded(
                 child: SessionGroupButton(
                   icon: Icons.content_paste_go_rounded,
-                  label: '发送剪贴板',
+                  label: context.l10n.sendClipboard,
                   onTap: () {
                     ctrl.pushLocalClipboard();
                     widget.onClose();
@@ -779,7 +780,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
               Expanded(
                 child: SessionGroupButton(
                   icon: Icons.upload_file_rounded,
-                  label: '发送文件',
+                  label: context.l10n.sendFile,
                   onTap: _pickAndSendFile,
                 ),
               ),
@@ -790,7 +791,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
           padding: const EdgeInsets.only(bottom: 8),
           child: SessionGroupButton(
             icon: Icons.alt_route_rounded,
-            label: '端口映射',
+            label: context.l10n.portMapping,
             onTap: _openPortMapping,
           ),
         ),
@@ -843,7 +844,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
         if (ctrl.hostStatus.allowPrivacyScreen) ...[
           SessionQuickTile(
             icon: Icons.privacy_tip_outlined,
-            label: '隐私屏',
+            label: context.l10n.privacyScreen,
             compact: true,
             active: ctrl.hostStatus.privacyScreenActive,
             onTap: ctrl.canTogglePrivacyScreen
@@ -860,9 +861,9 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
               () => sendAndClose(1),
             ),
             const SizedBox(width: 8),
-            action(Icons.analytics_outlined, '任务管理器', () => sendAndClose(2)),
+            action(Icons.analytics_outlined, context.l10n.taskManager, () => sendAndClose(2)),
             const SizedBox(width: 8),
-            action(Icons.lock_outline_rounded, '锁屏', () => sendAndClose(3)),
+            action(Icons.lock_outline_rounded, context.l10n.lock, () => sendAndClose(3)),
           ],
         ),
         const SizedBox(height: 8),
@@ -870,14 +871,14 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
           children: [
             action(
               Icons.restart_alt_rounded,
-              '重启主机',
+              context.l10n.restartHost,
               () => setState(() => _confirm = _PendingPower.restart),
               danger: true,
             ),
             const SizedBox(width: 8),
             action(
               Icons.power_settings_new_rounded,
-              '关机',
+              context.l10n.shutDown,
               () => setState(() => _confirm = _PendingPower.shutdown),
               danger: true,
             ),
@@ -889,16 +890,24 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
 }
 
 enum _PendingPower {
-  restart(4, Icons.restart_alt_rounded, '重启', '重启'),
-  shutdown(5, Icons.power_settings_new_rounded, '关闭', '关机');
+  restart(4, Icons.restart_alt_rounded),
+  shutdown(5, Icons.power_settings_new_rounded);
 
-  const _PendingPower(this.code, this.icon, this.verb, this.action);
+  const _PendingPower(this.code, this.icon);
 
   /// System action code sent to the host.
   final int code;
   final IconData icon;
-  final String verb;
-  final String action;
+
+  String get verb => switch (this) {
+    _PendingPower.restart => OsmiumI18n.current.restart,
+    _PendingPower.shutdown => OsmiumI18n.current.powerOff,
+  };
+
+  String get action => switch (this) {
+    _PendingPower.restart => OsmiumI18n.current.restart,
+    _PendingPower.shutdown => OsmiumI18n.current.shutDown,
+  };
 }
 
 /// Second step before a restart or shutdown reaches the host.
@@ -918,7 +927,7 @@ class _PowerConfirm extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final target = hostName.isEmpty ? '远程主机' : hostName;
+    final target = hostName.isEmpty ? context.l10n.remoteHost : hostName;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onCancel,
@@ -960,7 +969,7 @@ class _PowerConfirm extends StatelessWidget {
                         children: [
                           Expanded(
                             child: _ConfirmButton(
-                              label: '取消',
+                              label: context.l10n.actionCancel,
                               onTap: onCancel,
                             ),
                           ),
@@ -1099,9 +1108,9 @@ class _TransferProgress extends StatelessWidget {
               ),
               Text(
                 progress.failed
-                    ? '失败'
+                    ? context.l10n.failed
                     : progress.completed
-                    ? '已完成'
+                    ? context.l10n.completed
                     : '${(progress.progress * 100).round()}%',
                 style: OsmiumTheme.monoStyle(
                   fontSize: 11.5,

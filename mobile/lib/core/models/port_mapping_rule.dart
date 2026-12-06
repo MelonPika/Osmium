@@ -1,3 +1,4 @@
+import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 /// One "listen locally, forward to the host" rule, matching the desktop
 /// port mapping page so both platforms can read the same idea.
 class PortMappingRule {
@@ -59,5 +60,9 @@ class PortMappingRule {
   }
 
   /// "127.0.0.1:8080 → 127.0.0.1:80" shown in the rule list.
-  String get summary => '本机 :$localPort → $targetAddress:$targetPort';
+  String get summary => OsmiumI18n.current.portMappingSummary(
+        localPort,
+        targetAddress,
+        targetPort,
+      );
 }

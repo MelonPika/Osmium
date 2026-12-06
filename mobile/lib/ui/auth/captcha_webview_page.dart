@@ -4,9 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
-import '../../core/models/account_models.dart';
-import '../../core/theme/osmium_motion.dart';
-import '../../services/account/account_service.dart';
+import 'package:osmium_mobile/core/models/account_models.dart';
+import 'package:osmium_mobile/core/theme/osmium_motion.dart';
+import 'package:osmium_mobile/services/account/account_service.dart';
+import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 
 /// Displays the server-issued Captcha page and polls until verification completes.
 class CaptchaWebViewPage extends StatefulWidget {
@@ -116,7 +117,7 @@ class _CaptchaWebViewPageState extends State<CaptchaWebViewPage> {
   Future<void> _pollOnce() async {
     if (_polling || _completed || !mounted) return;
     if (_deadline != null && DateTime.now().isAfter(_deadline!)) {
-      _fail('验证已失效，请重试');
+      _fail(context.l10n.verificationExpiredPleaseTryAgain);
       return;
     }
 
@@ -136,7 +137,7 @@ class _CaptchaWebViewPageState extends State<CaptchaWebViewPage> {
       } else if (res.httpStatusCode == 0) {
         // Transient network failure; keep polling until the deadline.
       } else {
-        _fail(res.message.isNotEmpty ? res.message : '验证已失效');
+        _fail(res.message.isNotEmpty ? res.message : context.l10n.verificationExpired);
       }
     } finally {
       _polling = false;
@@ -162,7 +163,7 @@ class _CaptchaWebViewPageState extends State<CaptchaWebViewPage> {
 
     return MiuixScaffold(
       topBar: MiuixSmallTopAppBar(
-        title: '安全验证',
+        title: context.l10n.securityCheck,
         navigationIcon: IconButton(
           icon: Icon(Icons.close_rounded, color: colors.onSurface),
           onPressed: () => Navigator.of(context).pop(),
@@ -235,7 +236,7 @@ class _CaptchaWebViewPageState extends State<CaptchaWebViewPage> {
                               ),
                               const SizedBox(height: 20),
                               MiuixTextButton(
-                                '关闭',
+                                context.l10n.actionClose,
                                 onPressed: () => Navigator.of(context).pop(),
                                 colors: MiuixButtonDefaults.buttonColorsPrimary(
                                   context,

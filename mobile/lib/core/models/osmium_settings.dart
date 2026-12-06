@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import '../constants/osmium_constants.dart';
+import 'package:osmium_mobile/core/constants/osmium_constants.dart';
 
 enum ControlMode {
   /// Default: direct screen tap-to-click with precision drag/long-press right-click
@@ -25,6 +25,9 @@ enum DisplayMode {
 }
 
 enum ThemePreference { system, light, dark, monetSystem }
+
+/// UI language. [system] follows the OS locale (English fallback).
+enum AppLanguage { system, zh, en }
 
 enum VideoCodecPref { auto, h264, hevc, av1 }
 
@@ -95,6 +98,7 @@ class OsmiumSettings {
     this.signalingServerOverride = '',
     this.osdLevel = OsdLevel.compact,
     this.themePreference = ThemePreference.system,
+    this.languagePreference = AppLanguage.system,
     this.sharedClipboardEnabled = true,
     this.fileTransferEnabled = true,
     this.keyboardOpacity = 0.78,
@@ -202,6 +206,9 @@ class OsmiumSettings {
       ? OsmiumConstants.defaultSignalingUrl
       : signalingServerOverride.trim();
   final ThemePreference themePreference;
+
+  /// Language used by the UI; [AppLanguage.system] follows the OS.
+  final AppLanguage languagePreference;
   final bool sharedClipboardEnabled;
   final bool fileTransferEnabled;
   final double keyboardOpacity;
@@ -238,6 +245,7 @@ class OsmiumSettings {
     String? signalingServerOverride,
     OsdLevel? osdLevel,
     ThemePreference? themePreference,
+    AppLanguage? languagePreference,
     bool? sharedClipboardEnabled,
     bool? fileTransferEnabled,
     double? keyboardOpacity,
@@ -275,6 +283,7 @@ class OsmiumSettings {
           signalingServerOverride ?? this.signalingServerOverride,
       osdLevel: osdLevel ?? this.osdLevel,
       themePreference: themePreference ?? this.themePreference,
+      languagePreference: languagePreference ?? this.languagePreference,
       sharedClipboardEnabled:
           sharedClipboardEnabled ?? this.sharedClipboardEnabled,
       fileTransferEnabled: fileTransferEnabled ?? this.fileTransferEnabled,
@@ -313,6 +322,7 @@ class OsmiumSettings {
     'signalingServerOverride': signalingServerOverride,
     'osdLevel': osdLevel.index,
     'themePreference': themePreference.index,
+    'languagePreference': languagePreference.name,
     'sharedClipboardEnabled': sharedClipboardEnabled,
     'fileTransferEnabled': fileTransferEnabled,
     'keyboardOpacity': keyboardOpacity,
@@ -328,6 +338,15 @@ class OsmiumSettings {
     return json['relayOnly'] == true
         ? RemoteConnectionMode.relayOnly
         : RemoteConnectionMode.auto;
+  }
+
+  /// Reads the language choice, falling back to the system locale.
+  static AppLanguage _languagePreferenceFromJson(Map<String, dynamic> json) {
+    final name = json['languagePreference']?.toString();
+    for (final language in AppLanguage.values) {
+      if (language.name == name) return language;
+    }
+    return AppLanguage.system;
   }
 
   factory OsmiumSettings.fromJson(Map<String, dynamic> json) {
@@ -390,6 +409,7 @@ class OsmiumSettings {
         json['themePreference'],
         ThemePreference.system,
       ),
+      languagePreference: _languagePreferenceFromJson(json),
       sharedClipboardEnabled: json['sharedClipboardEnabled'] != false,
       fileTransferEnabled: json['fileTransferEnabled'] != false,
       keyboardOpacity: (json['keyboardOpacity'] as num?)?.toDouble() ?? 0.78,
