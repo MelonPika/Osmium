@@ -93,7 +93,6 @@ class OsmiumSettings {
     this.themePreference = ThemePreference.system,
     this.sharedClipboardEnabled = true,
     this.fileTransferEnabled = true,
-    this.enableRemoteChat = true,
     this.keyboardOpacity = 0.78,
     this.displayMode = DisplayMode.fit,
   });
@@ -195,7 +194,6 @@ class OsmiumSettings {
   final ThemePreference themePreference;
   final bool sharedClipboardEnabled;
   final bool fileTransferEnabled;
-  final bool enableRemoteChat;
   final double keyboardOpacity;
 
   /// Picture placement used by the session surface (#9).
@@ -231,7 +229,6 @@ class OsmiumSettings {
     ThemePreference? themePreference,
     bool? sharedClipboardEnabled,
     bool? fileTransferEnabled,
-    bool? enableRemoteChat,
     double? keyboardOpacity,
     DisplayMode? displayMode,
   }) {
@@ -269,7 +266,6 @@ class OsmiumSettings {
       sharedClipboardEnabled:
           sharedClipboardEnabled ?? this.sharedClipboardEnabled,
       fileTransferEnabled: fileTransferEnabled ?? this.fileTransferEnabled,
-      enableRemoteChat: enableRemoteChat ?? this.enableRemoteChat,
       keyboardOpacity: keyboardOpacity ?? this.keyboardOpacity,
       displayMode: displayMode ?? this.displayMode,
     );
@@ -305,7 +301,6 @@ class OsmiumSettings {
     'themePreference': themePreference.index,
     'sharedClipboardEnabled': sharedClipboardEnabled,
     'fileTransferEnabled': fileTransferEnabled,
-    'enableRemoteChat': enableRemoteChat,
     'keyboardOpacity': keyboardOpacity,
     'displayMode': displayMode.index,
   };
@@ -371,7 +366,6 @@ class OsmiumSettings {
       ),
       sharedClipboardEnabled: json['sharedClipboardEnabled'] != false,
       fileTransferEnabled: json['fileTransferEnabled'] != false,
-      enableRemoteChat: json['enableRemoteChat'] != false,
       keyboardOpacity: (json['keyboardOpacity'] as num?)?.toDouble() ?? 0.78,
       displayMode: enumAt(DisplayMode.values, json['displayMode'], DisplayMode.fit),
     );
