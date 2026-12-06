@@ -89,9 +89,7 @@ __attribute__((visibility("default"))) int X11Permissions();
 __attribute__((visibility("default"))) std::vector<DisplayInfo> X11Displays();
 __attribute__((visibility("default"))) int WaylandPermissions();
 __attribute__((visibility("default"))) std::vector<DisplayInfo> WaylandDisplays();
-/// Restores a stored portal permission without user interaction.
-__attribute__((visibility("default"))) std::string RestoreWaylandPermissions(bool input);
-__attribute__((visibility("default"))) void RequestWaylandPermissions(bool input,
+__attribute__((visibility("default"))) void RequestWaylandPermissions(bool input, bool remember,
     std::function<void(const char*)> reply);
 __attribute__((visibility("default"))) void ReleaseWaylandPermissions();
 

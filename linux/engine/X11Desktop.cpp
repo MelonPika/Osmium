@@ -1,4 +1,5 @@
 #include "X11Desktop.h"
+#include "X11Clipboard.h"
 
 #include <X11/Xlib-xcb.h>
 #include <X11/extensions/XTest.h>
@@ -9,7 +10,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -262,10 +262,7 @@ void X11Desktop::Text(const std::string& utf8) {
     }
     if (!allMapped) {
         // Characters without a keycode (CJK) go through the clipboard.
-        FILE* pipe = ::popen("xclip -selection clipboard 2>/dev/null", "w");
-        if (!pipe) return;
-        ::fwrite(utf8.data(), 1, utf8.size(), pipe);
-        ::pclose(pipe);
+        if (!CopyTextToX11Clipboard(utf8)) return;
         Key(0x11, true);   // Ctrl
         Key(0x56, true);   // V
         Key(0x56, false);
@@ -374,8 +371,7 @@ std::unique_ptr<HostDesktop> OpenX11HostDesktop(bool input) {
 std::unique_ptr<HostDesktop> OpenWaylandHostDesktop(bool) { return nullptr; }
 int WaylandPermissions() { return 0; }
 std::vector<DisplayInfo> WaylandDisplays() { return {}; }
-void RequestWaylandPermissions(bool, std::function<void(const char*)> reply) { reply("unsupported"); }
-std::string RestoreWaylandPermissions(bool) { return "unsupported"; }
+void RequestWaylandPermissions(bool, bool, std::function<void(const char*)> reply) { reply("unsupported"); }
 void ReleaseWaylandPermissions() {}
 #endif
 } // namespace osmium::linux_desktop

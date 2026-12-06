@@ -211,7 +211,7 @@ class OsmiumSettings {
   final bool hostAllowFileTransfer;
   final bool hostAllowClipboard;
   final bool hostAllowQuickLaunch;
-  /// Restore the remote-control permission on launch instead of asking again.
+  /// Reuse a portal grant when the user next enables hosting.
   final bool hostRememberAuthorization;
   final bool hostAllowRemotePower;
   final OsdLevel osdLevel;

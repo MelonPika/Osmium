@@ -177,22 +177,6 @@ class HostSessionController extends ChangeNotifier {
   final Future<void> Function(String)? _persistCode;
   Future<void> _codeWrite = Future.value();
 
-  /// Restores the remote-control permission granted earlier without showing
-  /// any system dialog. Used on startup when the user asked Osmium to
-  /// remember the authorization.
-  Future<bool> restoreAuthorization() async {
-    if (_disposed) return false;
-    final restored = await _platform.restoreHostPermissions();
-    if (restored != 'ready') return false;
-    if (_disposed) return false;
-    _error = null;
-    _enabled = true;
-    if (_code.isEmpty) _rotateCode();
-    _signaling.setAllowRemote(!_controllerOpen);
-    _changed();
-    return true;
-  }
-
   void initializeTemporaryCode(String saved) {
     if (_enabled || _code.isNotEmpty) return;
     if (_settings().accessCodeRefreshPolicy !=
@@ -470,6 +454,7 @@ class HostSessionController extends ChangeNotifier {
     final permission = await _platform.hostPermissions(
       request: true,
       input: _settings().hostAllowInputControl,
+      remember: _settings().hostRememberAuthorization,
     );
     if (_disposed) return;
     _changing = false;

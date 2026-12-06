@@ -143,7 +143,7 @@ void Methods(FlMethodChannel*, FlMethodCall* call, gpointer data) {
     const bool input = !Argument(call, "input") || BoolArg(call, "input");
     if (wayland && BoolArg(call, "request")) {
       g_object_ref(call);
-      RequestWaylandPermissions(input, [call](const char* result) {
+      RequestWaylandPermissions(input, BoolArg(call, "remember"), [call](const char* result) {
         g_autoptr(FlValue) value = fl_value_new_string(result);
         Respond(call, value);
         g_object_unref(call);
@@ -153,15 +153,6 @@ void Methods(FlMethodChannel*, FlMethodCall* call, gpointer data) {
     const auto permissions = wayland ? WaylandPermissions() : X11Permissions();
     const bool ready = (permissions & 1) && (!wayland || !input || (permissions & 2));
     g_autoptr(FlValue) value = fl_value_new_string(ready ? "ready" : "unsupported");
-    Respond(call, value);
-  } else if (method == "restoreHostPermissions") {
-    using namespace osmium::linux_desktop;
-    const bool wayland = IsWaylandSession();
-    const bool input = !Argument(call, "input") || BoolArg(call, "input");
-    g_autofree char* result = wayland
-        ? g_strdup(RestoreWaylandPermissions(input).c_str())
-        : g_strdup("unsupported");
-    g_autoptr(FlValue) value = fl_value_new_string(result);
     Respond(call, value);
   } else if (method == "releaseHostPermissions") {
     osmium::linux_desktop::ReleaseWaylandPermissions();

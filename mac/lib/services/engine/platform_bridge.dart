@@ -198,16 +198,18 @@ class PlatformBridge {
   Future<bool> openDisplaySettings() async =>
       await _invoke<bool>('openDisplaySettings') ?? false;
 
-  Future<String?> hostPermissions({bool request = false, bool input = true}) =>
-      _invoke<String>('hostPermissions', {'request': request, 'input': input});
+  Future<String?> hostPermissions({
+    bool request = false,
+    bool input = true,
+    bool remember = false,
+  }) => _invoke<String>('hostPermissions', {
+    'request': request,
+    'input': input,
+    'remember': remember,
+  });
 
   Future<void> releaseHostPermissions() =>
       _invoke<void>('releaseHostPermissions');
-
-  /// Restores a previously granted remote-control permission without showing
-  /// any system dialog. Returns 'ready' when the permission came back.
-  Future<String?> restoreHostPermissions({bool input = true}) =>
-      _invoke<String>('restoreHostPermissions', {'input': input});
 
   Future<String?> systemProxyForUrl(String url) =>
       _invoke<String>('systemProxyForUrl', {'url': url});
