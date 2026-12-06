@@ -4,14 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 
-import '../../../core/models/port_mapping_rule.dart';
-import '../../../core/theme/osmium_motion.dart';
-import '../../../core/theme/osmium_theme.dart';
-import '../../../services/session/port_mapping_client.dart';
-import '../../../services/session/remote_session_controller.dart';
-import '../../../services/storage/port_mapping_store.dart';
-import 'session_panel_widgets.dart';
-import 'session_rail.dart';
+import 'package:osmium_mobile/core/models/port_mapping_rule.dart';
+import 'package:osmium_mobile/core/theme/osmium_motion.dart';
+import 'package:osmium_mobile/core/theme/osmium_theme.dart';
+import 'package:osmium_mobile/services/session/port_mapping_client.dart';
+import 'package:osmium_mobile/services/session/remote_session_controller.dart';
+import 'package:osmium_mobile/services/storage/port_mapping_store.dart';
+import 'package:osmium_mobile/ui/session/widgets/session_panel_widgets.dart';
+import 'package:osmium_mobile/ui/session/widgets/session_rail.dart';
+import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 
 /// Port mapping for the current session: listen on a loopback port here and
 /// let the host dial the target on its side, like `ssh -L`.
@@ -268,7 +269,7 @@ class _PortMappingPanelState extends State<PortMappingPanel>
           _buildHeader(),
           const SizedBox(height: 6),
           Text(
-            '只监听本机 127.0.0.1，由被控端连接目标地址',
+            context.l10n.listensOnlyOn127001AndLetsTheHostConnectToTheTar,
             style: TextStyle(
               fontFamily: OsmiumTheme.fontFamily,
               fontSize: 11.5,
@@ -304,7 +305,7 @@ class _PortMappingPanelState extends State<PortMappingPanel>
         ],
         Expanded(
           child: Text(
-            '端口映射',
+            context.l10n.portMapping,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
@@ -328,7 +329,7 @@ class _PortMappingPanelState extends State<PortMappingPanel>
             ),
           ),
           child: Text(
-            '$running/${_rules.length} 监听',
+            context.l10n.portMappingListening(running, _rules.length),
             style: OsmiumTheme.monoStyle(
               fontSize: 10.5,
               fontWeight: FontWeight.w600,
@@ -347,20 +348,20 @@ class _PortMappingPanelState extends State<PortMappingPanel>
     final tiles = [
       SessionQuickTile(
         icon: Icons.add_rounded,
-        label: '新增规则',
+        label: context.l10n.addRule,
         compact: true,
         onTap: () => _addOrEdit(),
       ),
       SessionQuickTile(
         icon: Icons.play_arrow_rounded,
-        label: '全部启动',
+        label: context.l10n.startAll,
         compact: true,
         active: anyRunning && !anyStopped,
         onTap: busy || !anyStopped ? null : () => _setAll(true),
       ),
       SessionQuickTile(
         icon: Icons.stop_rounded,
-        label: '全部停止',
+        label: context.l10n.stopAll,
         compact: true,
         onTap: busy || !anyRunning ? null : () => _setAll(false),
       ),
@@ -384,7 +385,7 @@ class _PortMappingPanelState extends State<PortMappingPanel>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SessionSectionTitle('规则', first: true),
+          SessionSectionTitle(context.l10n.rules, first: true),
           if (_error != null) _buildError(),
           SessionGroup(
             padding: const EdgeInsets.fromLTRB(12, 4, 8, 4),
@@ -449,7 +450,7 @@ class _PortMappingPanelState extends State<PortMappingPanel>
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 20, 8, 20),
       child: Text(
-        '还没有规则。新增一条后，本机的端口会被转发到被控端的地址。',
+        context.l10n.noRulesYetAddOneToForwardALocalPortToAnAddressOn,
         textAlign: TextAlign.center,
         style: TextStyle(
           fontFamily: OsmiumTheme.fontFamily,
@@ -464,7 +465,9 @@ class _PortMappingPanelState extends State<PortMappingPanel>
   Widget _buildRuleRow(PortMappingRule rule) {
     final enabled = _isRunning(rule);
     final busy = _busy.contains(rule.id);
-    final title = rule.name.isEmpty ? '本机 :${rule.localPort}' : rule.name;
+    final title = rule.name.isEmpty
+        ? context.l10n.portMappingLocal(rule.localPort)
+        : rule.name;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => _addOrEdit(rule),
@@ -592,15 +595,15 @@ class _RuleDialogState extends State<_RuleDialog> {
     final targetPort = int.tryParse(_targetPort.text.trim()) ?? 0;
     final address = _targetAddress.text.trim();
     if (localPort < 1 || localPort > 65535) {
-      setState(() => _error = '本机端口需在 1-65535 之间');
+      setState(() => _error = context.l10n.localPortMustBeBetween1And65535);
       return;
     }
     if (targetPort < 1 || targetPort > 65535) {
-      setState(() => _error = '目标端口需在 1-65535 之间');
+      setState(() => _error = context.l10n.targetPortMustBeBetween1And65535);
       return;
     }
     if (!PortMappingClient.isValidTargetAddress(address)) {
-      setState(() => _error = '目标地址不是有效的 IP 或域名');
+      setState(() => _error = context.l10n.targetAddressIsnTAValidIpOrHostname);
       return;
     }
     final existing = widget.existing;
@@ -629,7 +632,7 @@ class _RuleDialogState extends State<_RuleDialog> {
           ),
         ),
         title: Text(
-          widget.existing == null ? '新增端口映射' : '编辑端口映射',
+          widget.existing == null ? context.l10n.newPortMapping : context.l10n.editPortMapping,
           style: const TextStyle(
             fontFamily: OsmiumTheme.fontFamily,
             fontSize: 17,
@@ -643,24 +646,24 @@ class _RuleDialogState extends State<_RuleDialog> {
             children: [
               _field(
                 controller: _localPort,
-                label: '本机端口',
-                hint: '例如 8080',
+                label: context.l10n.localPort,
+                hint: context.l10n.eG8080,
                 digits: true,
               ),
               const SizedBox(height: 10),
-              _field(controller: _targetAddress, label: '目标地址'),
+              _field(controller: _targetAddress, label: context.l10n.targetAddress),
               const SizedBox(height: 10),
               _field(
                 controller: _targetPort,
-                label: '目标端口',
-                hint: '例如 80',
+                label: context.l10n.targetPort,
+                hint: context.l10n.eG80,
                 digits: true,
               ),
               const SizedBox(height: 10),
               _field(
                 controller: _name,
-                label: '名称（可选）',
-                hint: '例如 内网面板',
+                label: context.l10n.nameOptional,
+                hint: context.l10n.eGHomeDashboard,
               ),
               if (_error != null)
                 Padding(
@@ -693,7 +696,7 @@ class _RuleDialogState extends State<_RuleDialog> {
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
             child: Text(
-              '取消',
+              context.l10n.actionCancel,
               style: TextStyle(
                 fontFamily: OsmiumTheme.fontFamily,
                 color: Colors.white.withValues(alpha: 0.6),
@@ -706,7 +709,7 @@ class _RuleDialogState extends State<_RuleDialog> {
               foregroundColor: const Color(0xFF0A1018),
             ),
             onPressed: _submit,
-            child: const Text('保存'),
+            child: Text(context.l10n.actionSave),
           ),
         ],
       ),

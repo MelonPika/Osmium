@@ -3,8 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import '../../core/models/port_mapping_rule.dart';
-import 'aux_channel.dart';
+import 'package:osmium_mobile/core/models/port_mapping_rule.dart';
+import 'package:osmium_mobile/services/session/aux_channel.dart';
+import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 
 /// Commands understood by both ends of the port mapping tunnel.
 enum PortMappingCommand {
@@ -95,10 +96,10 @@ class PortMappingClient {
         rule.targetPort < 1 ||
         rule.targetPort > 65535 ||
         !isValidTargetAddress(rule.targetAddress)) {
-      return '请输入有效的地址和端口。';
+      return OsmiumI18n.current.enterAValidAddressAndPort;
     }
-    if (_disposed) return '远程会话已结束。';
-    if (_mappings.containsKey(rule.id)) return '这条规则正在使用。';
+    if (_disposed) return OsmiumI18n.current.theRemoteSessionEnded;
+    if (_mappings.containsKey(rule.id)) return OsmiumI18n.current.thisRuleIsAlreadyInUse;
 
     final mapping = _Mapping(rule, _allocateId());
     _mappings[rule.id] = mapping;
@@ -109,13 +110,13 @@ class PortMappingClient {
           .setUint16(0, rule.targetPort, Endian.little);
       payload.setAll(2, address);
       if (!_send(PortMappingCommand.allow, mapping.id, payload)) {
-        return '对端不支持端口映射，或当前传输通道不可用。';
+        return OsmiumI18n.current.theRemoteSideDoesnTSupportPortMappingOrTheTransp;
       }
       final approval = await mapping.approval.future.timeout(
         const Duration(seconds: 60),
       );
-      if (approval == 1) return '被控端拒绝了此映射。';
-      if (approval != 0) return '被控端暂时无法启用此映射。';
+      if (approval == 1) return OsmiumI18n.current.theHostRejectedThisMapping;
+      if (approval != 0) return OsmiumI18n.current.theHostCanTEnableThisMappingRightNow;
 
       final listener = await ServerSocket.bind(
         InternetAddress.loopbackIPv4,
@@ -125,14 +126,14 @@ class PortMappingClient {
       mapping.listening = true;
       if (_disposed) {
         _stop(mapping, notifyPeer: true);
-        return '远程会话已结束。';
+        return OsmiumI18n.current.theRemoteSessionEnded;
       }
       unawaited(_acceptLoop(mapping));
       return null;
     } on SocketException {
-      return '本地端口已被占用或无法监听。';
+      return OsmiumI18n.current.theLocalPortIsInUseOrCanTBeBound;
     } on TimeoutException {
-      return '等待被控端确认超时。';
+      return OsmiumI18n.current.timedOutWaitingForTheHostToConfirm;
     } finally {
       if (!mapping.listening) _stop(mapping, notifyPeer: true);
     }

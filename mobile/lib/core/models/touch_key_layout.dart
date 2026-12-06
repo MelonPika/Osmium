@@ -1,5 +1,5 @@
-import '../constants/osmium_constants.dart';
-import '../constants/osmium_strings.dart';
+import 'package:osmium_mobile/core/constants/osmium_constants.dart';
+import 'package:osmium_mobile/core/constants/osmium_strings.dart';
 
 /// What a virtual on-screen button does when it is used (#11).
 enum TouchButtonAction {

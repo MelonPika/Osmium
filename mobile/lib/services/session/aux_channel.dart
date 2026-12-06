@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:path_provider/path_provider.dart';
+import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 
 enum AuxTransferType {
   clipboardText(1),
@@ -351,7 +352,7 @@ class AuxTransferChannel {
             totalBytes: tr.payload.length,
             completed: false,
             failed: true,
-            message: '主机拒绝接收',
+            message: OsmiumI18n.current.theHostRefusedTheTransfer,
           ),
         );
       }

@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'osmium_settings.dart';
+import 'package:osmium_mobile/core/models/osmium_settings.dart';
 
 /// Choices made while controlling one host, restored on the next session with it.
 class RemoteSessionProfile {

@@ -5,13 +5,14 @@ import 'dart:math' as math;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
-import '../../../core/constants/osmium_strings.dart';
-import '../../../core/models/touch_key_layout.dart';
-import '../../../core/theme/osmium_motion.dart';
-import '../../../core/theme/osmium_theme.dart';
-import '../../../services/storage/touch_layout_store.dart';
-import 'session_panel_widgets.dart';
-import 'session_rail.dart';
+import 'package:osmium_mobile/core/constants/osmium_strings.dart';
+import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
+import 'package:osmium_mobile/core/models/touch_key_layout.dart';
+import 'package:osmium_mobile/core/theme/osmium_motion.dart';
+import 'package:osmium_mobile/core/theme/osmium_theme.dart';
+import 'package:osmium_mobile/services/storage/touch_layout_store.dart';
+import 'package:osmium_mobile/ui/session/widgets/session_panel_widgets.dart';
+import 'package:osmium_mobile/ui/session/widgets/session_rail.dart';
 
 /// Result of the key picker: what a new or edited button does.
 class TouchBinding {
@@ -310,7 +311,8 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
     final source = _active;
     final name = await showDialog<String>(
       context: context,
-      builder: (ctx) => _NameDialog(initial: '${source.name} 副本'),
+      builder: (ctx) =>
+          _NameDialog(initial: context.l10n.copySuffix(source.name)),
     );
     if (name == null || name.trim().isEmpty || !mounted) return;
     final copy = TouchLayoutPreset(
@@ -542,7 +544,7 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
             ),
           ),
           child: Text(
-            '${preset.buttons.length} 按键',
+            context.l10n.buttonCount(preset.buttons.length),
             style: TextStyle(
               fontFamily: OsmiumTheme.fontFamily,
               fontSize: 10.5,
@@ -626,7 +628,7 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SessionSectionTitle('方案', first: true),
+          SessionSectionTitle(context.l10n.preset, first: true),
           SessionGroup(
             children: [
               Padding(
@@ -648,7 +650,7 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
                 ),
             ],
           ),
-          const SessionSectionTitle('当前按键'),
+          SessionSectionTitle(context.l10n.currentKey),
           SessionGroup(
             padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
             children: [
@@ -670,7 +672,7 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
                 ),
             ],
           ),
-          const SessionSectionTitle('编辑'),
+          SessionSectionTitle(context.l10n.edit),
           SessionGroup(
             padding: const EdgeInsets.all(8),
             children: [
@@ -705,7 +707,7 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
                 ),
             ],
           ),
-          const SessionSectionTitle('配置'),
+          SessionSectionTitle(context.l10n.layout),
           SessionGroup(
             padding: const EdgeInsets.all(8),
             children: [
@@ -1005,7 +1007,7 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
               ],
             ],
           ),
-          const SessionSectionTitle('删除'),
+          SessionSectionTitle(context.l10n.actionDelete),
           SessionGroup(
             padding: const EdgeInsets.all(8),
             children: [
@@ -1327,10 +1329,10 @@ class _KeyPickerSheetState extends State<_KeyPickerSheet> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        for (final entry in const [
-          (1, OsmiumStrings.mouseLeft),
-          (2, OsmiumStrings.mouseMiddle),
-          (3, OsmiumStrings.mouseRight),
+        for (final entry in [
+          (1, context.l10n.mouseLeft),
+          (2, context.l10n.mouseMiddle),
+          (3, context.l10n.mouseRight),
         ])
           ListTile(
             leading: const Icon(Icons.mouse),

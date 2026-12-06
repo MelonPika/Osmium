@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import '../signaling/signaling_client.dart';
+import 'package:osmium_mobile/services/signaling/signaling_client.dart';
 
 typedef OpenRelayRoute = Future<bool> Function(
   RelayFallbackEvent route,

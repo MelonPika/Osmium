@@ -3,18 +3,18 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/models/account_models.dart';
-import '../../core/models/osmium_settings.dart';
-import '../../core/models/remote_session_profile.dart';
-import '../../core/models/touch_key_layout.dart';
-import '../../services/session/remote_session_controller.dart';
-import '../../services/storage/touch_layout_store.dart';
-import '../../state/app_controller.dart';
-import '../../ui/session/widgets/touch_layout_editor.dart';
-import '../auth/captcha_webview_page.dart';
-import 'widgets/session_signals.dart';
-import 'widgets/session_view.dart';
-import 'widgets/virtual_keyboard_overlay.dart';
+import 'package:osmium_mobile/core/models/account_models.dart';
+import 'package:osmium_mobile/core/models/osmium_settings.dart';
+import 'package:osmium_mobile/core/models/remote_session_profile.dart';
+import 'package:osmium_mobile/core/models/touch_key_layout.dart';
+import 'package:osmium_mobile/services/session/remote_session_controller.dart';
+import 'package:osmium_mobile/services/storage/touch_layout_store.dart';
+import 'package:osmium_mobile/state/app_controller.dart';
+import 'package:osmium_mobile/ui/session/widgets/touch_layout_editor.dart';
+import 'package:osmium_mobile/ui/auth/captcha_webview_page.dart';
+import 'package:osmium_mobile/ui/session/widgets/session_signals.dart';
+import 'package:osmium_mobile/ui/session/widgets/session_view.dart';
+import 'package:osmium_mobile/ui/session/widgets/virtual_keyboard_overlay.dart';
 
 class RemoteSessionPage extends ConsumerStatefulWidget {
   const RemoteSessionPage({super.key, required this.request});

@@ -3,12 +3,12 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../../../core/constants/osmium_constants.dart';
-import '../../../core/constants/osmium_strings.dart';
-import '../../../core/models/osmium_settings.dart';
-import '../../../core/models/touch_key_layout.dart';
-import '../../../core/theme/osmium_theme.dart';
-import '../../../services/session/remote_session_controller.dart';
+import 'package:osmium_mobile/core/constants/osmium_constants.dart';
+import 'package:osmium_mobile/core/constants/osmium_strings.dart';
+import 'package:osmium_mobile/core/models/osmium_settings.dart';
+import 'package:osmium_mobile/core/models/touch_key_layout.dart';
+import 'package:osmium_mobile/core/theme/osmium_theme.dart';
+import 'package:osmium_mobile/services/session/remote_session_controller.dart';
 
 /// Virtual touch buttons drawn over the remote picture (#11).
 ///

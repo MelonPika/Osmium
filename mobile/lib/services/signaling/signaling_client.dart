@@ -3,9 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import '../../core/constants/osmium_constants.dart';
-import '../../core/models/account_models.dart';
-import '../../core/models/device_identity.dart';
+import 'package:osmium_mobile/core/constants/osmium_constants.dart';
+import 'package:osmium_mobile/core/models/account_models.dart';
+import 'package:osmium_mobile/core/models/device_identity.dart';
+import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 
 enum SignalingConnectionState { disconnected, connecting, connected }
 
@@ -1176,7 +1177,7 @@ class SignalingClient {
           (root['sessionId'] ?? '').toString(),
           root['peerOffline'] == true
               ? peerOfflineReason
-              : (root['reason'] ?? '会话已结束').toString(),
+              : (root['reason'] ?? OsmiumI18n.current.sessionEnded).toString(),
         ));
         break;
 
