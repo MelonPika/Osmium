@@ -34,7 +34,7 @@
 
 ## Built With
 
-- Windows Desktop: .NET 10, WinUI 3
+- The Windows desktop client uses .NET 10 LTS and WinUI 3
 - Native Engine: C++, Direct3D 11 / DXGI, FFmpeg, Opus, SDL3
 - Android Mobile: Flutter, C++, MediaCodec
 - Harmony NEXT Client: ArkTS,ArkUI
@@ -55,6 +55,7 @@ Use `Ctrl+Shift+C` to copy and `Ctrl+Shift+V` to paste. The terminal sends `Ctrl
 
 ## Notes
 
+- Windows releases include the .NET 10 runtime. Building the Windows client from source requires the .NET 10 SDK. See the [build instructions](./.github/CONTRIBUTING.md#getting-started).
 - Windows 10 2004+ or Windows 11 x64 is required; a GPU with hardware encode/decode is recommended for 4K and high frame rates
 - Installing optional virtual peripheral drivers or configuring unattended system-service auto-start requires **administrator privileges**
 - **Privacy Screen**, **Quick Launch**, and **Remote Power / Wake-on-LAN** require host-side permissions enabled in Settings; Wake-on-LAN also requires BIOS and NIC support

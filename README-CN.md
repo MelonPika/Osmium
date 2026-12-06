@@ -34,7 +34,7 @@
 
 ## 基于的技术栈
 
-- Windows桌面端：.NET 10、WinUI 3
+- Windows桌面端使用.NET 10 LTS和WinUI 3
 - 原生引擎：C++、Direct3D 11/DXGI、FFmpeg、Opus、SDL3
 - Android移动端：Flutter、C++、MediaCodec
 - Web网页端：WebRTC、WebCodecs、AudioWorklet
@@ -54,6 +54,7 @@
 
 ## 注意事项
 
+- Windows发行包已包含.NET 10运行时。从源码构建Windows客户端需要.NET 10 SDK，见[构建说明](./.github/CONTRIBUTING.md#getting-started)。
 - 桌面端需要Windows 10 2004及以上或Windows 11 x64系统，建议使用支持硬件编解码的显卡以获得更好的4K高帧率体验
 - 安装可选虚拟外设驱动或配置系统服务开机自启需要**管理员权限**
 - **隐私屏**、**快速启动**与**远程电源/网络唤醒**需在被控端设置中开启对应授权，网络唤醒同时需主板BIOS与网卡支持
