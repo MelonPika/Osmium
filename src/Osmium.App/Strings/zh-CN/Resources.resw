@@ -283,6 +283,28 @@
   <data name="Dialog_Ok" xml:space="preserve"><value>确定</value></data>
   <data name="Dialog_Cancel" xml:space="preserve"><value>取消</value></data>
   <data name="Dialog_Close" xml:space="preserve"><value>关闭</value></data>
+  <data name="Layouts_Title" xml:space="preserve"><value>键位模板</value></data>
+  <data name="Layouts_Manage" xml:space="preserve"><value>管理模板</value></data>
+  <data name="Layouts_My" xml:space="preserve"><value>我的模板</value></data>
+  <data name="Layouts_Inbox" xml:space="preserve"><value>收件箱</value></data>
+  <data name="Layouts_Market" xml:space="preserve"><value>模板商城</value></data>
+  <data name="Layouts_Game" xml:space="preserve"><value>搜索游戏</value></data>
+  <data name="Layouts_AllGames" xml:space="preserve"><value>全部游戏</value></data>
+  <data name="Layouts_Search" xml:space="preserve"><value>搜索名称或ID</value></data>
+  <data name="Layouts_SearchButton" xml:space="preserve"><value>搜索</value></data>
+  <data name="Layouts_Refresh" xml:space="preserve"><value>刷新</value></data>
+  <data name="Layouts_Name" xml:space="preserve"><value>模板名称</value></data>
+  <data name="Layouts_Back" xml:space="preserve"><value>返回列表</value></data>
+  <data name="Layouts_Delete" xml:space="preserve"><value>删除模板</value></data>
+  <data name="Layouts_DeletePrompt" xml:space="preserve"><value>从账户中删除此模板？</value></data>
+  <data name="Layouts_Accept" xml:space="preserve"><value>确认接收</value></data>
+  <data name="Layouts_AcceptPrompt" xml:space="preserve"><value>接收此键位模板并加入我的模板？</value></data>
+  <data name="Layouts_Add" xml:space="preserve"><value>加入我的模板</value></data>
+  <data name="Layouts_Imported" xml:space="preserve"><value>已加入我的模板。</value></data>
+  <data name="Layouts_Empty" xml:space="preserve"><value>没有匹配的模板</value></data>
+  <data name="Layouts_Conflict" xml:space="preserve"><value>模板已变更，请刷新后重试。</value></data>
+  <data name="Layouts_Identifier" xml:space="preserve"><value>模板ID-{0}</value></data>
+  <data name="Layouts_Engagement" xml:space="preserve"><value>{0} - {1}人使用 - {2}人接收分享</value></data>
   <data name="Conn_InvalidId" xml:space="preserve"><value>请输入有效的对方设备ID</value></data>
   <data name="Conn_EmptyCode" xml:space="preserve"><value>请输入远控代码</value></data>
   <data name="Conn_Offline" xml:space="preserve"><value>本机尚未连接到服务，请检查网络或服务器地址</value></data>

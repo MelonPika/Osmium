@@ -246,6 +246,8 @@ public sealed partial class AccountPage : Page
         NavTabDevices.Content = LocalizationService.GetString("Acc_TabDevices");
         NavTabHistory.Content = LocalizationService.GetString("Acc_TabHistory");
         NavTabRemoteHistory.Content = LocalizationService.GetString("Acc_TabRemoteHistory");
+        RowTouchLayouts.Title = LocalizationService.GetString("Layouts_Title");
+        BtnManageTouchLayouts.Content = LocalizationService.GetString("Layouts_Manage");
 
         RowProfileAvatar.Title = LocalizationService.GetString("Acc_RowAvatar");
         BtnChangeAvatar.Content = LocalizationService.GetString("Acc_ChangeAvatarBtn");

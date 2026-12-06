@@ -1133,6 +1133,13 @@
 
                                 <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
 
+                                <controls:SettingsRowCard x:Name="RowTouchLayouts" IsGrouped="True" ShowIcon="False">
+                                    <Button x:Name="BtnManageTouchLayouts" CornerRadius="6"
+                                            Click="BtnManageTouchLayouts_Click" />
+                                </controls:SettingsRowCard>
+
+                                <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
                                 <controls:SettingsRowCard x:Name="RowAccountSession" IsGrouped="True" ShowIcon="False">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <Button x:Name="BtnLogout" CornerRadius="6" Click="BtnLogout_Click" />

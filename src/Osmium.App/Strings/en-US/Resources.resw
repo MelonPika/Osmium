@@ -283,6 +283,28 @@
   <data name="Dialog_Ok" xml:space="preserve"><value>OK</value></data>
   <data name="Dialog_Cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="Dialog_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Layouts_Title" xml:space="preserve"><value>Key layouts</value></data>
+  <data name="Layouts_Manage" xml:space="preserve"><value>Manage layouts</value></data>
+  <data name="Layouts_My" xml:space="preserve"><value>My layouts</value></data>
+  <data name="Layouts_Inbox" xml:space="preserve"><value>Inbox</value></data>
+  <data name="Layouts_Market" xml:space="preserve"><value>Marketplace</value></data>
+  <data name="Layouts_Game" xml:space="preserve"><value>Search games</value></data>
+  <data name="Layouts_AllGames" xml:space="preserve"><value>All games</value></data>
+  <data name="Layouts_Search" xml:space="preserve"><value>Search by name or ID</value></data>
+  <data name="Layouts_SearchButton" xml:space="preserve"><value>Search</value></data>
+  <data name="Layouts_Refresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Layouts_Name" xml:space="preserve"><value>Layout name</value></data>
+  <data name="Layouts_Back" xml:space="preserve"><value>Back to list</value></data>
+  <data name="Layouts_Delete" xml:space="preserve"><value>Delete layout</value></data>
+  <data name="Layouts_DeletePrompt" xml:space="preserve"><value>Delete this layout from your account?</value></data>
+  <data name="Layouts_Accept" xml:space="preserve"><value>Accept layout</value></data>
+  <data name="Layouts_AcceptPrompt" xml:space="preserve"><value>Accept this layout and add it to your account?</value></data>
+  <data name="Layouts_Add" xml:space="preserve"><value>Add to my layouts</value></data>
+  <data name="Layouts_Imported" xml:space="preserve"><value>Added to your layouts.</value></data>
+  <data name="Layouts_Empty" xml:space="preserve"><value>No matching layouts</value></data>
+  <data name="Layouts_Conflict" xml:space="preserve"><value>The layouts changed. Refresh and try again.</value></data>
+  <data name="Layouts_Identifier" xml:space="preserve"><value>Layout ID {0}</value></data>
+  <data name="Layouts_Engagement" xml:space="preserve"><value>{0} - {1} users - {2} accepted shares</value></data>
   <data name="Conn_InvalidId" xml:space="preserve"><value>Please enter a valid target Device ID</value></data>
   <data name="Conn_EmptyCode" xml:space="preserve"><value>Please enter an access code</value></data>
   <data name="Conn_Offline" xml:space="preserve"><value>Device is offline; please check network or server URL</value></data>
