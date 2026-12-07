@@ -58,7 +58,8 @@ namespace osmium::mobile
             const char* stunHost,
             uint16_t stunPort,
             std::string& outCandidatesJson,
-            bool probeStun = true);
+            bool probeStun = true,
+            bool ipv4Only = false);
 
         bool ConnectPeerP2P(
             const uint8_t sessionToken[16],
@@ -96,6 +97,10 @@ namespace osmium::mobile
                 (changedAt == 0 || NowMillis() >= changedAt + 1500ULL);
         }
         void SetReceivingVideo(bool enabled) { m_ReceivingVideo.store(enabled, std::memory_order_relaxed); }
+        void EnableIpv4Standby() { m_Ipv4StandbyEnabled.store(true, std::memory_order_release); }
+        void RequestIpv4StandbySwitch(bool enabled);
+        int32_t GetDirectStandbyStatus();
+        bool ManagesDirectRecovery() const { return m_Ipv4StandbyActive.load(std::memory_order_acquire); }
 #endif
         uint8_t GetPeerCaps() const { return m_PeerCaps.load(std::memory_order_acquire); }
         int32_t SetRelayPreference(bool enabled);
@@ -184,7 +189,7 @@ namespace osmium::mobile
             proto::P2pUpgradeOp op,
             uint16_t roundId,
             const uint8_t probeToken[16],
-            const std::string& candidatesJson, bool standby = false);
+            const std::string& candidatesJson, bool standby = false, uint8_t flags = 0);
         bool VerifyProbeDirectEncrypted(MobileTransport& probe, bool separateKey);
         bool UsesPersistentRoutes() const;
         bool WaitForAlternateDirect(MobileTransport& probe, int32_t fromRoute);
@@ -252,6 +257,11 @@ namespace osmium::mobile
         std::atomic<bool> m_VideoReassemblyStalled{false};
 #if defined(__ANDROID__)
         std::atomic<bool> m_ReceivingVideo{false};
+        std::atomic<bool> m_Ipv4StandbyEnabled{false};
+        std::atomic<bool> m_Ipv4StandbyActive{false};
+        std::atomic<bool> m_Ipv4StandbySwitchRequested{false};
+        bool m_Ipv4StandbyProbeUrgent = false;
+        uint16_t m_ActiveIpv4ProbeRound = 0;
 #endif
         std::atomic<bool> m_EncryptionEnabled{true};
         std::atomic<int32_t> m_Route{0};

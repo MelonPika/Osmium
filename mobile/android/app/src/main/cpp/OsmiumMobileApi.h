@@ -247,6 +247,9 @@ OSMIUM_MOBILE_API int32_t OsmiumMobile_GetStats(
     OsmiumMobileStats* outStats);
 
 #if defined(__ANDROID__)
+OSMIUM_MOBILE_API void OsmiumMobile_EnableIpv4Standby(void* transport);
+OSMIUM_MOBILE_API void OsmiumMobile_RequestIpv4StandbySwitch(void* transport, int32_t enabled);
+OSMIUM_MOBILE_API int32_t OsmiumMobile_GetDirectStandbyStatus(void* transport);
 OSMIUM_MOBILE_API int32_t OsmiumMobile_GetStalledVideoRoute(void* session);
 OSMIUM_MOBILE_API void OsmiumMobile_RequestRecoveryKeyframe(void* session);
 #endif

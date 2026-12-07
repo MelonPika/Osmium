@@ -388,7 +388,7 @@ class RemoteSessionController extends ChangeNotifier {
   Uint8List? _sessionRelayToken;
   bool _relayPreferred = false;
   bool _relaySwitchPending = false;
-  bool get relayPreferred => _relayPreferred;
+  bool get isUsingVideoRelay => _stats.transportRoute == 4;
   bool get relaySwitchPending => _relaySwitchPending;
   final _relayBound = <int>{};
   WebSocket? _relayWs;
@@ -503,6 +503,8 @@ class RemoteSessionController extends ChangeNotifier {
 
     final epoch = ++_connectEpoch;
     final connectionMode = _settings.connectionMode;
+    final automaticVideoRecovery =
+        Platform.isAndroid && connectionMode == RemoteConnectionMode.auto;
     if (_settings.sessionDebugLogging) {
       _sessionDebugLog = SessionDebugLog()
         ..record('session_started', {
@@ -1055,6 +1057,9 @@ class RemoteSessionController extends ChangeNotifier {
       // before the connection-mode change. Enabling it right after the relay
       // came up started an upgrade attempt on the fresh relay socket and the
       // session never got media.
+      if (automaticVideoRecovery && !relayOnly) {
+        engine.enableIpv4Standby(_transportHandle!);
+      }
       engine.configureTransportP2pUpgrade(
         transport: _transportHandle!,
         enabled: !relayOnly,
@@ -1193,8 +1198,7 @@ class RemoteSessionController extends ChangeNotifier {
       // is sent from the first-frame callback (red line: the host must not
       // consider the session agreed before it has pushed real video).
       _setupRuntimePipelines(
-        allowAutomaticVideoRecovery:
-            Platform.isAndroid && connectionMode == RemoteConnectionMode.auto,
+        allowAutomaticVideoRecovery: automaticVideoRecovery,
       );
 
       unawaited(
@@ -1360,7 +1364,10 @@ class RemoteSessionController extends ChangeNotifier {
 
   Future<void> setRelayPreferred(bool enabled) => _switchVideoRelay(enabled);
 
-  Future<void> _switchVideoRelay(bool enabled, {int? recoveringRoute}) async {
+  Future<void> _switchVideoRelay(
+    bool enabled, {
+    ({String reason, bool Function() stillNeeded})? recovery,
+  }) async {
     final transport = _transportHandle;
     final token = _sessionRelayToken;
     final sid = _sessionId.toUpperCase();
@@ -1370,14 +1377,10 @@ class RemoteSessionController extends ChangeNotifier {
     }
     final epoch = _connectEpoch;
     final wasOnRelay = _isVideoOnRelay;
-    final automatic = recoveringRoute != null;
+    final automatic = recovery != null;
     bool aborted() =>
         _isStale(epoch) || _transportHandle != transport || _sessionHandle == null;
-    bool recoveryObsolete() =>
-        aborted() ||
-        (automatic &&
-            (_stats.transportRoute != recoveringRoute ||
-                !_hasDirectVideoStall(_stats)));
+    bool recoveryObsolete() => aborted() || recovery?.stillNeeded() == false;
 
     if (automatic && (wasOnRelay || recoveryObsolete())) return;
     if (!automatic) {
@@ -1387,8 +1390,11 @@ class RemoteSessionController extends ChangeNotifier {
     _relaySwitchPending = true;
     if (automatic) {
       _sessionDebugLog?.record('video_relay_recovery_started', {
-        'transportRoute': recoveringRoute,
+        'transportRoute': _stats.transportRoute,
+        'reason': recovery.reason,
         'packetLossPercent': _stats.packetLossPercent,
+        'fps': _stats.fps,
+        'bitrateKbps': _stats.bitrateKbps,
       });
     }
     notifyListeners();
@@ -1763,21 +1769,24 @@ class RemoteSessionController extends ChangeNotifier {
     });
   }
 
-  bool _hasDirectVideoStall(SessionStatsSnapshot stats) {
-    final minimumLoss = switch (stats.transportRoute) {
-      2 => 12.0,
-      1 || 3 => 25.0,
-      _ => null,
-    };
-    return minimumLoss != null &&
-        _phase == SessionPhase.streaming &&
-        !_relayPreferred &&
-        _settings.connectionMode == RemoteConnectionMode.auto &&
-        stats.sessionActive &&
-        stats.fps == 0 &&
-        stats.packetLossPercent >= minimumLoss &&
-        engine.getStalledVideoRoute(_sessionHandle) == stats.transportRoute;
+  bool _canRecoverDirectVideo(SessionStatsSnapshot stats) =>
+      _phase == SessionPhase.streaming &&
+      !_relayPreferred &&
+      _settings.connectionMode == RemoteConnectionMode.auto &&
+      stats.sessionActive &&
+      stats.transportRoute >= 1 &&
+      stats.transportRoute <= 3;
+
+  bool _hasDirectVideoStall(SessionStatsSnapshot stats, bool trafficSilent) {
+    final minimumLoss = stats.transportRoute == 2 ? 12.0 : 25.0;
+    return stats.fps == 0 &&
+        (trafficSilent ||
+            (stats.packetLossPercent >= minimumLoss &&
+                engine.getStalledVideoRoute(_sessionHandle) == stats.transportRoute));
   }
+
+  bool _hasLowFrameRate(SessionStatsSnapshot stats) =>
+      stats.firstFrameRendered && stats.fps < 20 && stats.bitrateKbps < 10000;
 
   void _setupRuntimePipelines({required bool allowAutomaticVideoRecovery}) {
     _auxChannel?.dispose();
@@ -1970,9 +1979,22 @@ class RemoteSessionController extends ChangeNotifier {
     final networkClock = Stopwatch()..start();
     int? networkChangeSince;
     int? directVideoStallSince;
+    int? ipv4SwitchRequestedAt;
+    int? ipv4RecoveryProbeRound;
+    int? lowFrameRateSince;
+    int? previousLowFps;
+    var largeFpsChanges = 0;
     var nextRelayRecoveryAt = 0;
     var lastNetworkSampleAt = 0;
     var lastNetworkRoute = 0;
+
+    void cancelIpv4SwitchRequest() {
+      if (ipv4SwitchRequestedAt == null) return;
+      engine.requestIpv4StandbySwitch(_transportHandle, false);
+      ipv4SwitchRequestedAt = null;
+      ipv4RecoveryProbeRound = null;
+    }
+
     _statsTimer = Timer.periodic(const Duration(milliseconds: 300), (_) {
       if (_sessionHandle == null || _disposed) return;
       final next = engine.getStats(_sessionHandle);
@@ -2008,21 +2030,85 @@ class RemoteSessionController extends ChangeNotifier {
         _weakNetwork = false;
         networkChangeSince = null;
       }
-      if (routeChanged || missedStats) directVideoStallSince = null;
       lastNetworkRoute = next.transportRoute;
       lastNetworkSampleAt = now;
-      if (allowAutomaticVideoRecovery && _hasDirectVideoStall(next)) {
-        final stalledSince = directVideoStallSince ??= now;
-        final holdMs = next.transportRoute == 2 ? 4100 : 6100;
-        if (now - stalledSince >= holdMs && now >= nextRelayRecoveryAt && !_relaySwitchPending) {
-          unawaited(
-            _switchVideoRelay(true, recoveringRoute: next.transportRoute).whenComplete(() {
-              nextRelayRecoveryAt = networkClock.elapsedMilliseconds + 10000;
-            }),
-          );
+      if (allowAutomaticVideoRecovery) {
+        final canRecover = _canRecoverDirectVideo(next);
+        final lowFrameRate = canRecover && _hasLowFrameRate(next);
+        if (routeChanged || missedStats || !lowFrameRate) {
+          lowFrameRateSince = null;
+          previousLowFps = null;
+          largeFpsChanges = 0;
         }
-      } else {
-        directVideoStallSince = null;
+        if (lowFrameRate) {
+          lowFrameRateSince ??= now;
+          final previous = previousLowFps;
+          if (previous != null && (next.fps - previous).abs() > 6) {
+            largeFpsChanges++;
+          }
+          previousLowFps = next.fps;
+        }
+
+        final standby = engine.getDirectStandbyStatus(
+          canRecover ? _transportHandle : null,
+        );
+        final videoStalled =
+            canRecover && _hasDirectVideoStall(next, standby.trafficSilent);
+        if (routeChanged || missedStats || !videoStalled) {
+          directVideoStallSince = null;
+        }
+        if (videoStalled) directVideoStallSince ??= now;
+        final stalledSince = directVideoStallSince;
+        final holdMs = next.transportRoute == 2 ? 4100 : 6100;
+        final sustainedStall = stalledSince != null && now - stalledSince >= holdMs;
+        final lowSince = lowFrameRateSince;
+        final oscillatingFps = lowSince != null &&
+            now - lowSince >= 10000 && largeFpsChanges >= 3;
+        final needsRecovery = oscillatingFps || sustainedStall;
+        if (routeChanged || missedStats || !needsRecovery || !standby.canProbeIpv4) {
+          cancelIpv4SwitchRequest();
+        }
+
+        if (needsRecovery && now >= nextRelayRecoveryAt && !_relaySwitchPending) {
+          var waitingForIpv4 = false;
+          final route = next.transportRoute;
+          if (route == 2 && standby.canProbeIpv4) {
+            if (ipv4SwitchRequestedAt == null) {
+              ipv4SwitchRequestedAt = now;
+              engine.requestIpv4StandbySwitch(_transportHandle, true);
+              _sessionDebugLog?.record('video_ipv4_recovery_started', {
+                'reason': oscillatingFps ? 'sustained_low_fps' : 'direct_video_stall',
+                'probeRound': standby.probeRound,
+              });
+            }
+            if (standby.probeRound != 0) ipv4RecoveryProbeRound ??= standby.probeRound;
+            final probeRound = ipv4RecoveryProbeRound;
+            final elapsed = now - ipv4SwitchRequestedAt!;
+            waitingForIpv4 = probeRound == null
+                ? elapsed < 1500
+                : standby.probeRound == probeRound && elapsed < 12500;
+          }
+
+          if (!waitingForIpv4) {
+            cancelIpv4SwitchRequest();
+            unawaited(
+              _switchVideoRelay(
+                true,
+                recovery: (
+                  reason: oscillatingFps ? 'sustained_low_fps' : 'direct_video_stall',
+                  stillNeeded: () {
+                    if (_stats.transportRoute != route || !_canRecoverDirectVideo(_stats)) return false;
+                    if (oscillatingFps) return _hasLowFrameRate(_stats);
+                    final status = engine.getDirectStandbyStatus(_transportHandle);
+                    return _hasDirectVideoStall(_stats, status.trafficSilent);
+                  },
+                ),
+              ).whenComplete(() {
+                nextRelayRecoveryAt = networkClock.elapsedMilliseconds + 10000;
+              }),
+            );
+          }
+        }
       }
       if (hasNetworkData) {
         final shouldChange = _weakNetwork

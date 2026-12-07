@@ -5,6 +5,7 @@
 #include <iphlpapi.h>
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <regex>
@@ -410,7 +411,8 @@ namespace osmium
         const char* stunHost,
         uint16_t stunPort,
         std::string& outCandidatesJson,
-        bool probePublic)
+        bool probePublic,
+        bool ipv4Only)
     {
         m_Sock4 = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
         if (m_Sock4 == INVALID_SOCKET)
@@ -449,7 +451,7 @@ namespace osmium
         m_LocalPort4 = ntohs(bindAddr4.sin_port);
         m_ActiveLocalPort.store(m_LocalPort4);
 
-        m_Sock6 = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
+        if (!ipv4Only) m_Sock6 = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
         if (m_Sock6 != INVALID_SOCKET)
         {
             DWORD v6Only = 1;
@@ -3932,11 +3934,9 @@ namespace osmium
     int32_t OsmiumTransport::SetRelayPreference(bool enabled)
     {
         if (m_Closed.load(std::memory_order_acquire) || !m_Connected.load(std::memory_order_acquire)) return 0;
-        uint8_t sessionToken[16]{};
         {
             std::lock_guard<std::mutex> lock(m_UpgradeMutex);
             m_RelayPreferred = enabled;
-            if (enabled) std::memcpy(sessionToken, m_SessionToken, sizeof(sessionToken));
             if (enabled && m_RelayMode.load(std::memory_order_acquire) && m_ActiveUpgradeProbe)
                 m_ActiveUpgradeProbe->m_ProbeCancelled.store(true, std::memory_order_release);
         }
@@ -3947,17 +3947,7 @@ namespace osmium
             return GetTransportRoute();
         }
 
-        if (!m_RelayMode.load(std::memory_order_acquire) && m_DirectPromotedAt.load(std::memory_order_acquire) != 0)
-        {
-            const auto standbyRx = m_LastStandbyRxMs.load(std::memory_order_acquire);
-            if (standbyRx != 0 && NowMillis() - standbyRx < relaypath::kStandbyFreshMs)
-            {
-                const auto epoch = m_RelayEpoch.load(std::memory_order_acquire);
-                if (SendUpgradeControl(proto::P2pUpgradeOp::ReturnToRelay, epoch, sessionToken, "", true))
-                    ReturnToRelay(epoch);
-            }
-        }
-        if (m_RelayMode.load(std::memory_order_acquire)) return static_cast<int32_t>(TransportRoute::CloudRelay);
+        if (TryReturnToRelay()) return static_cast<int32_t>(TransportRoute::CloudRelay);
         return m_EncryptionEnabled.load(std::memory_order_acquire) &&
             (GetPeerCaps() & proto::kPeerCapDirectRecovery) != 0 ? 1 : 0;
     }
@@ -4005,7 +3995,7 @@ namespace osmium
         proto::P2pUpgradeOp op,
         uint16_t roundId,
         const uint8_t probeToken[16],
-        const std::string& candidatesJson, bool standby)
+        const std::string& candidatesJson, bool standby, uint8_t flags)
     {
         if (m_Closed.load(std::memory_order_acquire) ||
             (!standby && !m_RelayMode.load(std::memory_order_acquire) &&
@@ -4015,7 +4005,7 @@ namespace osmium
         auto* hdr = reinterpret_cast<proto::P2pUpgradeHeader*>(buf.data());
         hdr->hdr.type = static_cast<uint8_t>(proto::AppPacketType::P2pUpgradeControl);
         hdr->op = static_cast<uint8_t>(op);
-        hdr->flags = 0;
+        hdr->flags = flags;
         hdr->roundId = roundId;
         if (probeToken) memcpy(hdr->probeToken, probeToken, 16);
         hdr->jsonLen = static_cast<uint16_t>(jsonBytes);
@@ -4112,6 +4102,8 @@ namespace osmium
                 [&](std::vector<uint8_t>& received) { return probe.ReceiveEncrypted(received, 40); },
                 [&]
                 {
+                    if (fromRoute == static_cast<int32_t>(TransportRoute::PublicIPv6) &&
+                        m_Ipv4StandbySwitchRequested.load(std::memory_order_relaxed)) return true;
                     const auto since = m_DirectBadSince.load(std::memory_order_acquire);
                     return readyToLeaveRelay || (since != 0 && NowMillis() >= since + 750);
                 },
@@ -4194,7 +4186,8 @@ namespace osmium
             SendUpgradeControl(proto::P2pUpgradeOp::RelayKeepalive, 0, m_SessionToken, "", true);
         }
 
-        if (promotedAt == 0 || m_RelayMode.load(std::memory_order_acquire)) return;
+        if (promotedAt == 0 || m_RelayMode.load(std::memory_order_acquire) ||
+            PeerManagesDirectRecovery() || ManagesDirectRecovery()) return;
 
         const auto lastDirect = m_LastAuthRxMs.load(std::memory_order_relaxed);
         const bool shouldReturn = m_DirectHealth.ShouldReturn(now, promotedAt, lastDirect, m_LastStandbyRxMs,
@@ -4212,10 +4205,117 @@ namespace osmium
             ReturnToRelay(epoch);
     }
 
+    bool OsmiumTransport::TryReturnToRelay()
+    {
+        if (m_RelayMode.load(std::memory_order_acquire)) return true;
+        if (m_DirectPromotedAt.load(std::memory_order_acquire) == 0) return false;
+        const auto standbyRx = m_LastStandbyRxMs.load(std::memory_order_acquire);
+        const auto now = NowMillis();
+        if (standbyRx == 0 || now < standbyRx || now - standbyRx >= relaypath::kStandbyFreshMs) return false;
+
+        uint8_t sessionToken[16]{};
+        uint16_t epoch;
+        {
+            std::lock_guard<std::mutex> lock(m_UpgradeMutex);
+            epoch = m_RelayEpoch.load(std::memory_order_relaxed);
+            std::memcpy(sessionToken, m_SessionToken, sizeof(sessionToken));
+        }
+        if (SendUpgradeControl(proto::P2pUpgradeOp::ReturnToRelay, epoch, sessionToken, "", true))
+            ReturnToRelay(epoch);
+        return m_RelayMode.load(std::memory_order_acquire);
+    }
+
+    void OsmiumTransport::UpdateVideoRecovery(uint64_t now, double fps, double bitrateMbps, bool hasRenderedVideo)
+    {
+        if (!ManagesDirectRecovery()) return;
+        m_VideoRelayRecoveryNeeded.store(false, std::memory_order_release);
+        auto& monitor = m_VideoRecovery;
+        const auto route = static_cast<TransportRoute>(GetTransportRoute());
+        const auto migration = GetPathMigrationCount();
+        const bool onIpv6 = route == TransportRoute::PublicIPv6;
+        const bool direct = onIpv6 || route == TransportRoute::LanIPv4 || route == TransportRoute::P2pIPv4;
+        const bool eligible = direct && IsConnected() && m_EncryptionEnabled.load(std::memory_order_acquire) &&
+            (GetPeerCaps() & proto::kPeerCapDirectRecovery) != 0;
+        if (!eligible || monitor.route != static_cast<int32_t>(route) || monitor.migration != migration ||
+            now - monitor.sampledAt > 1500ULL)
+        {
+            monitor = {};
+            monitor.route = static_cast<int32_t>(route);
+            monitor.migration = migration;
+        }
+        monitor.sampledAt = now;
+        if (!eligible)
+        {
+            m_Ipv4StandbySwitchRequested.store(false, std::memory_order_relaxed);
+            return;
+        }
+
+        if (hasRenderedVideo && fps < 20.0 && bitrateMbps < 10.0)
+        {
+            if (monitor.lowFpsSince == 0) monitor.lowFpsSince = now;
+            else if (std::abs(fps - monitor.previousFps) > 6.0) ++monitor.largeFpsChanges;
+            monitor.previousFps = fps;
+        }
+        else
+        {
+            monitor.lowFpsSince = 0;
+            monitor.largeFpsChanges = 0;
+        }
+        const bool oscillating = monitor.lowFpsSince != 0 && now - monitor.lowFpsSince >= 10000ULL &&
+            monitor.largeFpsChanges >= 3;
+
+        const auto lastRx = m_LastAuthRxMs.load(std::memory_order_relaxed);
+        const bool silent = lastRx != 0 && now >= lastRx && now - lastRx >= 4000ULL;
+        const uint32_t minLoss = onIpv6 ? 1200U : 2500U;
+        const bool stalled = fps == 0 && (silent || (m_VideoReassemblyStalled.load(std::memory_order_relaxed) &&
+            GetRecentLossPercentX100() >= minLoss));
+        if (!stalled) monitor.stalledSince = 0;
+        else if (monitor.stalledSince == 0) monitor.stalledSince = now;
+        const bool needRecovery = oscillating ||
+            (monitor.stalledSince != 0 && now - monitor.stalledSince >= (onIpv6 ? 5500ULL : 7500ULL));
+
+        bool waitingForIpv4 = false;
+        {
+            std::lock_guard<std::mutex> lock(m_UpgradeMutex);
+            const bool canProbeIpv4 = onIpv6 && needRecovery && !m_RelayPreferred && UsesPersistentRoutes() &&
+                (GetPeerCaps() & proto::kPeerCapAdaptiveRoute) != 0 && m_UpgradeEnabled && !m_UpgradeStop && !m_UpgradeDeclined;
+            if (canProbeIpv4)
+            {
+                if (monitor.ipv4RequestedAt == 0)
+                {
+                    monitor.ipv4RequestedAt = now;
+                    m_Ipv4StandbySwitchRequested.store(true, std::memory_order_relaxed);
+                    m_Ipv4StandbyProbeUrgent = !m_ActiveUpgradeProbe;
+                    m_UpgradeCv.notify_all();
+                }
+                const auto activeRound = m_ActiveUpgradeProbe && !m_ActiveUpgradeProbe->m_ProbeCancelled.load()
+                    ? m_ActiveIpv4ProbeRound : 0;
+                if (monitor.ipv4ProbeRound == 0) monitor.ipv4ProbeRound = static_cast<uint16_t>(activeRound);
+                const uint64_t elapsed = now - monitor.ipv4RequestedAt;
+                waitingForIpv4 = monitor.ipv4ProbeRound == 0 ? elapsed < 2000ULL :
+                    activeRound == monitor.ipv4ProbeRound && elapsed < 12500ULL;
+            }
+            else
+            {
+                monitor.ipv4RequestedAt = 0;
+                monitor.ipv4ProbeRound = 0;
+            }
+            if (!waitingForIpv4)
+            {
+                m_Ipv4StandbySwitchRequested.store(false, std::memory_order_relaxed);
+                m_Ipv4StandbyProbeUrgent = false;
+            }
+            if (m_RelayPreferred) return;
+        }
+        if (needRecovery && !waitingForIpv4 && GetTransportRoute() == static_cast<int32_t>(route) && !TryReturnToRelay())
+            m_VideoRelayRecoveryNeeded.store(true, std::memory_order_release);
+    }
+
     int32_t OsmiumTransport::GetDirectRecoveryState() const
     {
         if (m_Closed.load() || m_RelayMode.load() || !m_EncryptionEnabled.load() ||
             (GetPeerCaps() & proto::kPeerCapDirectRecovery) == 0) return 0;
+        if (ManagesDirectRecovery()) return m_VideoRelayRecoveryNeeded.load(std::memory_order_acquire) ? 2 : 1;
         const auto since = m_DirectBadSince.load(std::memory_order_acquire);
         const auto now = NowMillis();
         const auto lastRx = m_LastAuthRxMs.load(std::memory_order_relaxed);
@@ -4231,7 +4331,8 @@ namespace osmium
             std::lock_guard<std::mutex> lock(m_UpgradeMutex);
             if (m_RelayMode.load(std::memory_order_acquire) ||
                 m_DirectPromotedAt.load(std::memory_order_acquire) == 0 || epoch != m_RelayEpoch.load(std::memory_order_acquire)) return;
-            m_UpgradeDeclined = m_RelayCycles.RecordReturn(UsesPersistentRoutes());
+            if (!PeerManagesDirectRecovery() && !ManagesDirectRecovery())
+                m_UpgradeDeclined = m_RelayCycles.RecordReturn(UsesPersistentRoutes());
             if (m_ActiveUpgradeProbe) m_ActiveUpgradeProbe->m_ProbeCancelled.store(true);
             m_DirectPromotedAt.store(0, std::memory_order_release);
             m_DirectStandbyRxMs.store(0, std::memory_order_relaxed);
@@ -4442,6 +4543,8 @@ namespace osmium
                 {
                     if (m_HostUpgradeRunning || !relaypath::IsNewProbeRound(hdr->roundId, m_LastHostProbeRound))
                         return;
+                    if ((hdr->flags & proto::kP2pUpgradeFlagIpv4Standby) != 0 && UsesPersistentRoutes())
+                        m_PeerManagesDirectRecovery.store(true, std::memory_order_release);
                     m_LastHostProbeRound = hdr->roundId;
                     if (m_HostUpgradeThread.joinable()) oldHostTh = std::move(m_HostUpgradeThread);
                     m_HostUpgradeRunning = true;
@@ -4547,6 +4650,7 @@ namespace osmium
         {
             int32_t fromRoute;
             bool fromRelay;
+            bool ipv4Standby;
             std::string stunHost;
             uint16_t stunPort = 0;
             int32_t waitMs = 0;
@@ -4560,6 +4664,9 @@ namespace osmium
                 if (m_UpgradeStop || m_UpgradeDeclined || m_Closed.load(std::memory_order_acquire)) break;
                 fromRoute = GetTransportRoute();
                 fromRelay = fromRoute == static_cast<int32_t>(TransportRoute::CloudRelay);
+                if (persistent && ManagesDirectRecovery() && fromRoute == static_cast<int32_t>(TransportRoute::PublicIPv6))
+                    m_Ipv4StandbyActive.store(true, std::memory_order_release);
+                ipv4Standby = m_Ipv4StandbyActive.load(std::memory_order_acquire);
                 const bool firstOnRoute = fromRoute != previousRoute;
                 if (firstOnRoute) failures = 0;
                 waitMs = persistent
@@ -4567,6 +4674,7 @@ namespace osmium
                                     : relaypath::RetryDelayMs(m_UpgradeIntervalMs, failures > 0 ? failures - 1 : 0))
                     : (fromRelay ? (roundId == 0 ? m_UpgradeInitialDelayMs : m_UpgradeIntervalMs)
                                  : (roundId == 0 ? 1800 : 5000));
+                if (ipv4Standby) waitMs = firstOnRoute ? 0 : (1500 << std::min(failures, 3U));
                 auto stopped = [this, fromRoute]
                 {
                     return m_UpgradeStop || m_UpgradeDeclined || m_Closed.load(std::memory_order_acquire) ||
@@ -4575,6 +4683,8 @@ namespace osmium
                 };
                 m_UpgradeCv.wait_for(lock, std::chrono::milliseconds(waitMs), [&]
                 {
+                    if (ipv4Standby && fromRoute == static_cast<int32_t>(TransportRoute::PublicIPv6) &&
+                        m_Ipv4StandbyProbeUrgent) return true;
                     return stopped() || (!fromRelay && firstOnRoute &&
                         m_DirectBadSince.load(std::memory_order_acquire) != 0);
                 });
@@ -4585,6 +4695,7 @@ namespace osmium
                     if (!persistent || m_UpgradeStop || m_UpgradeDeclined || m_Closed.load()) break;
                     continue;
                 }
+                m_Ipv4StandbyProbeUrgent = false;
                 previousRoute = fromRoute;
                 roundId = relaypath::NextProbeRound(roundId);
                 if (failures < 4) ++failures;
@@ -4605,11 +4716,12 @@ namespace osmium
                 if (m_UpgradeStop || m_UpgradeDeclined || m_Closed.load(std::memory_order_acquire)) break;
                 if (GetTransportRoute() != fromRoute) continue;
                 m_ActiveUpgradeProbe = probe;
+                m_ActiveIpv4ProbeRound = ipv4Standby ? roundId : 0;
             }
 
             std::string clientCands;
             if (!probe->InitializeAndProbeStun(stunHost.empty() ? nullptr : stunHost.c_str(),
-                                               stunPort, clientCands, true) ||
+                                                stunPort, clientCands, true, ipv4Standby) ||
                 clientCands.empty())
             {
                 probe->Close();
@@ -4628,8 +4740,9 @@ namespace osmium
                 continue;
             }
 
-            OSM_LOG_INFO("Background P2P probe round %u", roundId);
-            if (!SendUpgradeControl(proto::P2pUpgradeOp::Offer, roundId, probeToken, clientCands))
+            OSM_LOG_INFO("Background %s probe round %u", ipv4Standby ? "IPv4 standby" : "P2P", roundId);
+            const auto flags = ipv4Standby ? proto::kP2pUpgradeFlagIpv4Standby : uint8_t{0};
+            if (!SendUpgradeControl(proto::P2pUpgradeOp::Offer, roundId, probeToken, clientCands, false, flags))
             {
                 probe->Close();
                 std::lock_guard<std::mutex> lock(m_UpgradeMutex);
@@ -4661,9 +4774,18 @@ namespace osmium
             if (gotAnswer && !m_Closed.load(std::memory_order_acquire) &&
                 GetTransportRoute() == fromRoute)
             {
+                if (ipv4Standby)
+                {
+                    auto candidates = ParseCandidatesJson(hostCands.c_str());
+                    candidates.erase(std::remove_if(candidates.begin(), candidates.end(), [](const auto& candidate)
+                    {
+                        return candidate.addr.ss_family != AF_INET;
+                    }), candidates.end());
+                    hostCands = candidates.empty() ? std::string{} : BuildCandidatesJson(candidates);
+                }
                 int32_t route = 0;
                 std::string ep;
-                if (probe->ConnectPeer(probeToken, proto::PeerRole::Client, hostCands.c_str(), 1800, route, ep,
+                if (!hostCands.empty() && probe->ConnectPeer(probeToken, proto::PeerRole::Client, hostCands.c_str(), 1800, route, ep,
                                        fromRelay || UsesPersistentRoutes() ? 0 : fromRoute) &&
                     !m_Closed.load(std::memory_order_acquire) &&
                     GetTransportRoute() == fromRoute)
@@ -4671,6 +4793,7 @@ namespace osmium
                     const bool confirmOnCandidate = CanProbeOnDirect();
                     const bool verified = VerifyProbeDirectEncrypted(*probe, confirmOnCandidate);
                     budget.unlock();
+                    if (verified && ipv4Standby) OSM_LOG_INFO("IPv4 P2P standby verified (round=%u)", roundId);
                     if (verified &&
                         (confirmOnCandidate ? WaitForAlternateDirect(*probe, fromRoute) :
                             ConfirmProbeOnRelay(roundId, probeToken)) &&

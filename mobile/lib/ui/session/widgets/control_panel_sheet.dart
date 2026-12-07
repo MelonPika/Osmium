@@ -1058,7 +1058,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
             title: context.l10n.sessionUseRelay,
             subtitle: ctrl.relaySwitchPending
                 ? context.l10n.sessionRelaySwitching : context.l10n.sessionUseRelayHint,
-            value: ctrl.relayPreferred || ctrl.relaySwitchPending,
+            value: ctrl.isUsingVideoRelay,
             onChanged: ctrl.relaySwitchPending
                 ? null : (v) => unawaited(ctrl.setRelayPreferred(v)),
           ),

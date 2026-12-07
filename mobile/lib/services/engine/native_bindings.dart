@@ -643,6 +643,15 @@ class NativeBindings {
   late final int Function(Pointer<Void>)? getStalledVideoRoute =
       Platform.isAndroid ? _lookupStalledVideoRoute() : null;
 
+  late final void Function(Pointer<Void>)? enableIpv4Standby =
+      Platform.isAndroid ? _lookupEnableIpv4Standby() : null;
+
+  late final void Function(Pointer<Void>, int)? requestIpv4StandbySwitch =
+      Platform.isAndroid ? _lookupRequestIpv4StandbySwitch() : null;
+
+  late final int Function(Pointer<Void>)? getDirectStandbyStatus =
+      Platform.isAndroid ? _lookupDirectStandbyStatus() : null;
+
   late final void Function(Pointer<Void>)? requestRecoveryKeyframe =
       Platform.isAndroid ? _lookupRecoveryKeyframe() : null;
   late final int Function(
@@ -695,6 +704,39 @@ class NativeBindings {
       return _lib.lookupFunction<Int32 Function(Pointer<Void>), int Function(Pointer<Void>)>(
         'OsmiumMobile_GetStalledVideoRoute',
       );
+    } on ArgumentError {
+      return null;
+    }
+  }
+
+  void Function(Pointer<Void>)? _lookupEnableIpv4Standby() {
+    try {
+      return _lib.lookupFunction<
+        Void Function(Pointer<Void>),
+        void Function(Pointer<Void>)
+      >('OsmiumMobile_EnableIpv4Standby');
+    } on ArgumentError {
+      return null;
+    }
+  }
+
+  void Function(Pointer<Void>, int)? _lookupRequestIpv4StandbySwitch() {
+    try {
+      return _lib.lookupFunction<
+        Void Function(Pointer<Void>, Int32),
+        void Function(Pointer<Void>, int)
+      >('OsmiumMobile_RequestIpv4StandbySwitch');
+    } on ArgumentError {
+      return null;
+    }
+  }
+
+  int Function(Pointer<Void>)? _lookupDirectStandbyStatus() {
+    try {
+      return _lib.lookupFunction<
+        Int32 Function(Pointer<Void>),
+        int Function(Pointer<Void>)
+      >('OsmiumMobile_GetDirectStandbyStatus');
     } on ArgumentError {
       return null;
     }

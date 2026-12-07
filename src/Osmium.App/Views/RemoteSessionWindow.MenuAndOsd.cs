@@ -372,7 +372,8 @@ public sealed partial class RemoteSessionWindow : Window
         }
 
         long elapsedSeconds = (now - _linkInterruptedSince) / 1000;
-        int limitSeconds = route == 4 ? CloudRelayTransport.RecoveryTimeoutSeconds : 20;
+        int limitSeconds = route == 4 ? CloudRelayTransport.RecoveryTimeoutSeconds :
+            _launchArgs.AutomaticVideoRecovery ? 35 : 20;
         if (elapsedSeconds >= limitSeconds)
         {
             HandleRemoteSessionEnded(LocalizationService.Format("Session_LinkLostReason", limitSeconds));
@@ -383,13 +384,14 @@ public sealed partial class RemoteSessionWindow : Window
     }
 
     private bool _topToastHiding;
-    private bool _relayPreferred;
     private bool _relaySwitchPending;
+    private bool IsUsingVideoRelay => (_latestStats.TransportRoute > 0
+        ? _latestStats.TransportRoute : _launchArgs.TransportRoute) == 4;
 
     private async void UseRelayMenuItem_Click(object sender, RoutedEventArgs e)
     {
         bool preferRelay = UseRelayMenuItem.IsChecked;
-        UseRelayMenuItem.IsChecked = _relayPreferred;
+        UseRelayMenuItem.IsChecked = IsUsingVideoRelay;
         if (_isClosed || _remoteSessionEnded || _relaySwitchPending) return;
 
         _relaySwitchPending = true;
@@ -434,8 +436,7 @@ public sealed partial class RemoteSessionWindow : Window
             _relaySwitchPending = false;
             if (!_isClosed && !_remoteSessionEnded)
             {
-                if (applied) _relayPreferred = preferRelay;
-                UseRelayMenuItem.IsChecked = _relayPreferred;
+                UseRelayMenuItem.IsChecked = IsUsingVideoRelay;
                 UseRelayMenuItem.IsEnabled = true;
                 UseRelayMenuItem.Text = LocalizationService.GetString("Session_UseRelay");
                 if (preferRelay)
@@ -1328,7 +1329,7 @@ public sealed partial class RemoteSessionWindow : Window
     private void SessionMenuFlyout_Opened(object? sender, object e)
     {
         UpdateNetworkOsdMenu();
-        UseRelayMenuItem.IsChecked = _relayPreferred;
+        UseRelayMenuItem.IsChecked = IsUsingVideoRelay;
         UseRelayMenuItem.IsEnabled = !_relaySwitchPending;
         ShellAssistanceMenuItem.IsEnabled = PortMapping != null;
         CtrlAltDelMenuItem.Text = LocalizationService.GetString("Session_CtrlAltDel");

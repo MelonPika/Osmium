@@ -3320,9 +3320,11 @@ namespace
             const uint64_t nowMs = NowMillis();
             if (r == 0 || plain.size() < sizeof(proto::AppPacketHeader))
             {
-                if (nowMs - lastPeerRxMs >= clientKeepaliveTimeoutMs)
+                const uint64_t keepaliveTimeoutMs = ctx->transport->PeerManagesDirectRecovery()
+                    ? 35000ULL : clientKeepaliveTimeoutMs;
+                if (nowMs - lastPeerRxMs >= keepaliveTimeoutMs)
                 {
-                    OSM_LOG_WARN("Client keepalive timeout (%llu ms); ending host session", clientKeepaliveTimeoutMs);
+                    OSM_LOG_WARN("Client keepalive timeout (%llu ms); ending host session", keepaliveTimeoutMs);
                     ctx->stopFlag.store(true);
                     if (ctx->callbacks.onEnded)
                     {
@@ -5568,6 +5570,7 @@ namespace
                                          : 0;
                 stats.localPort = static_cast<int32_t>(ctx->transport->GetLocalPort());
                 stats.transportRoute = ctx->transport->GetTransportRoute();
+                ctx->transport->UpdateVideoRecovery(nowMs, stats.fps, stats.bitrateMbps, decodedTotal != 0);
                 CopyStringSafe(stats.codecName, sizeof(stats.codecName), ctx->decoder.GetCodecName());
                 CopyStringSafe(stats.decoderName, sizeof(stats.decoderName), ctx->decoder.GetDecoderName());
                 CopyStringSafe(stats.peerEndpoint, sizeof(stats.peerEndpoint),
@@ -6208,6 +6211,11 @@ OSMIUM_API int32_t Osmium_GetTransportRoute(void* transport)
 {
     if (!transport) return 0;
     return static_cast<OsmiumTransport*>(transport)->GetTransportRoute();
+}
+
+OSMIUM_API void Osmium_EnableVideoRecovery(void* transport)
+{
+    if (transport) static_cast<OsmiumTransport*>(transport)->EnableVideoRecovery();
 }
 
 OSMIUM_API int32_t Osmium_SetTransportRelayPreference(void* transport, int32_t enabled)
@@ -7813,6 +7821,7 @@ OSMIUM_API int32_t Osmium_RunClientSession(
             stats.bitrateMbps = (static_cast<double>(bytesWin) * 8.0) / (sec * 1000000.0);
             stats.decodeLatencyMs = avgDecodeMs;
             stats.rttMs = t->GetLastRttMs();
+            t->UpdateVideoRecovery(nowMs, stats.fps, stats.bitrateMbps, decodedTotal != 0);
             CopyStringSafe(stats.codecName, sizeof(stats.codecName), decoder.GetCodecName());
             CopyStringSafe(stats.decoderName, sizeof(stats.decoderName), decoder.GetDecoderName());
             renderedWindow = 0;

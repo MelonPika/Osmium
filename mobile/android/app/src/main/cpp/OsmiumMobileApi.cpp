@@ -395,8 +395,12 @@ namespace
                 lastStatsMs = nowMs;
             }
 
-            const auto timeoutMs = ctx->transport->GetRoute() == static_cast<int32_t>(TransportRoute::CloudRelay)
-                ? 35000ULL : 20000ULL;
+            const bool routeMayRecover = ctx->transport->GetRoute() == static_cast<int32_t>(TransportRoute::CloudRelay)
+#if defined(__ANDROID__)
+                || ctx->transport->ManagesDirectRecovery()
+#endif
+                ;
+            const auto timeoutMs = routeMayRecover ? 35000ULL : 20000ULL;
             if (nowMs - lastRxMs > timeoutMs)
             {
                 ctx->sessionActive.store(false, std::memory_order_release);
@@ -1467,6 +1471,21 @@ extern "C"
     }
 
 #if defined(__ANDROID__)
+    void OsmiumMobile_EnableIpv4Standby(void* transport)
+    {
+        if (transport) static_cast<MobileTransport*>(transport)->EnableIpv4Standby();
+    }
+
+    void OsmiumMobile_RequestIpv4StandbySwitch(void* transport, int32_t enabled)
+    {
+        if (transport) static_cast<MobileTransport*>(transport)->RequestIpv4StandbySwitch(enabled != 0);
+    }
+
+    int32_t OsmiumMobile_GetDirectStandbyStatus(void* transport)
+    {
+        return transport ? static_cast<MobileTransport*>(transport)->GetDirectStandbyStatus() : 0;
+    }
+
     int32_t OsmiumMobile_GetStalledVideoRoute(void* session)
     {
         if (!session) return 0;

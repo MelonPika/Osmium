@@ -557,6 +557,10 @@ public static partial class NativeMethods
 
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void Osmium_EnableVideoRecovery(IntPtr transport);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial int Osmium_SetTransportRelayPreference(IntPtr transport, int enabled);
 
     [LibraryImport(DllName)]

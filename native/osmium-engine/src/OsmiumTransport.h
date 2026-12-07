@@ -53,7 +53,8 @@ namespace osmium
             const char* stunHost,
             uint16_t stunPort,
             std::string& outCandidatesJson,
-            bool probePublic = true);
+            bool probePublic = true,
+            bool ipv4Only = false);
 
         bool ConnectPeer(
             const uint8_t sessionToken[16],
@@ -111,6 +112,10 @@ namespace osmium
         }
 
         int32_t GetTransportRoute() const { return m_Route.load(); }
+        bool PeerManagesDirectRecovery() const { return m_PeerManagesDirectRecovery.load(std::memory_order_acquire); }
+        bool ManagesDirectRecovery() const { return m_AutomaticVideoRecovery.load(std::memory_order_acquire); }
+        void EnableVideoRecovery() { m_AutomaticVideoRecovery.store(true, std::memory_order_release); }
+        void UpdateVideoRecovery(uint64_t now, double fps, double bitrateMbps, bool hasRenderedVideo);
         int32_t GetDirectRecoveryState() const;
         int32_t SetRelayPreference(bool enabled);
 
@@ -178,13 +183,14 @@ namespace osmium
             proto::P2pUpgradeOp op,
             uint16_t roundId,
             const uint8_t probeToken[16],
-            const std::string& candidatesJson, bool standby = false);
+            const std::string& candidatesJson, bool standby = false, uint8_t flags = 0);
         bool VerifyProbeDirectEncrypted(OsmiumTransport& probe, bool separateKey);
         bool ConfirmProbeOnRelay(uint16_t round, const uint8_t token[16]);
         bool WaitForAlternateDirect(OsmiumTransport& probe, int32_t fromRoute);
         bool UsesPersistentRoutes() const;
         bool CanProbeOnDirect() const;
         void TickDirectPath();
+        bool TryReturnToRelay();
         void ReturnToRelay(uint16_t epoch);
         bool PromoteFromProbeTransport(OsmiumTransport& probe, int32_t fromRoute, uint16_t round);
         SOCKET DetachWinningDirectSocket(
@@ -303,6 +309,25 @@ namespace osmium
         std::atomic<bool> m_RelayMode{false};
         std::atomic<bool> m_RelayRebinding{false};
         std::atomic<uint64_t> m_DirectPromotedAt{0};
+        std::atomic<bool> m_PeerManagesDirectRecovery{false};
+        std::atomic<bool> m_AutomaticVideoRecovery{false};
+        std::atomic<bool> m_VideoRelayRecoveryNeeded{false};
+        std::atomic<bool> m_Ipv4StandbyActive{false};
+        std::atomic<bool> m_Ipv4StandbySwitchRequested{false};
+        bool m_Ipv4StandbyProbeUrgent = false;
+        uint16_t m_ActiveIpv4ProbeRound = 0;
+        struct VideoRecoveryMonitor
+        {
+            uint64_t sampledAt = 0;
+            uint64_t lowFpsSince = 0;
+            uint64_t stalledSince = 0;
+            uint64_t ipv4RequestedAt = 0;
+            uint32_t migration = 0;
+            uint16_t ipv4ProbeRound = 0;
+            int32_t route = 0;
+            double previousFps = 0;
+            unsigned largeFpsChanges = 0;
+        } m_VideoRecovery;
         std::atomic<uint64_t> m_DirectPathChangedAt{0};
         uint64_t m_LastStandbyTxMs = 0;
         std::atomic<uint64_t> m_LastStandbyRxMs{0};

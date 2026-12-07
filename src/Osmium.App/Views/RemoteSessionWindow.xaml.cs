@@ -278,7 +278,6 @@ public sealed partial class RemoteSessionWindow : Window
     public RemoteSessionWindow(RemoteSessionLaunchArgs launchArgs)
     {
         _launchArgs = launchArgs;
-        _relayPreferred = launchArgs.RelayOnly;
         _videoParamsRoute = launchArgs.TransportRoute;
         InitializeComponent();
         InitializeNetworkOsd();
@@ -734,6 +733,7 @@ public sealed partial class RemoteSessionWindow : Window
                 bool renderedNewFrame = copy.RenderedFrames != _latestStats.RenderedFrames;
                 int previousRoute = _latestStats.TransportRoute;
                 _latestStats = copy;
+                UseRelayMenuItem.IsChecked = IsUsingVideoRelay;
                 if (copy.TransportRoute > 0) Volatile.Write(ref _uploadRoute, copy.TransportRoute);
                 int route = copy.TransportRoute > 0 ? copy.TransportRoute : _launchArgs.TransportRoute;
                 UpdateLinkInterruptionNotice(copy.LinkSilentMs, route, renderedNewFrame);

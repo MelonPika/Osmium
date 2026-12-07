@@ -1161,6 +1161,12 @@ public sealed partial class P2PCoordinator : IDisposable
                     return;
                 }
                 Volatile.Write(ref _hostAuxChannel, auxChannel);
+                if (transportRoute is >= 1 and <= 3 && !relayOnly && hostMode != RemoteConnectionMode.DirectOnly)
+                {
+                    var (recoveryStunHost, recoveryStunPort) = GetStunEndpoint();
+                    NativeMethods.Osmium_ConfigureTransportP2pUpgrade(transport, 1, recoveryStunHost,
+                        recoveryStunPort, GetEffectiveRelayUpgradeInitialDelayMs(), GetEffectiveRelayUpgradeIntervalMs());
+                }
                 if (NativeMethods.Osmium_StartHostSession(transport, in hostCfg, in negotiatedProfile, in callbacks,
                         out IntPtr hostHandle, fixedFrameRate: s.HostFixedFrameRate) == 0)
                 {
@@ -1234,17 +1240,12 @@ public sealed partial class P2PCoordinator : IDisposable
                     _activeHostTransport = transport;
                     _activeHostAudioTransport = audioTransport;
                     _activeHostRelay = hostRelay;
-                    if (transportRoute is >= 1 and <= 3 && !relayOnly && hostMode != RemoteConnectionMode.DirectOnly)
-                    {
-                        var (recoveryStunHost, recoveryStunPort) = GetStunEndpoint();
-                        NativeMethods.Osmium_ConfigureTransportP2pUpgrade(transport, 1, recoveryStunHost,
-                            recoveryStunPort, GetEffectiveRelayUpgradeInitialDelayMs(), GetEffectiveRelayUpgradeIntervalMs());
-                    }
-                    if (transportRoute is >= 1 and <= 3 && !relayOnly && hostRelayAllowed)
+                    if (!relayOnly && hostRelayAllowed)
                     {
                         _activeHostRecovery = new DirectRelayRecovery(_signaling, _log, args.SessionId,
                             SignalingClient.NormalizeServerUrl(_settings.Settings.SignalingServerUrl), sessionToken,
-                            transport, 2, GetEffectiveRelayConnectTimeoutMs());
+                            transport, 2, GetEffectiveRelayConnectTimeoutMs(),
+                            hasExistingRelay: () => hostRelay?.ConnectionInfo != null);
                     }
                     if (hostAudioRelay != null && _activeHostAudioRelay == null)
                     {

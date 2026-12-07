@@ -272,6 +272,28 @@ class OsmiumEngine {
     return _bindings?.setTransportRelayPreference?.call(transport, enabled ? 1 : 0) ?? 0;
   }
 
+  void enableIpv4Standby(Pointer<Void> transport) {
+    _bindings?.enableIpv4Standby?.call(transport);
+  }
+
+  void requestIpv4StandbySwitch(Pointer<Void>? transport, bool enabled) {
+    if (transport == null || transport == nullptr) return;
+    _bindings?.requestIpv4StandbySwitch?.call(transport, enabled ? 1 : 0);
+  }
+
+  ({int probeRound, bool trafficSilent, bool canProbeIpv4}) getDirectStandbyStatus(
+    Pointer<Void>? transport,
+  ) {
+    final status = transport == null || transport == nullptr
+        ? 0
+        : _bindings?.getDirectStandbyStatus?.call(transport) ?? 0;
+    return (
+      probeRound: status & 0xffff,
+      trafficSilent: status & (1 << 16) != 0,
+      canProbeIpv4: status & (1 << 17) != 0,
+    );
+  }
+
   P2PConnectResult connectPeerP2P({
     required Pointer<Void> transport,
     required Uint8List sessionToken16,

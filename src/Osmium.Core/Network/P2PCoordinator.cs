@@ -356,6 +356,7 @@ public sealed class RemoteSessionLaunchArgs
     public Func<RelayConnectionInfo?>? GetAudioRelayInfo { get; init; }
     public Func<Task<bool>>? RequestRelaySwitchAsync { get; init; }
     public bool RelayOnly { get; init; }
+    public bool AutomaticVideoRecovery { get; init; }
 
     public required string SignalingServerUrl
     {
@@ -1487,6 +1488,8 @@ public sealed partial class P2PCoordinator : IDisposable
                 {
                     return (false, Tr("Conn_BindFailed", "Unable to bind local UDP transport port"));
                 }
+                bool automaticVideoRecovery = connectionMode == RemoteConnectionMode.Auto && !relayOnly;
+                if (automaticVideoRecovery) NativeMethods.Osmium_EnableVideoRecovery(transport);
 
                 // "Direct only" advertises only addresses the peer can reach without punching.
                 string advertisedCandidatesJson = localCandidatesJson;
@@ -1874,11 +1877,12 @@ public sealed partial class P2PCoordinator : IDisposable
                     NativeMethods.Osmium_ConfigureTransportP2pUpgrade(transport, 1, recoveryStunHost,
                         recoveryStunPort, GetEffectiveRelayUpgradeInitialDelayMs(), GetEffectiveRelayUpgradeIntervalMs());
                 }
-                if (transportRoute != 4 && !relayOnly)
+                if (!relayOnly && (transportRoute != 4 || automaticVideoRecovery))
                 {
                     clientRecovery = new DirectRelayRecovery(_signaling, _log, sessionId,
                         SignalingClient.NormalizeServerUrl(s.SignalingServerUrl), sessionToken, transport, 1,
-                        GetEffectiveRelayConnectTimeoutMs(), automatic: relayFallbackAllowed);
+                        GetEffectiveRelayConnectTimeoutMs(), automatic: relayFallbackAllowed,
+                        hasExistingRelay: () => clientRelay?.ConnectionInfo != null);
                 }
 
                 if (LaunchRemoteSessionAsync != null)
@@ -1913,6 +1917,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         GetAudioRelayInfo = () => clientRelay?.ConnectionInfo ?? clientRecovery?.ConnectionInfo,
                         RequestRelaySwitchAsync = clientRecovery == null ? null : clientRecovery.RequestRelayAsync,
                         RelayOnly = relayOnly,
+                        AutomaticVideoRecovery = automaticVideoRecovery,
                         SignalingServerUrl = sigUrl,
                         SignalingServerHost = sigHost,
                         SignalingServerIp = sigIp,

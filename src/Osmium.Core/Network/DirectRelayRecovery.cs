@@ -23,7 +23,8 @@ internal sealed class DirectRelayRecovery : IDisposable
     public RelayConnectionInfo? ConnectionInfo => Volatile.Read(ref _relay)?.ConnectionInfo;
 
     public DirectRelayRecovery(SignalingClient signaling, LoggingService log, string sessionId,
-        string signalingOrigin, byte[] sessionToken, IntPtr transport, int role, int timeout, bool automatic = true)
+        string signalingOrigin, byte[] sessionToken, IntPtr transport, int role, int timeout, bool automatic = true,
+        Func<bool>? hasExistingRelay = null)
     {
         _signaling = signaling;
         _sessionId = sessionId;
@@ -37,12 +38,27 @@ internal sealed class DirectRelayRecovery : IDisposable
                 using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(200));
                 while (await timer.WaitForNextTickAsync(token))
                 {
+                    if (NativeMethods.Osmium_GetTransportRoute(transport) == 4)
+                    {
+                        Volatile.Read(ref _manualRequest)?.Completion.TrySetResult(true);
+                        while (_offers.Reader.TryRead(out _)) { }
+                        continue;
+                    }
                     int state = NativeMethods.Osmium_GetDirectRecoveryState(transport);
-                    if (state == 0) return;
+                    if (state == 0)
+                    {
+                        if (NativeMethods.Osmium_GetTransportRoute(transport) == 4) continue;
+                        return;
+                    }
                     var manual = Volatile.Read(ref _manualRequest);
                     bool requested = manual != null && !manual.Deadline.IsCancellationRequested &&
                         !manual.Completion.Task.IsCompleted;
                     bool recover = automatic && state == 2;
+                    if (ConnectionInfo != null || hasExistingRelay?.Invoke() == true)
+                    {
+                        while (_offers.Reader.TryRead(out _)) { }
+                        continue;
+                    }
                     if (_offers.Reader.TryRead(out var offer) && (role == 2 || recover || requested) &&
                         !offer.Unavailable && offer.RelayToken.Length != 0 && offer.RouteId.Length != 0)
                     {
@@ -60,10 +76,10 @@ internal sealed class DirectRelayRecovery : IDisposable
                                 signaling, offer);
                             if (connected)
                             {
-                                Volatile.Write(ref _relay, relay);
+                                Interlocked.Exchange(ref _relay, relay)?.Dispose();
                                 manual?.Completion.TrySetResult(true);
                                 log.Info("Session video recovered over cloud relay");
-                                return;
+                                continue;
                             }
                         }
                         finally
