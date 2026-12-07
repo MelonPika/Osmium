@@ -1053,14 +1053,19 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
           const SizedBox(height: 10),
 
           // Card 3: Relay mode switch with description (Image 7)
-          _MoreSwitchCard(
-            icon: Icons.swap_horizontal_circle_outlined,
-            title: context.l10n.sessionUseRelay,
-            subtitle: ctrl.relaySwitchPending
-                ? context.l10n.sessionRelaySwitching : context.l10n.sessionUseRelayHint,
-            value: ctrl.isUsingVideoRelay,
-            onChanged: ctrl.relaySwitchPending
-                ? null : (v) => unawaited(ctrl.setRelayPreferred(v)),
+          ListenableBuilder(
+            listenable: ctrl,
+            builder: (context, _) => _MoreSwitchCard(
+              icon: Icons.swap_horizontal_circle_outlined,
+              title: context.l10n.sessionUseRelay,
+              subtitle: ctrl.relaySwitchPending
+                  ? context.l10n.sessionRelaySwitching
+                  : context.l10n.sessionUseRelayHint,
+              value: ctrl.isUsingVideoRelay,
+              onChanged: ctrl.relaySwitchPending
+                  ? null
+                  : (value) => unawaited(ctrl.setRelayPreferred(value)),
+            ),
           ),
           const SizedBox(height: 10),
 

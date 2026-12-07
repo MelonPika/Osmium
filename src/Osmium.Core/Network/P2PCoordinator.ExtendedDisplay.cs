@@ -751,12 +751,13 @@ public sealed partial class P2PCoordinator : IDisposable
                 }
 
                 runtime.HostHandle = hostHandle;
-                if (transportRoute is >= 1 and <= 3 && !relayOnly && hostEncrypt &&
+                if (!relayOnly && hostEncrypt &&
                     _settings.Settings.ConnectionMode != RemoteConnectionMode.DirectOnly)
                 {
                     runtime.RelayRecovery = new DirectRelayRecovery(_signaling, _log, args.SessionId,
                         SignalingClient.NormalizeServerUrl(s.SignalingServerUrl), sessionToken,
-                        transport, 2, GetEffectiveRelayConnectTimeoutMs());
+                        transport, 2, GetEffectiveRelayConnectTimeoutMs(),
+                        hasExistingRelay: () => runtime.Relay?.ConnectionInfo != null);
                 }
                 _extendedDisplays[args.SessionId] = runtime;
                 registeredRuntime = true;
