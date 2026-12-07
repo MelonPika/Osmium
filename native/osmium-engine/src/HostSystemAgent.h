@@ -2,7 +2,6 @@
 
 #include "OsmiumCommon.h"
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -17,7 +16,8 @@ namespace osmium
         InjectPacket = 3,
         ReleaseAllInputs = 4,
         CaptureSecureDesktop = 5,
-        WakeDisplay = 6
+        WakeDisplay = 6,
+        RestoreForeground = 7
     };
 
 #pragma pack(push, 1)
@@ -42,6 +42,12 @@ namespace osmium
         int32_t width;
         int32_t height;
         uint32_t bytes;
+    };
+
+    struct AgentRestoreForegroundRequest
+    {
+        uint64_t targetHwnd;
+        uint64_t expectedForegroundHwnd;
     };
 #pragma pack(pop)
 
@@ -106,8 +112,9 @@ namespace osmium
         {
             HWND current = nullptr;
             HWND previous = nullptr;
+            std::vector<HWND> backgroundCandidates;
             bool wasSecure = false;
-            std::optional<DWORD> returnInputTick;
+            uint64_t returnDeadlineMs = 0;
         };
 
         DesktopForeground m_DesktopForeground;

@@ -412,8 +412,11 @@ namespace osmium
             return success;
         }
 
-        bool SendOneShotInputAgentCommand(AgentInputOp op, bool ensureIfUnavailable, DWORD timeoutMs = 1000)
+        bool SendOneShotInputAgentCommand(AgentInputOp op, bool ensureIfUnavailable, DWORD timeoutMs = 1000,
+                                          const void* payload = nullptr, size_t payloadLen = 0)
         {
+            if (payloadLen > 65536 || (payloadLen > 0 && !payload)) return false;
+
             DWORD sid = 0;
             if (!ProcessIdToSessionId(GetCurrentProcessId(), &sid)) return false;
 
@@ -440,13 +443,18 @@ namespace osmium
             DWORD mode = PIPE_READMODE_MESSAGE;
             if (SetNamedPipeHandleState(hPipe, &mode, nullptr, nullptr))
             {
-                AgentInputMsgHeader msg{};
-                msg.magic = kAgentInputMagic;
-                msg.op = static_cast<uint8_t>(op);
-                msg.payloadLen = 0;
+                std::vector<uint8_t> packet(sizeof(AgentInputMsgHeader) + payloadLen);
+                auto* msg = reinterpret_cast<AgentInputMsgHeader*>(packet.data());
+                msg->magic = kAgentInputMagic;
+                msg->op = static_cast<uint8_t>(op);
+                msg->payloadLen = static_cast<uint32_t>(payloadLen);
+                if (payloadLen > 0)
+                {
+                    memcpy(packet.data() + sizeof(AgentInputMsgHeader), payload, payloadLen);
+                }
                 char reply[8]{};
                 DWORD rd = 0;
-                if (WritePipeWithTimeout(hPipe, &msg, sizeof(msg), timeoutMs) &&
+                if (WritePipeWithTimeout(hPipe, packet.data(), static_cast<DWORD>(packet.size()), timeoutMs) &&
                     ReadPipeWithTimeout(hPipe, reply, sizeof(reply) - 1, &rd, timeoutMs) &&
                     rd >= 2 && strncmp(reply, "OK", 2) == 0)
                 {
@@ -455,6 +463,96 @@ namespace osmium
             }
             CloseHandle(hPipe);
             return ok;
+        }
+
+        bool IsWindowCloaked(HWND hwnd)
+        {
+            using PfnDwmGetWindowAttribute = HRESULT(WINAPI*)(HWND, DWORD, PVOID, DWORD);
+            static PfnDwmGetWindowAttribute s_DwmGetAttr = []() -> PfnDwmGetWindowAttribute
+            {
+                HMODULE mod = LoadLibraryW(L"dwmapi.dll");
+                return mod ? reinterpret_cast<PfnDwmGetWindowAttribute>(
+                                 GetProcAddress(mod, "DwmGetWindowAttribute"))
+                           : nullptr;
+            }();
+            if (!s_DwmGetAttr) return false;
+            constexpr DWORD kDwmwaCloaked = 14;
+            DWORD cloaked = 0;
+            return SUCCEEDED(s_DwmGetAttr(hwnd, kDwmwaCloaked, &cloaked, sizeof(cloaked))) && cloaked != 0;
+        }
+
+        bool IsTrackableTopLevelWindow(HWND hwnd)
+        {
+            if (!hwnd || !IsWindow(hwnd)) return false;
+            if (hwnd == GetShellWindow() || hwnd == GetDesktopWindow()) return false;
+            if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return false;
+            if (GetAncestor(hwnd, GA_ROOT) != hwnd) return false;
+            const LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            if ((exStyle & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) != 0) return false;
+
+            wchar_t cls[64]{};
+            if (GetClassNameW(hwnd, cls, ARRAYSIZE(cls)) > 0)
+            {
+                if (_wcsicmp(cls, L"Shell_TrayWnd") == 0 ||
+                    _wcsicmp(cls, L"Shell_SecondaryTrayWnd") == 0 ||
+                    _wcsicmp(cls, L"Progman") == 0 ||
+                    _wcsicmp(cls, L"WorkerW") == 0 ||
+                    _wcsicmp(cls, L"NotifyIconOverflowWindow") == 0)
+                {
+                    return false;
+                }
+            }
+            if (IsWindowCloaked(hwnd)) return false;
+            return true;
+        }
+
+        std::vector<HWND> CollectBackgroundTopLevelWindows(HWND foreground)
+        {
+            std::vector<HWND> result;
+            if (!foreground) return result;
+            result.reserve(16);
+            for (HWND cur = GetWindow(foreground, GW_HWNDNEXT); cur && result.size() < 16;
+                 cur = GetWindow(cur, GW_HWNDNEXT))
+            {
+                if (IsTrackableTopLevelWindow(cur))
+                {
+                    result.push_back(cur);
+                }
+            }
+            return result;
+        }
+
+        bool ForceForegroundWindowLocal(HWND target, HWND expectedForeground)
+        {
+            if (!IsTrackableTopLevelWindow(target) || !IsWindowEnabled(target)) return false;
+
+            HWND curFg = GetForegroundWindow();
+            if (curFg == target) return true;
+            if (expectedForeground && curFg != expectedForeground) return false;
+
+            SetForegroundWindow(target);
+            if (GetForegroundWindow() == target) return true;
+
+            const DWORD curTid = GetCurrentThreadId();
+            const DWORD fgTid = curFg ? GetWindowThreadProcessId(curFg, nullptr) : 0;
+            const DWORD targetTid = GetWindowThreadProcessId(target, nullptr);
+
+            const bool attachedFg = (fgTid != 0 && fgTid != curTid) &&
+                AttachThreadInput(curTid, fgTid, TRUE) != FALSE;
+            const bool attachedTarget = (targetTid != 0 && targetTid != curTid && targetTid != fgTid) &&
+                AttachThreadInput(curTid, targetTid, TRUE) != FALSE;
+
+            BringWindowToTop(target);
+            SetWindowPos(target, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            SetForegroundWindow(target);
+
+            if (attachedTarget) AttachThreadInput(curTid, targetTid, FALSE);
+            if (attachedFg) AttachThreadInput(curTid, fgTid, FALSE);
+
+            if (GetForegroundWindow() == target) return true;
+
+            SwitchToThisWindow(target, TRUE);
+            return GetForegroundWindow() == target;
         }
 
         void SetPerMonitorV2DpiAwareness()
@@ -964,42 +1062,153 @@ namespace osmium
         if (secureDesktop)
         {
             state.wasSecure = true;
-            state.returnInputTick.reset();
+            state.returnDeadlineMs = 0;
             return;
         }
 
-        HWND foreground = GetForegroundWindow();
-        if (state.wasSecure && state.current && state.previous &&
-            (!foreground || foreground == state.previous))
+        wchar_t inputDesktopName[128]{};
+        if (!QueryInputDesktopName(inputDesktopName, ARRAYSIZE(inputDesktopName)) ||
+            _wcsicmp(inputDesktopName, L"Default") != 0)
         {
-            LASTINPUTINFO input{sizeof(LASTINPUTINFO), 0};
-            wchar_t desktopName[128]{};
-            if (GetLastInputInfo(&input) && QueryInputDesktopName(desktopName, ARRAYSIZE(desktopName)) &&
-                _wcsicmp(desktopName, L"Default") == 0)
+            return;
+        }
+
+        auto runOnDefaultDesktop = [](auto&& fn) -> bool
+        {
+            wchar_t threadDesktopName[128]{};
+            if (QueryThreadDesktopName(threadDesktopName, ARRAYSIZE(threadDesktopName)) &&
+                _wcsicmp(threadDesktopName, L"Default") == 0)
             {
-                if (!state.returnInputTick)
+                fn();
+                return true;
+            }
+            // In LocalSystem service mode the capture thread stays attached to Winlogon during
+            // HostCapture's 1800ms normal-desktop confirmation hysteresis. Query/restore on a
+            // short-lived helper thread attached to Default so we neither miss the UAC return
+            // window nor yank the capture thread's desktop out from under it.
+            bool ran = false;
+            std::thread helper([&fn, &ran]()
+            {
+                if (!HostSystemAgent::SyncThreadDesktopToInput(nullptr, DESKTOP_WRITEOBJECTS))
+                    return;
+                wchar_t helperDesktop[128]{};
+                if (!QueryThreadDesktopName(helperDesktop, ARRAYSIZE(helperDesktop)) ||
+                    _wcsicmp(helperDesktop, L"Default") != 0)
+                    return;
+                fn();
+                ran = true;
+            });
+            helper.join();
+            return ran;
+        };
+
+        const uint64_t nowMs = NowMillis();
+        if (state.wasSecure)
+        {
+            if (state.returnDeadlineMs == 0)
+            {
+                state.returnDeadlineMs = nowMs + 3000ULL;
+            }
+
+            HWND foreground = nullptr;
+            bool fgTrackable = false;
+            std::vector<HWND> nextBackground;
+            bool restored = false;
+            bool shouldWait = false;
+            const bool ran = runOnDefaultDesktop([&]()
+            {
+                foreground = GetForegroundWindow();
+                const bool targetStillValid = state.current && IsTrackableTopLevelWindow(state.current) &&
+                    IsWindowEnabled(state.current);
+                if (!targetStillValid)
                 {
-                    state.returnInputTick = input.dwTime;
+                    fgTrackable = IsTrackableTopLevelWindow(foreground);
+                    if (fgTrackable) nextBackground = CollectBackgroundTopLevelWindows(foreground);
                     return;
                 }
-                if (*state.returnInputTick == input.dwTime && foreground == state.previous &&
-                    IsWindowVisible(state.current) && IsWindowEnabled(state.current) &&
-                    !IsIconic(state.current) && GetForegroundWindow() == foreground &&
-                    SetForegroundWindow(state.current))
+
+                if (!foreground)
+                {
+                    shouldWait = true;
+                    return;
+                }
+                if (foreground == state.current) return;
+
+                const bool isPreUacBackground = (foreground == state.previous) ||
+                    std::find(state.backgroundCandidates.begin(), state.backgroundCandidates.end(),
+                              foreground) != state.backgroundCandidates.end();
+                if (!isPreUacBackground)
+                {
+                    fgTrackable = IsTrackableTopLevelWindow(foreground);
+                    if (fgTrackable) nextBackground = CollectBackgroundTopLevelWindows(foreground);
+                    return;
+                }
+
+                const bool userActivelySwitching =
+                    ((GetAsyncKeyState(VK_MENU) & 0x8000) != 0 && (GetAsyncKeyState(VK_TAB) & 0x8000) != 0) ||
+                    (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0 ||
+                    (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+                if (userActivelySwitching)
+                {
+                    fgTrackable = IsTrackableTopLevelWindow(foreground);
+                    if (fgTrackable) nextBackground = CollectBackgroundTopLevelWindows(foreground);
+                    return;
+                }
+
+                restored = ForceForegroundWindowLocal(state.current, foreground);
+                if (!restored && !DriverSetupHelper::IsRunningAsSystem())
+                {
+                    AgentRestoreForegroundRequest req{
+                        reinterpret_cast<uint64_t>(state.current),
+                        reinterpret_cast<uint64_t>(foreground)
+                    };
+                    restored = SendOneShotInputAgentCommand(
+                        AgentInputOp::RestoreForeground, false, 500, &req, sizeof(req));
+                }
+                if (restored)
                 {
                     foreground = state.current;
+                    OSM_LOG_INFO("Restored pre-UAC foreground window after secure desktop return");
                 }
-            }
-        }
-        state.wasSecure = false;
-        state.returnInputTick.reset();
+                else
+                {
+                    fgTrackable = IsTrackableTopLevelWindow(foreground);
+                    if (fgTrackable) nextBackground = CollectBackgroundTopLevelWindows(foreground);
+                }
+            });
 
-        if (foreground && foreground != state.current && foreground != GetShellWindow() &&
-            foreground != GetDesktopWindow() && IsWindowVisible(foreground) && !IsIconic(foreground))
-        {
-            state.previous = state.current;
-            state.current = foreground;
+            if ((!ran || shouldWait) && nowMs < state.returnDeadlineMs)
+            {
+                return;
+            }
+
+            state.wasSecure = false;
+            state.returnDeadlineMs = 0;
+
+            if (restored)
+            {
+                return;
+            }
+            if (foreground && foreground != state.current && fgTrackable)
+            {
+                state.previous = state.current;
+                state.current = foreground;
+                state.backgroundCandidates = std::move(nextBackground);
+            }
+            return;
         }
+
+        runOnDefaultDesktop([&]()
+        {
+            HWND foreground = GetForegroundWindow();
+            if (!IsTrackableTopLevelWindow(foreground)) return;
+            if (foreground != state.current)
+            {
+                state.previous = state.current;
+                state.current = foreground;
+            }
+            state.backgroundCandidates = CollectBackgroundTopLevelWindows(state.current);
+        });
     }
 
     bool HostSystemAgent::EnsureSoftwareSasPolicyEnabled()
@@ -1198,6 +1407,7 @@ namespace osmium
 
     void HostSystemAgent::ResetOnDisconnect()
     {
+        m_DesktopForeground = {};
         RestoreSoftwareSasPolicy();
     }
 
@@ -1715,6 +1925,31 @@ namespace osmium
                     HostSystemAgent::SyncThreadDesktopToInput(&captureDesk, DESKTOP_WRITEOBJECTS);
                     PulseDisplayWakeLocal();
                     clientAlive = WritePipeWithTimeout(pipe, "OK", 2, 1000);
+                    break;
+                case AgentInputOp::RestoreForeground:
+                    if (hdr->payloadLen == sizeof(AgentRestoreForegroundRequest))
+                    {
+                        AgentRestoreForegroundRequest req{};
+                        memcpy(&req, payload, sizeof(req));
+                        bool restored = false;
+                        if (HostSystemAgent::SyncThreadDesktopToInput(&captureDesk, DESKTOP_WRITEOBJECTS))
+                        {
+                            wchar_t deskName[128]{};
+                            if (QueryThreadDesktopName(deskName, ARRAYSIZE(deskName)) &&
+                                _wcsicmp(deskName, L"Default") == 0)
+                            {
+                                restored = ForceForegroundWindowLocal(
+                                    reinterpret_cast<HWND>(req.targetHwnd),
+                                    reinterpret_cast<HWND>(req.expectedForegroundHwnd));
+                            }
+                        }
+                        const char* rep = restored ? "OK" : "ERR";
+                        clientAlive = WritePipeWithTimeout(pipe, rep, static_cast<DWORD>(strlen(rep)), 1000);
+                    }
+                    else
+                    {
+                        clientAlive = WritePipeWithTimeout(pipe, "ERR", 3, 1000);
+                    }
                     break;
                 default:
                     break;
