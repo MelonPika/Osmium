@@ -92,6 +92,30 @@ class PlatformBridge {
     }
   }
 
+  /// 串流会话期间按设置的目标帧率向系统投票（仅 Android 生效）。
+  Future<void> setSessionFrameRate(int fps) async {
+    if (!_hasMobileBridge) return;
+    try {
+      await _methodChannel.invokeMethod<bool>('setSessionFrameRate', {'fps': fps});
+    } on PlatformException {
+      return;
+    } on MissingPluginException {
+      return;
+    }
+  }
+
+  /// 离开串流会话时撤掉帧率投票。
+  Future<void> clearSessionFrameRate() async {
+    if (!_hasMobileBridge) return;
+    try {
+      await _methodChannel.invokeMethod<bool>('clearSessionFrameRate');
+    } on PlatformException {
+      return;
+    } on MissingPluginException {
+      return;
+    }
+  }
+
   Stream<NativeInputEvent>? _events;
   Stream<String>? _deepLinks;
 
