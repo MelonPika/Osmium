@@ -43,6 +43,26 @@ typedef struct OsmiumMobileStats
     int32_t sessionActive;
 } OsmiumMobileStats;
 
+typedef struct OsmiumMobileSessionDiagnostics
+{
+    uint32_t videoPackets;
+    uint32_t parityPackets;
+    uint32_t completedKeyframes;
+    uint32_t framesPassedToDecoder;
+    uint32_t renderedFrames;
+    uint32_t idrRequests;
+    uint32_t keyframeNacks;
+    uint32_t pipelineRecoveries;
+    uint32_t hardRecoveries;
+    uint32_t queuedFrames;
+    uint32_t waitingForKeyframe;
+    uint32_t decoderWaitingForKeyframe;
+    uint32_t surfaceReady;
+    int32_t lastTrafficAgeMs;
+    int32_t lastVideoPacketAgeMs;
+    int32_t lastRenderAgeMs;
+} OsmiumMobileSessionDiagnostics;
+
 typedef struct OsmiumMobileGamepadState
 {
     uint8_t controllerIndex;
@@ -227,6 +247,10 @@ OSMIUM_MOBILE_API int32_t OsmiumMobile_GetStats(
     OsmiumMobileStats* outStats);
 
 // Returns >0 if event written, 0 if queue empty, -1 if buffer too small (outEvent->payloadLen set)
+OSMIUM_MOBILE_API int32_t OsmiumMobile_GetSessionDiagnostics(
+    void* session,
+    OsmiumMobileSessionDiagnostics* outDiagnostics);
+
 OSMIUM_MOBILE_API int32_t OsmiumMobile_PollEvent(
     void* session,
     OsmiumMobileEvent* outEvent,

@@ -55,6 +55,41 @@ final class OsmiumMobileStatsStruct extends Struct {
   external int sessionActive;
 }
 
+final class OsmiumMobileSessionDiagnosticsStruct extends Struct {
+  @Uint32()
+  external int videoPackets;
+  @Uint32()
+  external int parityPackets;
+  @Uint32()
+  external int completedKeyframes;
+  @Uint32()
+  external int framesPassedToDecoder;
+  @Uint32()
+  external int renderedFrames;
+  @Uint32()
+  external int idrRequests;
+  @Uint32()
+  external int keyframeNacks;
+  @Uint32()
+  external int pipelineRecoveries;
+  @Uint32()
+  external int hardRecoveries;
+  @Uint32()
+  external int queuedFrames;
+  @Uint32()
+  external int waitingForKeyframe;
+  @Uint32()
+  external int decoderWaitingForKeyframe;
+  @Uint32()
+  external int surfaceReady;
+  @Int32()
+  external int lastTrafficAgeMs;
+  @Int32()
+  external int lastVideoPacketAgeMs;
+  @Int32()
+  external int lastRenderAgeMs;
+}
+
 final class OsmiumMobileGamepadStateStruct extends Struct {
   @Uint8()
   external int controllerIndex;
@@ -602,6 +637,8 @@ class NativeBindings {
   late final void Function(Pointer<Void>, int) updateSurface;
   late final int Function(Pointer<Void>, Pointer<OsmiumMobileStatsStruct>)
   getStats;
+  late final int Function(Pointer<Void>, Pointer<OsmiumMobileSessionDiagnosticsStruct>)?
+      getSessionDiagnostics = _lookupSessionDiagnostics();
   late final int Function(
     Pointer<Void>,
     Pointer<OsmiumMobileEventStruct>,
@@ -634,6 +671,18 @@ class NativeBindings {
   /// nothing there. Resolved lazily so it can never break [tryLoad].
   late final void Function(Pointer<Void>, double)? setAudioVolume =
       _lookupSetAudioVolume();
+
+  int Function(Pointer<Void>, Pointer<OsmiumMobileSessionDiagnosticsStruct>)?
+  _lookupSessionDiagnostics() {
+    try {
+      return _lib.lookupFunction<
+        Int32 Function(Pointer<Void>, Pointer<OsmiumMobileSessionDiagnosticsStruct>),
+        int Function(Pointer<Void>, Pointer<OsmiumMobileSessionDiagnosticsStruct>)
+      >('OsmiumMobile_GetSessionDiagnostics');
+    } catch (_) {
+      return null;
+    }
+  }
 
   void Function(Pointer<Void>, int, int, double, double)? _lookupSendMouseClick() {
     try {

@@ -82,6 +82,20 @@ namespace
     void RaiseThreadPriority(int nice) { setpriority(PRIO_PROCESS, 0, nice); }
 #endif
 
+    struct SessionDiagnostics
+    {
+        std::atomic<bool> enabled{false};
+        std::atomic<uint32_t> videoPackets{0};
+        std::atomic<uint32_t> parityPackets{0};
+        std::atomic<uint32_t> completedKeyframes{0};
+        std::atomic<uint32_t> framesPassedToDecoder{0};
+        std::atomic<uint32_t> renderedFrames{0};
+        std::atomic<uint32_t> idrRequests{0};
+        std::atomic<uint32_t> keyframeNacks{0};
+        std::atomic<uint32_t> pipelineRecoveries{0};
+        std::atomic<uint32_t> hardRecoveries{0};
+    };
+
     struct QueuedEvent
     {
         int32_t type = 0;
@@ -113,6 +127,7 @@ namespace
         std::deque<QueuedEvent> eventQueue;
         uint32_t lastRumbleSequence = 0;
 
+        SessionDiagnostics diagnostics;
         std::atomic<uint32_t> receivedFrames{0};
         std::atomic<uint32_t> droppedFrames{0};
         std::atomic<uint32_t> fps{0};
@@ -234,6 +249,8 @@ namespace
             {
                 idrRetryCount.fetch_add(1, std::memory_order_relaxed);
             }
+            if (diagnostics.enabled.load(std::memory_order_relaxed))
+                diagnostics.idrRequests.fetch_add(1, std::memory_order_relaxed);
             osmium::proto::AppPacketHeader idrReq{};
             transport->SendEncrypted(osmium::proto::AppPacketType::VideoIdrRequest, &idrReq, sizeof(idrReq));
             if (!transport->IsKcpActive() &&
@@ -245,6 +262,11 @@ namespace
 
         void ResetVideoPipelineForRecovery(bool hardRebuildDecoder)
         {
+            if (diagnostics.enabled.load(std::memory_order_relaxed))
+            {
+                diagnostics.pipelineRecoveries.fetch_add(1, std::memory_order_relaxed);
+                if (hardRebuildDecoder) diagnostics.hardRecoveries.fetch_add(1, std::memory_order_relaxed);
+            }
             {
                 std::lock_guard<std::mutex> lock(frameQueueMutex);
                 frameQueue.clear();
@@ -312,6 +334,8 @@ namespace
                 const size_t nackBytes = ctx->reassembler.CollectKeyframeNack(nowMs, rttMs, nack, firstAttempt);
                 if (nackBytes > 0)
                 {
+                    if (ctx->diagnostics.enabled.load(std::memory_order_relaxed))
+                        ctx->diagnostics.keyframeNacks.fetch_add(1, std::memory_order_relaxed);
                     ctx->transport->SendEncrypted(osmium::proto::AppPacketType::VideoKeyChunkNack, &nack, nackBytes);
                     if (firstAttempt)
                     {
@@ -433,6 +457,12 @@ namespace
                     plain.size() > sizeof(osmium::proto::VideoFecHeader);
                 if (isVideoData || isVideoParity)
                 {
+                    const bool logVideo = ctx->diagnostics.enabled.load(std::memory_order_relaxed);
+                    if (logVideo)
+                    {
+                        auto& count = isVideoData ? ctx->diagnostics.videoPackets : ctx->diagnostics.parityPackets;
+                        count.fetch_add(1, std::memory_order_relaxed);
+                    }
                     ctx->lastVideoChunkMs.store(nowMs, std::memory_order_relaxed);
                     AssembledVideoFrame frame;
                     const bool assembled = isVideoData
@@ -450,6 +480,8 @@ namespace
                               frame);
                     if (assembled)
                     {
+                        if (logVideo && frame.isKeyFrame)
+                            ctx->diagnostics.completedKeyframes.fetch_add(1, std::memory_order_relaxed);
                         ctx->receivedFrames.fetch_add(1, std::memory_order_relaxed);
                         ctx->colorFlags.store(frame.colorFlags, std::memory_order_relaxed);
                         uint32_t queueDropped;
@@ -732,6 +764,8 @@ namespace
             watchdogRecoverCount = 0;
             ctx->decodeTimeUs.store(decUs, std::memory_order_relaxed);
             ctx->renderedFramesWindow.fetch_add(rendered, std::memory_order_relaxed);
+            if (ctx->diagnostics.enabled.load(std::memory_order_relaxed))
+                ctx->diagnostics.renderedFrames.fetch_add(rendered, std::memory_order_relaxed);
             if (!ctx->firstFrameRendered.exchange(true, std::memory_order_acq_rel))
             {
                 ctx->PushEvent(1, 0, nullptr, 0);
@@ -862,6 +896,8 @@ namespace
 
             uint32_t decUs = 0;
             uint64_t renderedCaptureUs = 0;
+            if (ctx->diagnostics.enabled.load(std::memory_order_relaxed))
+                ctx->diagnostics.framesPassedToDecoder.fetch_add(1, std::memory_order_relaxed);
             const uint32_t rendered = ctx->decoder.DecodeAndRender(
                 frame, decUs, queuedAfterPop > 0, &renderedCaptureUs);
             if (rendered != 0)
@@ -1412,6 +1448,43 @@ extern "C"
         outStats->droppedFrames = ctx->droppedFrames.load(std::memory_order_relaxed);
         outStats->firstFrameRendered = ctx->firstFrameRendered.load(std::memory_order_relaxed) ? 1 : 0;
         outStats->sessionActive = ctx->sessionActive.load(std::memory_order_relaxed) ? 1 : 0;
+        return 1;
+    }
+
+    int32_t OsmiumMobile_GetSessionDiagnostics(void* session, OsmiumMobileSessionDiagnostics* outDiagnostics)
+    {
+        if (!session || !outDiagnostics) return 0;
+        auto* ctx = static_cast<MobileSessionContext*>(session);
+        auto& diagnostics = ctx->diagnostics;
+        diagnostics.enabled.store(true, std::memory_order_relaxed);
+
+        const auto load = [](const auto& value) { return value.load(std::memory_order_relaxed); };
+        outDiagnostics->videoPackets = load(diagnostics.videoPackets);
+        outDiagnostics->parityPackets = load(diagnostics.parityPackets);
+        outDiagnostics->completedKeyframes = load(diagnostics.completedKeyframes);
+        outDiagnostics->framesPassedToDecoder = load(diagnostics.framesPassedToDecoder);
+        outDiagnostics->renderedFrames = load(diagnostics.renderedFrames);
+        outDiagnostics->idrRequests = load(diagnostics.idrRequests);
+        outDiagnostics->keyframeNacks = load(diagnostics.keyframeNacks);
+        outDiagnostics->pipelineRecoveries = load(diagnostics.pipelineRecoveries);
+        outDiagnostics->hardRecoveries = load(diagnostics.hardRecoveries);
+        {
+            std::lock_guard<std::mutex> lock(ctx->frameQueueMutex);
+            outDiagnostics->queuedFrames = static_cast<uint32_t>(ctx->frameQueue.size());
+            outDiagnostics->waitingForKeyframe = ctx->decodeGate.waitingForKeyframe;
+        }
+        outDiagnostics->decoderWaitingForKeyframe = ctx->decoder.IsWaitingForKeyFrame();
+        outDiagnostics->surfaceReady = ctx->decoder.HasSurface();
+
+        const uint64_t now = MobileTransport::NowMillis();
+        const auto ageMs = [now](uint64_t time) -> int32_t
+        {
+            if (time == 0) return -1;
+            return static_cast<int32_t>(std::min<uint64_t>(now >= time ? now - time : 0, INT32_MAX));
+        };
+        outDiagnostics->lastTrafficAgeMs = ageMs(load(ctx->lastRecvAnyPktMs));
+        outDiagnostics->lastVideoPacketAgeMs = ageMs(load(ctx->lastVideoChunkMs));
+        outDiagnostics->lastRenderAgeMs = load(ctx->firstFrameRendered) ? ageMs(load(ctx->lastRenderedMs)) : -1;
         return 1;
     }
 

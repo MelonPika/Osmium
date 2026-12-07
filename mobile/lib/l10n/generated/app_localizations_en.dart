@@ -132,6 +132,30 @@ class AppLocalizationsEn extends AppLocalizations {
   String get exportDialogTitle => 'Save key layout';
 
   @override
+  String get sessionDebugMode => 'Debug mode';
+
+  @override
+  String get sessionDebugModeHint => 'Automatically record remote session diagnostics and save them on this device.';
+
+  @override
+  String get sessionDebugLogs => 'Remote session logs';
+
+  @override
+  String get sessionDebugLogsHint => 'View and share saved session logs';
+
+  @override
+  String get sessionDebugLogsEmpty => 'No remote session logs yet';
+
+  @override
+  String get sessionDebugLogsLoadFailed => 'Couldn\'t read the remote session logs';
+
+  @override
+  String get sessionDebugLogShare => 'Share log';
+
+  @override
+  String get sessionDebugLogShareFailed => 'Couldn\'t open the system share sheet';
+
+  @override
   String get importDialogTitle => 'Choose a key layout file';
 
   @override

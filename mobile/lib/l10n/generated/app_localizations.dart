@@ -338,6 +338,22 @@ abstract class AppLocalizations {
   /// **'Save key layout'**
   String get exportDialogTitle;
 
+  String get sessionDebugMode;
+
+  String get sessionDebugModeHint;
+
+  String get sessionDebugLogs;
+
+  String get sessionDebugLogsHint;
+
+  String get sessionDebugLogsEmpty;
+
+  String get sessionDebugLogsLoadFailed;
+
+  String get sessionDebugLogShare;
+
+  String get sessionDebugLogShareFailed;
+
   /// No description provided for @importDialogTitle.
   ///
   /// In en, this message translates to:

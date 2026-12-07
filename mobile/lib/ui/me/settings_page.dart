@@ -12,6 +12,7 @@ import 'package:osmium_mobile/core/theme/osmium_theme.dart';
 import 'package:osmium_mobile/services/signaling/signaling_client.dart';
 import 'package:osmium_mobile/state/app_controller.dart';
 import 'package:osmium_mobile/ui/auth/login_page.dart';
+import 'package:osmium_mobile/ui/me/session_debug_logs_page.dart';
 import 'package:osmium_mobile/ui/shared/home_widgets.dart';
 import 'package:osmium_mobile/ui/shared/miuix_dialogs.dart';
 import 'package:osmium_mobile/ui/shared/osmium_ui_kit.dart';
@@ -240,6 +241,39 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                                 MobileListTile(
                                   title: context.l10n.about,
                                   onTap: _showAboutDialog,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          MobileCard(
+                            radius: 14,
+                            child: Column(
+                              children: [
+                                MobileListTile(
+                                  title: context.l10n.sessionDebugMode,
+                                  subtitle: context.l10n.sessionDebugModeHint,
+                                  showChevron: false,
+                                  trailing: MobileSwitch(
+                                    value: s.sessionDebugLogging,
+                                    onChanged: (value) => _update(
+                                      s.copyWith(sessionDebugLogging: value),
+                                    ),
+                                  ),
+                                ),
+                                const MobileDivider(),
+                                MobileListTile(
+                                  title: context.l10n.sessionDebugLogs,
+                                  subtitle: context.l10n.sessionDebugLogsHint,
+                                  onTap: () => Navigator.of(context).push<void>(
+                                    MaterialPageRoute(
+                                      builder: (_) => SessionDebugLogsPage(
+                                        platformBridge: ref.read(
+                                          platformBridgeProvider,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),

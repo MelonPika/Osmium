@@ -97,6 +97,7 @@ class OsmiumSettings {
     this.enableYuv444 = false,
     this.enableAudio = true,
     this.enableEncryption = true,
+    this.sessionDebugLogging = false,
     this.connectionMode = RemoteConnectionMode.auto,
     this.conservativeNatPunch = false,
     this.signalingServerOverride = '',
@@ -201,6 +202,7 @@ class OsmiumSettings {
   final bool enableYuv444;
   final bool enableAudio;
   final bool enableEncryption;
+  final bool sessionDebugLogging;
   final RemoteConnectionMode connectionMode;
 
   /// Legacy view used by the connection pipeline.
@@ -250,6 +252,7 @@ class OsmiumSettings {
     bool? enableYuv444,
     bool? enableAudio,
     bool? enableEncryption,
+    bool? sessionDebugLogging,
     RemoteConnectionMode? connectionMode,
     bool? conservativeNatPunch,
     String? signalingServerOverride,
@@ -290,6 +293,7 @@ class OsmiumSettings {
       enableYuv444: enableYuv444 ?? this.enableYuv444,
       enableAudio: enableAudio ?? this.enableAudio,
       enableEncryption: enableEncryption ?? this.enableEncryption,
+      sessionDebugLogging: sessionDebugLogging ?? this.sessionDebugLogging,
       connectionMode: connectionMode ?? this.connectionMode,
       conservativeNatPunch: conservativeNatPunch ?? this.conservativeNatPunch,
       signalingServerOverride:
@@ -332,6 +336,7 @@ class OsmiumSettings {
     'enableYuv444': enableYuv444,
     'enableAudio': enableAudio,
     'enableEncryption': enableEncryption,
+    'sessionDebugLogging': sessionDebugLogging,
     'relayOnly': relayOnly,
     'connectionMode': connectionMode.name,
     'conservativeNatPunch': conservativeNatPunch,
@@ -422,6 +427,7 @@ class OsmiumSettings {
       enableYuv444: json['enableYuv444'] == true,
       enableAudio: json['enableAudio'] != false,
       enableEncryption: json['enableEncryption'] != false,
+      sessionDebugLogging: json['sessionDebugLogging'] == true,
       connectionMode: _connectionModeFromJson(json),
       conservativeNatPunch: json['conservativeNatPunch'] == true,
       signalingServerOverride:

@@ -25,6 +25,7 @@ import 'package:osmium_mobile/services/signaling/signaling_client.dart';
 import 'package:osmium_mobile/services/session/aux_channel.dart';
 import 'package:osmium_mobile/services/session/community_relay_connection.dart';
 import 'package:osmium_mobile/services/session/port_mapping_client.dart';
+import 'package:osmium_mobile/services/storage/session_debug_log.dart';
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 
 /// How long "punch only" / "direct only" keep their promise before behaving like Auto.
@@ -254,6 +255,7 @@ class RemoteSessionController extends ChangeNotifier {
 
   SessionPhase _phase = SessionPhase.idle;
   SessionPhase get phase => _phase;
+  SessionDebugLog? _sessionDebugLog;
 
   String _statusText = '';
   String get statusText => _statusText;
@@ -476,6 +478,7 @@ class RemoteSessionController extends ChangeNotifier {
   void _setPhase(SessionPhase next, String label) {
     if (_disposed) return;
     _phase = next;
+    _sessionDebugLog?.record('phase', {'phase': next.name});
     _statusText = label;
     notifyListeners();
   }
@@ -499,6 +502,21 @@ class RemoteSessionController extends ChangeNotifier {
 
     final epoch = ++_connectEpoch;
     final connectionMode = _settings.connectionMode;
+    if (_settings.sessionDebugLogging) {
+      _sessionDebugLog = SessionDebugLog()
+        ..record('session_started', {
+          'schema': 1,
+          'platform': Platform.operatingSystem,
+          'connectionMode': connectionMode.name,
+          'requestedWidth': _settings.desiredWidth,
+          'requestedHeight': _settings.desiredHeight,
+          'requestedFps': _settings.desiredFps,
+          'requestedBitrateKbps': _settings.streamBitrateKbps,
+          'codecPreference': _settings.codecPref.name,
+          'extendedDisplay': req.extendedDisplay,
+          'hdrRequested': _settings.enableHdr,
+        });
+    }
     var relayOnly = connectionMode == RemoteConnectionMode.relayOnly;
     // "Direct only" must not punch through NAT; punch-only and direct-only may
     // never fall back to the cloud relay — until the strict window runs out.
@@ -1154,6 +1172,11 @@ class RemoteSessionController extends ChangeNotifier {
         return;
       }
       if (aborted()) return;
+      final debugLog = _sessionDebugLog;
+      if (debugLog != null) {
+        debugLog.record('transport_started', {'startedOnRelay': usedRelay});
+        _recordDebugSample(debugLog, engine.getStats(_sessionHandle));
+      }
       _sessionRelayToken = sessionToken;
       _relayPreferred = relayOnly;
       unawaited(
@@ -1179,6 +1202,9 @@ class RemoteSessionController extends ChangeNotifier {
       );
     } catch (e) {
       if (!aborted()) {
+        _sessionDebugLog?.record('connect_exception', {
+          'type': e.runtimeType.toString(),
+        });
         _fail(OsmiumI18n.current.connectionError(e));
       }
     } finally {
@@ -1667,6 +1693,30 @@ class RemoteSessionController extends ChangeNotifier {
     }
   }
 
+  void _recordDebugSample(
+    SessionDebugLog log,
+    SessionStatsSnapshot stats, {
+    bool force = false,
+  }) {
+    if (!log.shouldSample(force: force)) return;
+    log.record('video_sample', {
+      'transportRoute': stats.transportRoute,
+      'fps': stats.fps,
+      'bitrateKbps': stats.bitrateKbps,
+      'rttMs': stats.rttMs,
+      'packetLossPercent': stats.packetLossPercent,
+      'decodeTimeMs': stats.decodeTimeMs,
+      'width': stats.videoWidth,
+      'height': stats.videoHeight,
+      'codecId': stats.codecId,
+      'receivedFrames': stats.receivedFrames,
+      'droppedFrames': stats.droppedFrames,
+      'firstFrameRendered': stats.firstFrameRendered,
+      'sessionActive': stats.sessionActive,
+      'native': engine.getSessionDiagnostics(_sessionHandle),
+    });
+  }
+
   void _setupRuntimePipelines() {
     _auxChannel?.dispose();
     _portMapping?.dispose();
@@ -1764,6 +1814,14 @@ class RemoteSessionController extends ChangeNotifier {
                   next.streamWidth != prev.streamWidth ||
                   next.streamHeight != prev.streamHeight;
               _hostStatus = next;
+              if (sizeChanged || next.transportRoute != prev.transportRoute) {
+                _sessionDebugLog?.record('host_video_status', {
+                  'transportRoute': next.transportRoute,
+                  'width': next.streamWidth,
+                  'height': next.streamHeight,
+                  'fps': next.fps,
+                });
+              }
               _virtualSpeaker = next.virtualSpeakerActive;
               if (next.requiresSecureDesktopInput && _pointerCaptureActive) {
                 unawaited(togglePointerCapture());
@@ -1854,6 +1912,17 @@ class RemoteSessionController extends ChangeNotifier {
     _statsTimer = Timer.periodic(const Duration(milliseconds: 300), (_) {
       if (_sessionHandle == null || _disposed) return;
       final next = engine.getStats(_sessionHandle);
+      final debugLog = _sessionDebugLog;
+      if (debugLog != null) {
+        final routeChanged = next.transportRoute != _stats.transportRoute;
+        if (routeChanged) {
+          debugLog.record('route_changed', {
+            'previous': _stats.transportRoute,
+            'current': next.transportRoute,
+          });
+        }
+        _recordDebugSample(debugLog, next, force: routeChanged);
+      }
       final relaySession = _sessionId;
       if (relaySession.isNotEmpty && next.transportRoute == 4 &&
           next.sessionActive && next.bitrateKbps > 0) {
@@ -2019,6 +2088,7 @@ class RemoteSessionController extends ChangeNotifier {
 
   void _onFirstFrameRendered() {
     _hasReceivedFirstFrame = true;
+    _sessionDebugLog?.record('first_frame_rendered');
     _confirmSessionAfterFirstFrame();
     _requestTextFocus();
     if (Platform.isAndroid &&
@@ -2084,6 +2154,13 @@ class RemoteSessionController extends ChangeNotifier {
   void _handleRemoteEnded(String reason, {bool fromSignaling = false}) {
     if (_disposed || _cancelling || _phase == SessionPhase.ended) return;
     _cancelling = true;
+    _sessionDebugLog?.record('remote_ended', {
+      'source': fromSignaling ? 'signaling' : 'native',
+      if (reason == 'Connection timed out' ||
+          reason == 'Transport closed' ||
+          reason == 'Host disconnected')
+        'reason': reason,
+    });
     if (fromSignaling) {
       _signalingEndSent = true;
     } else {
@@ -2099,6 +2176,7 @@ class RemoteSessionController extends ChangeNotifier {
 
   void _fail(String message) {
     if (_disposed || _cancelling) return;
+    _sessionDebugLog?.record('connection_failed', {'phase': _phase.name});
     _sendSessionEnd(message, failed: true);
     unawaited(_cleanupNative(notifySignaling: false));
     _phase = SessionPhase.failed;
@@ -2486,13 +2564,16 @@ class RemoteSessionController extends ChangeNotifier {
   Future<void> _rebindSurfaceForRecovery() async {
     if (_disposed || _sessionHandle == null) return;
     final handleId = await platformBridge.rebindSurface();
-    if (_disposed || _sessionHandle == null || handleId == 0) return;
+    if (_disposed || _sessionHandle == null) return;
+    _sessionDebugLog?.record('surface_rebind', {'success': handleId != 0});
+    if (handleId == 0) return;
     _surfaceHandleId = handleId;
     engine.updateSurface(_sessionHandle, handleId);
   }
 
   void requestIdr() {
     if (_sessionHandle == null) return;
+    _sessionDebugLog?.record('manual_video_refresh');
     if (_surfaceHandleId == 0) {
       unawaited(_rebindSurfaceForRecovery());
     }
@@ -2548,8 +2629,24 @@ class RemoteSessionController extends ChangeNotifier {
 
   Future<void> _cleanupNative({required bool notifySignaling}) {
     if (notifySignaling) _sendSessionEnd('CLIENT_CLOSED', failed: false);
-    return _cleanupFuture ??= _releaseNative().whenComplete(() {
-      _cleanupFuture = null;
+    final pending = _cleanupFuture;
+    if (pending != null) return pending;
+    final debugLog = _sessionDebugLog;
+    _sessionDebugLog = null;
+    if (debugLog != null) {
+      final session = _sessionHandle;
+      if (session != null) {
+        _recordDebugSample(debugLog, engine.getStats(session), force: true);
+      }
+      debugLog.record('session_closed', {'phase': _phase.name});
+    }
+    final savedLog = debugLog?.close();
+    return _cleanupFuture = _releaseNative().whenComplete(() async {
+      try {
+        await savedLog;
+      } finally {
+        _cleanupFuture = null;
+      }
     });
   }
 

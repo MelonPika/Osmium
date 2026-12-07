@@ -608,6 +608,37 @@ class OsmiumEngine {
     }
   }
 
+  Map<String, Object?>? getSessionDiagnostics(Pointer<Void>? session) {
+    final get = _bindings?.getSessionDiagnostics;
+    if (get == null || session == null || session == nullptr) return null;
+
+    final data = calloc<OsmiumMobileSessionDiagnosticsStruct>();
+    try {
+      if (get(session, data) == 0) return null;
+      final r = data.ref;
+      return {
+        'videoPackets': r.videoPackets,
+        'parityPackets': r.parityPackets,
+        'completedKeyframes': r.completedKeyframes,
+        'framesPassedToDecoder': r.framesPassedToDecoder,
+        'renderedFrames': r.renderedFrames,
+        'idrRequests': r.idrRequests,
+        'keyframeNacks': r.keyframeNacks,
+        'pipelineRecoveries': r.pipelineRecoveries,
+        'hardRecoveries': r.hardRecoveries,
+        'queuedFrames': r.queuedFrames,
+        'waitingForKeyframe': r.waitingForKeyframe != 0,
+        'decoderWaitingForKeyframe': r.decoderWaitingForKeyframe != 0,
+        'surfaceReady': r.surfaceReady != 0,
+        'lastTrafficAgeMs': r.lastTrafficAgeMs,
+        'lastVideoPacketAgeMs': r.lastVideoPacketAgeMs,
+        'lastRenderAgeMs': r.lastRenderAgeMs,
+      };
+    } finally {
+      calloc.free(data);
+    }
+  }
+
   NativeEngineEvent? pollEvent(Pointer<Void>? session) {
     final b = _bindings;
     if (b == null || session == null || session == nullptr) return null;

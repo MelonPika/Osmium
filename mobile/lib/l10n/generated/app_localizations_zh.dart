@@ -130,6 +130,30 @@ class AppLocalizationsZh extends AppLocalizations {
   String get exportDialogTitle => '保存键位配置';
 
   @override
+  String get sessionDebugMode => '调试模式';
+
+  @override
+  String get sessionDebugModeHint => '开启后自动记录远程会话诊断信息并保存到本机。';
+
+  @override
+  String get sessionDebugLogs => '远程调试日志';
+
+  @override
+  String get sessionDebugLogsHint => '查看和分享已保存的会话日志';
+
+  @override
+  String get sessionDebugLogsEmpty => '暂无远程调试日志';
+
+  @override
+  String get sessionDebugLogsLoadFailed => '无法读取远程调试日志';
+
+  @override
+  String get sessionDebugLogShare => '分享日志';
+
+  @override
+  String get sessionDebugLogShareFailed => '无法打开系统分享';
+
+  @override
   String get importDialogTitle => '选择键位配置文件';
 
   @override
