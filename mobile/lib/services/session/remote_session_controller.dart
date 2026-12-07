@@ -388,7 +388,9 @@ class RemoteSessionController extends ChangeNotifier {
   Uint8List? _sessionRelayToken;
   bool _relayPreferred = false;
   bool _relaySwitchPending = false;
-  bool get isUsingVideoRelay => _stats.transportRoute == 4;
+  bool get relayToggleIsOn => Platform.isAndroid
+      ? _stats.transportRoute == 4
+      : _relayPreferred || _relaySwitchPending;
   bool get relaySwitchPending => _relaySwitchPending;
   final _relayBound = <int>{};
   WebSocket? _relayWs;
@@ -1441,7 +1443,7 @@ class RemoteSessionController extends ChangeNotifier {
         if (enabled && !switched) {
           switched = _isVideoOnRelay;
         }
-        if (automatic && switched) {
+        if (switched && recovery?.reason == 'sustained_low_fps') {
           _automaticRelayHoldTimer?.cancel();
           _automaticRelayHoldTimer = Timer(const Duration(seconds: 20), () {
             _automaticRelayHoldTimer = null;
@@ -1449,8 +1451,8 @@ class RemoteSessionController extends ChangeNotifier {
               engine.setTransportRelayPreference(transport, _relayPreferred);
             }
           });
-        } else if (enabled && !switched) {
-          engine.setTransportRelayPreference(transport, false);
+        } else if (automatic || (enabled && !switched)) {
+          engine.setTransportRelayPreference(transport, automatic && _relayPreferred);
         }
         if (switched) {
           if (!automatic) _relayPreferred = enabled;
@@ -2085,7 +2087,7 @@ class RemoteSessionController extends ChangeNotifier {
             final probeRound = ipv4RecoveryProbeRound;
             final elapsed = now - ipv4SwitchRequestedAt!;
             waitingForIpv4 = probeRound == null
-                ? elapsed < 1500
+                ? elapsed < 2000
                 : standby.probeRound == probeRound && elapsed < 12500;
           }
 

@@ -311,7 +311,8 @@ namespace osmium
         std::atomic<uint64_t> m_DirectPromotedAt{0};
         std::atomic<bool> m_PeerManagesDirectRecovery{false};
         std::atomic<bool> m_AutomaticVideoRecovery{false};
-        std::atomic<bool> m_VideoRelayRecoveryNeeded{false};
+        std::atomic<int32_t> m_VideoRelayRecoveryRoute{0};
+        std::atomic<uint64_t> m_RelayProbeHoldUntil{0};
         std::atomic<bool> m_Ipv4StandbyActive{false};
         std::atomic<bool> m_Ipv4StandbySwitchRequested{false};
         bool m_Ipv4StandbyProbeUrgent = false;

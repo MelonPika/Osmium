@@ -1489,7 +1489,11 @@ public sealed partial class P2PCoordinator : IDisposable
                     return (false, Tr("Conn_BindFailed", "Unable to bind local UDP transport port"));
                 }
                 bool automaticVideoRecovery = connectionMode == RemoteConnectionMode.Auto && !relayOnly;
-                if (automaticVideoRecovery) NativeMethods.Osmium_EnableVideoRecovery(transport);
+                if (automaticVideoRecovery)
+                {
+                    try { NativeMethods.Osmium_EnableVideoRecovery(transport); }
+                    catch (EntryPointNotFoundException) { automaticVideoRecovery = false; }
+                }
 
                 // "Direct only" advertises only addresses the peer can reach without punching.
                 string advertisedCandidatesJson = localCandidatesJson;

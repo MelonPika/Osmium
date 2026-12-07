@@ -4228,7 +4228,7 @@ namespace osmium
     void OsmiumTransport::UpdateVideoRecovery(uint64_t now, double fps, double bitrateMbps, bool hasRenderedVideo)
     {
         if (!ManagesDirectRecovery()) return;
-        m_VideoRelayRecoveryNeeded.store(false, std::memory_order_release);
+        m_VideoRelayRecoveryRoute.store(0, std::memory_order_release);
         auto& monitor = m_VideoRecovery;
         const auto route = static_cast<TransportRoute>(GetTransportRoute());
         const auto migration = GetPathMigrationCount();
@@ -4307,15 +4307,23 @@ namespace osmium
             }
             if (m_RelayPreferred) return;
         }
-        if (needRecovery && !waitingForIpv4 && GetTransportRoute() == static_cast<int32_t>(route) && !TryReturnToRelay())
-            m_VideoRelayRecoveryNeeded.store(true, std::memory_order_release);
+        if (needRecovery && !waitingForIpv4 && GetTransportRoute() == static_cast<int32_t>(route))
+        {
+            if (oscillating) m_RelayProbeHoldUntil.store(now + 20000ULL, std::memory_order_relaxed);
+            if (!TryReturnToRelay())
+                m_VideoRelayRecoveryRoute.store(static_cast<int32_t>(route), std::memory_order_release);
+        }
     }
 
     int32_t OsmiumTransport::GetDirectRecoveryState() const
     {
         if (m_Closed.load() || m_RelayMode.load() || !m_EncryptionEnabled.load() ||
             (GetPeerCaps() & proto::kPeerCapDirectRecovery) == 0) return 0;
-        if (ManagesDirectRecovery()) return m_VideoRelayRecoveryNeeded.load(std::memory_order_acquire) ? 2 : 1;
+        if (ManagesDirectRecovery())
+        {
+            const int32_t requestedRoute = m_VideoRelayRecoveryRoute.load(std::memory_order_acquire);
+            return requestedRoute != 0 && requestedRoute == GetTransportRoute() ? 2 : 1;
+        }
         const auto since = m_DirectBadSince.load(std::memory_order_acquire);
         const auto now = NowMillis();
         const auto lastRx = m_LastAuthRxMs.load(std::memory_order_relaxed);
@@ -4675,6 +4683,12 @@ namespace osmium
                     : (fromRelay ? (roundId == 0 ? m_UpgradeInitialDelayMs : m_UpgradeIntervalMs)
                                  : (roundId == 0 ? 1800 : 5000));
                 if (ipv4Standby) waitMs = firstOnRoute ? 0 : (1500 << std::min(failures, 3U));
+                if (fromRelay)
+                {
+                    const auto holdUntil = m_RelayProbeHoldUntil.load(std::memory_order_relaxed);
+                    const auto now = NowMillis();
+                    if (holdUntil > now) waitMs = (std::max)(waitMs, static_cast<int32_t>(holdUntil - now));
+                }
                 auto stopped = [this, fromRoute]
                 {
                     return m_UpgradeStop || m_UpgradeDeclined || m_Closed.load(std::memory_order_acquire) ||
