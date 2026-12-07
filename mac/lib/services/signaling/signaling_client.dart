@@ -87,6 +87,7 @@ class BridgeReadyEvent {
     this.audioRelayToken = '',
     this.audioRelayPath = '/relay-audio',
     this.kcpEnabled = false,
+    this.separateAudioNegotiated = false,
     this.samePublicNetwork = false,
     this.punchDelayMs = 0,
   });
@@ -102,6 +103,7 @@ class BridgeReadyEvent {
   final String audioRelayToken;
   final String audioRelayPath;
   final bool kcpEnabled;
+  final bool separateAudioNegotiated;
   final bool samePublicNetwork;
   final int punchDelayMs;
 }
@@ -1273,6 +1275,9 @@ class SignalingClient {
                 ? root['audioRelayPath'] as String
                 : '/relay-audio',
             kcpEnabled: root['kcpEnabled'] == true,
+            separateAudioNegotiated:
+                root['transportCaps'] is List &&
+                (root['transportCaps'] as List).contains('audio-sep-v2'),
             samePublicNetwork: root['samePublicNetwork'] == true,
             punchDelayMs: ((root['punchDelayMs'] as num?)?.toInt() ?? 0)
                 .clamp(0, 300),
@@ -1622,7 +1627,6 @@ class SignalingClient {
       payload['audioCandidates'] = parsedAudio;
       payload['transportCaps'] = const [
         'kcp-v1',
-        'audio-sep-v2',
         'community-relay-v2',
         'community-relay-queue',
         'community-relay-quality-v1',

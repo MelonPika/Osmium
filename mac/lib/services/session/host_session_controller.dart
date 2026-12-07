@@ -853,7 +853,9 @@ class HostSessionController extends ChangeNotifier {
         punchDelayMs: route.punchDelayMs,
         samePublicNetwork: route.samePublicNetwork,
       );
-      final audioTransport = attempt.audioTransport;
+      final audioTransport = route.separateAudioNegotiated
+          ? attempt.audioTransport
+          : null;
       if (audioTransport != null) {
         _engine.setTransportPunchHint(
           transport: audioTransport,

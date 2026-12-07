@@ -32,18 +32,6 @@ namespace osmium
         Stop();
     }
 
-    void HostAudioCapture::SetTargetBitrateKbps(int kbps)
-    {
-        int clamped = std::clamp(kbps, 64, 320);
-        m_TargetBitrateKbps.store(clamped, std::memory_order_release);
-    }
-
-    void HostAudioCapture::SetExpectedLossPerc(int perc)
-    {
-        int clamped = std::clamp(perc, 0, 30);
-        m_ExpectedLossPerc.store(clamped, std::memory_order_release);
-    }
-
     bool HostAudioCapture::Start(EncodedAudioCallback callback)
     {
         std::lock_guard<std::mutex> lock(m_LifecycleMutex);
@@ -164,16 +152,11 @@ namespace osmium
             if (SUCCEEDED(hrCom)) CoUninitialize();
             return;
         }
-        int appliedBitrateKbps = m_TargetBitrateKbps.load(std::memory_order_acquire);
-        int appliedLossPerc = m_ExpectedLossPerc.load(std::memory_order_acquire);
-        opus_encoder_ctl(m_Opus, OPUS_SET_BITRATE(appliedBitrateKbps * 1000));
+        auto appliedTuning = m_Encoding.Desired();
+        audio::ConfigureOpusEncoder(m_Opus, appliedTuning);
         opus_encoder_ctl(m_Opus, OPUS_SET_COMPLEXITY(8));
-        opus_encoder_ctl(m_Opus, OPUS_SET_MAX_BANDWIDTH(OPUS_BANDWIDTH_FULLBAND));
         opus_encoder_ctl(m_Opus, OPUS_SET_VBR(1));
         opus_encoder_ctl(m_Opus, OPUS_SET_VBR_CONSTRAINT(1));
-        opus_encoder_ctl(m_Opus, OPUS_SET_INBAND_FEC(1));
-        opus_encoder_ctl(m_Opus, OPUS_SET_PACKET_LOSS_PERC(appliedLossPerc));
-
         opus_encoder_ctl(m_Opus, OPUS_SET_DTX(0));
 
         ComPtr<IMMDeviceEnumerator> enumerator;
@@ -289,7 +272,7 @@ namespace osmium
             }
 
             OSM_LOG_INFO("WASAPI loopback audio capture started (%u Hz, %u ch -> 48kHz Opus AUDIO %d kbps 20ms)",
-                         mixFmt->nSamplesPerSec, mixFmt->nChannels, appliedBitrateKbps);
+                         mixFmt->nSamplesPerSec, mixFmt->nChannels, appliedTuning.bitrateKbps);
             return true;
         };
 
@@ -309,28 +292,14 @@ namespace osmium
         pcmFifo.reserve(kFrameFloats * 8);
         size_t fifoReadPos = 0;
         std::vector<float> resampled(4096 * 2);
-        uint8_t opusBuf[1500]{};
-        uint8_t prevOpusBuf[1500]{};
+        uint8_t opusBuf[proto::kMaxAudioOpusBytes]{};
+        uint8_t prevOpusBuf[proto::kMaxAudioOpusBytes]{};
+        uint8_t earlierOpusBuf[proto::kMaxAudioOpusBytes]{};
         int prevOpusLen = 0;
+        int earlierOpusLen = 0;
         bool prevVirtualMode = false;
         bool streamActive = false;
         uint32_t consecutiveSilentFrames = kSilenceTailFrames;
-
-        auto applyDynamicEncoderParams = [&]()
-        {
-            const int desiredKbps = m_TargetBitrateKbps.load(std::memory_order_acquire);
-            if (desiredKbps != appliedBitrateKbps)
-            {
-                appliedBitrateKbps = desiredKbps;
-                opus_encoder_ctl(m_Opus, OPUS_SET_BITRATE(appliedBitrateKbps * 1000));
-            }
-            const int desiredLoss = m_ExpectedLossPerc.load(std::memory_order_acquire);
-            if (desiredLoss != appliedLossPerc)
-            {
-                appliedLossPerc = desiredLoss;
-                opus_encoder_ctl(m_Opus, OPUS_SET_PACKET_LOSS_PERC(appliedLossPerc));
-            }
-        };
 
         auto emitEncodedFloatFrame = [&](const float* srcFloats, uint64_t captureTimeUs, bool frameSilent)
         {
@@ -338,6 +307,7 @@ namespace osmium
             {
                 streamActive = false;
                 prevOpusLen = 0;
+                earlierOpusLen = 0;
                 consecutiveSilentFrames = kSilenceTailFrames;
                 return;
             }
@@ -357,10 +327,16 @@ namespace osmium
             {
                 streamActive = false;
                 prevOpusLen = 0;
+                earlierOpusLen = 0;
                 return;
             }
 
-            applyDynamicEncoderParams();
+            const auto desiredTuning = m_Encoding.Desired();
+            if (!(appliedTuning == desiredTuning))
+            {
+                audio::ConfigureOpusEncoder(m_Opus, desiredTuning);
+                appliedTuning = desiredTuning;
+            }
 
             for (size_t i = 0; i < kFrameFloats; ++i)
             {
@@ -381,6 +357,7 @@ namespace osmium
                 {
                     aFlags |= proto::kAudioFlagStreamStart;
                     prevOpusLen = 0;
+                    earlierOpusLen = 0;
                 }
                 const bool isTailEnd = (frameSilent && consecutiveSilentFrames == kSilenceTailFrames);
                 if (isTailEnd)
@@ -390,34 +367,42 @@ namespace osmium
 
                 const uint8_t* redPtr = nullptr;
                 int redLen = 0;
-                if (m_RedundancyEnabled.load(std::memory_order_acquire) &&
+                if (appliedTuning.redundancy &&
                     prevOpusLen > 0 &&
                     (aFlags & proto::kAudioFlagStreamStart) == 0 &&
-                    (encoded + prevOpusLen) <= 1320)
+                    (encoded + prevOpusLen) <= proto::kMaxAudioOpusBytes)
                 {
                     aFlags |= proto::kAudioFlagHasPrevRedundant;
                     redPtr = prevOpusBuf;
                     redLen = prevOpusLen;
                 }
 
-                m_Callback(opusBuf, encoded, kFrameSamples, captureTimeUs, aFlags, redPtr, redLen);
+                const int earlierLen = redLen > 0 && appliedTuning.lossPercent >= 12 &&
+                    encoded + redLen + earlierOpusLen <= proto::kMaxAudioOpusBytes ? earlierOpusLen : 0;
+                m_Callback(opusBuf, encoded, kFrameSamples, captureTimeUs, aFlags, redPtr, redLen,
+                    earlierLen > 0 ? earlierOpusBuf : nullptr, earlierLen);
 
                 if (isTailEnd)
                 {
                     streamActive = false;
                     prevOpusLen = 0;
+                    earlierOpusLen = 0;
                 }
                 else
                 {
                     streamActive = true;
                     if (encoded <= static_cast<int>(sizeof(prevOpusBuf)))
                     {
+                        earlierOpusLen = prevOpusLen;
+                        if (earlierOpusLen > 0)
+                            memcpy(earlierOpusBuf, prevOpusBuf, static_cast<size_t>(earlierOpusLen));
                         memcpy(prevOpusBuf, opusBuf, static_cast<size_t>(encoded));
                         prevOpusLen = encoded;
                     }
                     else
                     {
                         prevOpusLen = 0;
+                        earlierOpusLen = 0;
                     }
                 }
             }
@@ -454,6 +439,7 @@ namespace osmium
                     vspkHave = 0;
                     streamActive = false;
                     prevOpusLen = 0;
+                    earlierOpusLen = 0;
                     consecutiveSilentFrames = kSilenceTailFrames;
                     OSM_LOG_INFO(
                         "HostAudioCapture reading directly from Osmium Virtual Speaker USB/IP sink (host muted)");
@@ -492,6 +478,7 @@ namespace osmium
                 vspkHave = 0;
                 streamActive = false;
                 prevOpusLen = 0;
+                earlierOpusLen = 0;
                 consecutiveSilentFrames = kSilenceTailFrames;
                 Sleep(120);
                 wasapiReady = initWasapiLoopback();
@@ -517,6 +504,7 @@ namespace osmium
                     fifoReadPos = 0;
                     streamActive = false;
                     prevOpusLen = 0;
+                    earlierOpusLen = 0;
                     consecutiveSilentFrames = kSilenceTailFrames;
                     wasapiReady = initWasapiLoopback();
                     continue;
@@ -568,6 +556,7 @@ namespace osmium
                     fifoReadPos = 0;
                     streamActive = false;
                     prevOpusLen = 0;
+                    earlierOpusLen = 0;
                     opus_encoder_ctl(m_Opus, OPUS_RESET_STATE);
                 }
 
@@ -579,6 +568,7 @@ namespace osmium
                         fifoReadPos = 0;
                         streamActive = false;
                         prevOpusLen = 0;
+                        earlierOpusLen = 0;
                         consecutiveSilentFrames = kSilenceTailFrames;
                     }
                     else if (flags & AUDCLNT_BUFFERFLAGS_SILENT)

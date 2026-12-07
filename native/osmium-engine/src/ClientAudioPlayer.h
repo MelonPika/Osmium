@@ -38,7 +38,9 @@ namespace osmium
             uint64_t captureTimeUs = 0,
             uint8_t flags = 0,
             const uint8_t* redundantData = nullptr,
-            int redundantLen = 0);
+            int redundantLen = 0,
+            const uint8_t* earlierData = nullptr,
+            int earlierLength = 0);
 
 
         void NotifyVideoFrameRendered(uint64_t hostCaptureTimeUs, uint64_t clientRenderTimeUs);
@@ -58,6 +60,7 @@ namespace osmium
             int channels = 2;
             int sampleCount = 960;
             uint8_t flags = 0;
+            bool redundant = false;
             std::vector<uint8_t> data;
         };
 
@@ -67,7 +70,7 @@ namespace osmium
         int QueuedAudioMs(int bytes) const;
         void WorkerLoop();
         void DecodeAndQueueSlot(const JitterSlot& slot);
-        void ConcealMissingFrame();
+        void ConcealMissingFrame(const JitterSlot& following);
         void UpdateAvSyncRatio(uint64_t audioCaptureTimeUs, int queuedBytes);
         void ApplyFadeIn(float* pcm, int sampleCount, int channels);
         void ApplySoftLimiter(float* pcm, int totalFloats);

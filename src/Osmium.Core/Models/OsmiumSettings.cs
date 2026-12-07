@@ -696,7 +696,7 @@ public sealed class OsmiumSettings
     {
         get;
         set;
-    } = CaptureSysKeysMode.FullscreenOnly;
+    } = CaptureSysKeysMode.Always;
 
     public bool MultiController
     {

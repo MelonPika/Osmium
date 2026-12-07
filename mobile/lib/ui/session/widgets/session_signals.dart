@@ -58,6 +58,7 @@ class SessionSignals {
     HostTextFocus.none,
   );
   final ValueNotifier<int> cursorShape = ValueNotifier(32512);
+  final ValueNotifier<bool> showsControllerCursor = ValueNotifier(true);
   final ValueNotifier<SessionVideoInfo> video = ValueNotifier(
     const SessionVideoInfo(),
   );
@@ -112,6 +113,7 @@ class SessionSignals {
     final nextFocus = _controller.textFocus;
     if (textFocus.value != nextFocus) textFocus.value = nextFocus;
 
+    showsControllerCursor.value = _controller.showsControllerCursor;
     final nextCursor = _controller.pointerCaptureActive
         ? 0
         : _controller.remoteCursorShape;
@@ -143,6 +145,7 @@ class SessionSignals {
       nextHost.allowPrivacyScreen,
       nextHost.privacyScreenActive,
       nextHost.requiresSecureDesktopInput,
+      _controller.canChooseCursorSize,
     );
     if (misc != _lastMisc) {
       _lastMisc = misc;
@@ -150,7 +153,7 @@ class SessionSignals {
     }
   }
 
-  (bool, double, bool, bool, bool, int, bool, int, int, bool, bool, bool)?
+  (bool, double, bool, bool, bool, int, bool, int, int, bool, bool, bool, bool)?
   _lastMisc;
 
   bool _disposed = false;
@@ -172,6 +175,7 @@ class SessionSignals {
     hostStatus.dispose();
     textFocus.dispose();
     cursorShape.dispose();
+    showsControllerCursor.dispose();
     video.dispose();
     revision.dispose();
   }

@@ -1,3 +1,4 @@
+#include "AdaptiveAudioEncoding.h"
 #import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
@@ -560,7 +561,7 @@ struct Host {
         dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0));
     dispatch_queue_t audioSamples = dispatch_queue_create("osmium.host.audio", DISPATCH_QUEUE_SERIAL);
     std::atomic<MobileTransport*> audioTransport{nullptr};
-    std::atomic<int> audioBitrate{128};
+    osmium::audio::AdaptiveAudioEncoding audioEncoding{128};
     std::atomic<bool> audioMuted{false};
     SpeakerMute speakerMute;
     uint16_t lastVirtualAudioAction = 0;
@@ -572,7 +573,7 @@ struct Host {
     uint64_t audioCaptureUs = 0;
     bool audioStreamStart = true;
     uint32_t audioSequence = 0;
-    int lastAudioBitrate = 0;
+    osmium::audio::PreviousOpusFrame audioPrevious;
     VTCompressionSessionRef encoder = nullptr;
     CVPixelBufferRef lastImage = nullptr; // sample queue only
     CMTime lastPts = kCMTimeInvalid;
@@ -1335,11 +1336,6 @@ void Host::OnAudioSample(CMSampleBufferRef sample) {
         if (!audioEncoder) return;
         opus_encoder_ctl(audioEncoder, OPUS_SET_COMPLEXITY(5));
     }
-    const int target = audioBitrate.load();
-    if (target != lastAudioBitrate) {
-        opus_encoder_ctl(audioEncoder, OPUS_SET_BITRATE(target * 1000));
-        lastAudioBitrate = target;
-    }
     alignas(AudioBufferList) std::array<uint8_t, sizeof(AudioBufferList) + sizeof(AudioBuffer)> storage{};
     auto* list = reinterpret_cast<AudioBufferList*>(storage.data());
     CMBlockBufferRef block = nullptr;
@@ -1371,11 +1367,14 @@ void Host::OnAudioSample(CMSampleBufferRef sample) {
             audioFrame[2 * audioUsed + 1] = right[planar ? i : 2 * i + 1];
             if (++audioUsed != audioFrameSize) continue;
             audioUsed = 0;
-            std::array<uint8_t, sizeof(proto::AudioFrameHeader) + 1100> packet{};
+            std::array<uint8_t, sizeof(proto::AudioFrameHeader) + proto::kMaxAudioOpusBytes> packet{};
             auto* header = reinterpret_cast<proto::AudioFrameHeader*>(packet.data());
+            const auto tuning = audioEncoding.Desired();
+            osmium::audio::ConfigureOpusEncoder(audioEncoder, tuning);
             const int bytes = opus_encode_float(audioEncoder, audioFrame.data(), audioFrameSize,
                 packet.data() + sizeof(*header), packet.size() - sizeof(*header));
             if (bytes <= 0) continue;
+            if (audioStreamStart) audioPrevious.Reset();
             header->hdr.flags = audioStreamStart ? proto::kAudioFlagStreamStart : 0;
             audioStreamStart = false;
             header->sequence = ++audioSequence;
@@ -1385,7 +1384,16 @@ void Host::OnAudioSample(CMSampleBufferRef sample) {
             header->codecFlags = proto::kAudioCodecFlagOpusAudioMode;
             header->sampleCount = audioFrameSize;
             header->payloadBytes = static_cast<uint16_t>(bytes);
-            channel->SendEncrypted(Type::AudioFrame, packet.data(), sizeof(*header) + bytes);
+            const auto [previous, previousBytes] = audioPrevious.Data(tuning.redundancy, bytes, proto::kMaxAudioOpusBytes);
+            auto* payload = packet.data() + sizeof(*header);
+            if (previousBytes > 0)
+            {
+                header->hdr.flags |= proto::kAudioFlagHasPrevRedundant;
+                header->redundantBytes = static_cast<uint16_t>(previousBytes);
+                std::copy_n(previous, previousBytes, payload + bytes);
+            }
+            audioPrevious.Store(payload, bytes);
+            channel->SendEncrypted(Type::AudioFrame, packet.data(), sizeof(*header) + bytes + previousBytes);
         }
     }
     if (block) CFRelease(block);
@@ -1397,11 +1405,12 @@ void Host::ProcessAudio(MobileTransport& channel, const std::vector<uint8_t>& pa
     if (type == Type::AudioPing && packet.size() == sizeof(proto::AudioPingPongPayload)) {
         auto pong = *reinterpret_cast<const proto::AudioPingPongPayload*>(packet.data());
         pong.hostTimeUs = MobileTransport::NowMicros();
+        audioEncoding.Observe(pong, pong.hostTimeUs);
         channel.SendEncrypted(Type::AudioPong, &pong, sizeof(pong));
     } else if (type == Type::AudioControl && packet.size() == sizeof(proto::AudioControlPayload)) {
         const auto* control = reinterpret_cast<const proto::AudioControlPayload*>(packet.data());
         audioMuted.store(control->muted != 0);
-        if (control->targetBitrateKbps) audioBitrate.store(std::clamp<int>(control->targetBitrateKbps, 32, 320));
+        audioEncoding.SetRequestedQuality(control->targetBitrateKbps, control->qualityPreset);
     } else if (!viewOnly && type == Type::ClientMicAudioFrame && packet.size() >= sizeof(proto::AudioFrameHeader)) {
         const auto* header = reinterpret_cast<const proto::AudioFrameHeader*>(packet.data());
         if (header->sampleRate != 48000 || header->channels < 1 || header->channels > 2 ||

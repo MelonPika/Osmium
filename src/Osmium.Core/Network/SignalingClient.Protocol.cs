@@ -773,6 +773,10 @@ public sealed partial class SignalingClient : IDisposable
                                          arp.ValueKind == JsonValueKind.String
                             ? arp.GetString() ?? "/relay-audio"
                             : "/relay-audio",
+                        SeparateAudioNegotiated = root.TryGetProperty("transportCaps", out var caps) &&
+                            caps.ValueKind == JsonValueKind.Array &&
+                            caps.EnumerateArray().Any(cap => cap.ValueKind == JsonValueKind.String &&
+                                cap.GetString() == "audio-sep-v2"),
                         KcpEnabled =
                             root.TryGetProperty("kcpEnabled", out var ke) && ke.ValueKind == JsonValueKind.True,
                         SamePublicNetwork = root.TryGetProperty("samePublicNetwork", out var spn) &&

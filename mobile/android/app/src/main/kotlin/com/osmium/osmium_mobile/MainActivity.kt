@@ -22,6 +22,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterSurfaceView
 import io.flutter.embedding.android.FlutterView
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -33,6 +34,7 @@ import kotlin.math.min
 
 class MainActivity : FlutterActivity() {
     private var surfaceBridge: VideoSurfaceBridge? = null
+    private val sessionRefreshRate by lazy { SessionRefreshRate(window) }
     private val inputBridge = InputCaptureBridge()
     private val avatarExecutor = Executors.newSingleThreadExecutor()
     private var pointerCaptureActive = false
@@ -133,7 +135,10 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
-        surfaceBridge = VideoSurfaceBridge(flutterEngine.renderer) { handleId ->
+        surfaceBridge = VideoSurfaceBridge(
+            flutterEngine.renderer,
+            onFrameRateChanged = sessionRefreshRate::setFrameRate
+        ) { handleId ->
             runOnUiThread {
                 inputBridge.emitSurfaceChanged(handleId)
             }
@@ -169,6 +174,12 @@ class MainActivity : FlutterActivity() {
                 }
                 "getAndroidSdkInt" -> {
                     result.success(Build.VERSION.SDK_INT)
+                }
+                "getDisplayPixelSize" -> {
+                    val mode = window.decorView.display?.mode
+                    result.success(mode?.let {
+                        mapOf("width" to it.physicalWidth, "height" to it.physicalHeight)
+                    })
                 }
                 "getDeviceBrandModel" -> {
                     result.success(resolveDeviceBrandModel())
@@ -217,8 +228,17 @@ class MainActivity : FlutterActivity() {
                     val handleId = surfaceBridge?.rebindCurrentSurface() ?: 0L
                     result.success(handleId)
                 }
+                "setVideoFrameRate" -> {
+                    val textureId = call.argument<Number>("textureId")?.toLong()
+                    val fps = call.argument<Int>("fps")
+                    if (textureId != null && fps != null) {
+                        surfaceBridge?.setFrameRate(textureId, fps)
+                    }
+                    result.success(null)
+                }
                 "destroySurface" -> {
-                    surfaceBridge?.destroySurface()
+                    val textureId = call.argument<Number>("textureId")?.toLong()
+                    surfaceBridge?.destroySurface(textureId)
                     result.success(true)
                 }
                 "setPointerCapture" -> {
@@ -263,6 +283,11 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    override fun onFlutterSurfaceViewCreated(flutterSurfaceView: FlutterSurfaceView) {
+        super.onFlutterSurfaceViewCreated(flutterSurfaceView)
+        sessionRefreshRate.attachSurface(flutterSurfaceView.holder)
     }
 
     private fun findPointerCaptureTarget(): View {
@@ -507,6 +532,7 @@ class MainActivity : FlutterActivity() {
         lowLatencyWifiLock = null
         avatarExecutor.shutdownNow()
         surfaceBridge?.destroySurface()
+        sessionRefreshRate.attachSurface(null)
         super.onDestroy()
     }
 }

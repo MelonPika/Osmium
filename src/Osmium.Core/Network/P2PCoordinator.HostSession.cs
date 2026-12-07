@@ -540,7 +540,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         bridge.CandidatesJson.Contains("\"nat-sh\"", StringComparison.Ordinal);
 
 
-                    if (audioTransport != IntPtr.Zero)
+                    if (audioTransport != IntPtr.Zero && bridge.SeparateAudioNegotiated)
                     {
                         byte[] audioAesKey = DeriveAudioAesKey(aesKey);
                         try

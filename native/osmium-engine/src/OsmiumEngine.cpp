@@ -355,8 +355,6 @@ namespace
         HostSystemAgent systemAgent;
         ActionSeqDeduplicator actionDedup;
 
-        std::atomic<uint8_t> audioQualityPreset{0};
-        std::atomic<uint16_t> audioRequestedBitrateKbps{0};
 
         std::mutex cfgMutex;
         int32_t activeDisplayIndex = 0;
@@ -1734,7 +1732,8 @@ namespace
         {
             ctx->audio.Start([ctx](const uint8_t* opusData, int bytes, int sampleCount,
                                    uint64_t captureTimeUs, uint8_t audioFlags,
-                                   const uint8_t* prevOpusData, int prevBytes)
+                                   const uint8_t* prevOpusData, int prevBytes,
+                                   const uint8_t* earlierOpusData, int earlierBytes)
             {
                 if (ctx->stopFlag.load(std::memory_order_acquire) || bytes <= 0 || bytes > 1350) return;
                 OsmiumTransport* audioTx = ctx->audioTransport.load(std::memory_order_acquire);
@@ -1744,10 +1743,12 @@ namespace
                 }
                 if (!audioTx || !audioTx->IsConnected()) return;
 
-                const int safeRedBytes = (prevOpusData && prevBytes > 0 && (bytes + prevBytes) <= 1350)
+                const int safeRedBytes = (prevOpusData && prevBytes > 0 && bytes + prevBytes <= proto::kMaxAudioOpusBytes)
                                              ? prevBytes
                                              : 0;
-                uint8_t pkt[sizeof(proto::AudioFrameHeader) + 1400];
+                const int safeEarlierBytes = safeRedBytes > 0 && earlierOpusData && earlierBytes > 0 &&
+                    bytes + safeRedBytes + earlierBytes <= proto::kMaxAudioOpusBytes ? earlierBytes : 0;
+                uint8_t pkt[sizeof(proto::AudioFrameHeader) + proto::kMaxAudioOpusBytes];
                 auto* hdr = reinterpret_cast<proto::AudioFrameHeader*>(pkt);
                 memset(hdr, 0, sizeof(*hdr));
                 hdr->hdr.flags = safeRedBytes > 0
@@ -1761,6 +1762,13 @@ namespace
                 hdr->sampleCount = static_cast<uint16_t>(sampleCount);
                 hdr->payloadBytes = static_cast<uint16_t>(bytes);
                 hdr->redundantBytes = static_cast<uint16_t>(safeRedBytes);
+                if (safeEarlierBytes > 0)
+                {
+                    hdr->hdr.flags |= proto::kAudioFlagHasEarlierRedundant;
+                    hdr->earlierBytes = static_cast<uint16_t>(safeEarlierBytes);
+                    memcpy(pkt + sizeof(*hdr) + bytes + safeRedBytes,
+                           earlierOpusData, static_cast<size_t>(safeEarlierBytes));
+                }
                 memcpy(pkt + sizeof(proto::AudioFrameHeader), opusData, static_cast<size_t>(bytes));
                 if (safeRedBytes > 0)
                 {
@@ -1771,7 +1779,7 @@ namespace
                 audioTx->SendEncrypted(
                     proto::AppPacketType::AudioFrame,
                     pkt,
-                    sizeof(proto::AudioFrameHeader) + static_cast<size_t>(bytes) + static_cast<size_t>(safeRedBytes));
+                    sizeof(*hdr) + static_cast<size_t>(bytes + safeRedBytes + safeEarlierBytes));
             });
         }
 
@@ -3108,20 +3116,21 @@ namespace
                     pong.hostTimeUs = NowMicros();
                     ctx->transport->SendEncrypted(proto::AppPacketType::Pong, &pong, sizeof(pong));
                 }
-                else if (type == proto::AppPacketType::AudioControl && plain.size() >= sizeof(
-                    proto::AudioControlPayload))
+                else if (type == proto::AppPacketType::AudioPing &&
+                         plain.size() >= sizeof(proto::AudioPingPongPayload))
                 {
-                    const auto* ctrl = reinterpret_cast<const proto::AudioControlPayload*>(plain.data());
-                    ctx->audio.SetPaused(ctrl->muted != 0);
-                    ctx->audioQualityPreset.store(ctrl->qualityPreset, std::memory_order_relaxed);
-                    ctx->audioRequestedBitrateKbps.store(ctrl->targetBitrateKbps, std::memory_order_relaxed);
-                    if (ctrl->targetBitrateKbps >= 64)
-                    {
-                        ctx->audio.SetTargetBitrateKbps(ctrl->targetBitrateKbps);
-                    }
-                    else if (ctrl->qualityPreset == 1) ctx->audio.SetTargetBitrateKbps(128);
-                    else if (ctrl->qualityPreset == 2) ctx->audio.SetTargetBitrateKbps(192);
-                    else if (ctrl->qualityPreset == 3) ctx->audio.SetTargetBitrateKbps(256);
+                    auto pong = *reinterpret_cast<const proto::AudioPingPongPayload*>(plain.data());
+                    pong.hostTimeUs = NowMicros();
+                    ctx->audio.ObserveAudioNetwork(pong, pong.hostTimeUs);
+                    pong.hdr.flags = 0;
+                    pong.hdr.reserved = 0;
+                    ctx->transport->SendEncrypted(proto::AppPacketType::AudioPong, &pong, sizeof(pong));
+                }
+                else if (type == proto::AppPacketType::AudioControl &&
+                         plain.size() >= sizeof(proto::AudioControlPayload))
+                {
+                    const auto* control = reinterpret_cast<const proto::AudioControlPayload*>(plain.data());
+                    ctx->audio.ApplyAudioControl(*control);
                 }
                 else if (type == proto::AppPacketType::AuthRequest)
                 {
@@ -3410,7 +3419,6 @@ namespace
         if (!ctx || !audioTransport) return;
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
         std::vector<uint8_t> plain;
-        uint32_t cleanWindows = 0;
 
         while (!ctx->stopFlag.load(std::memory_order_acquire))
         {
@@ -3441,55 +3449,16 @@ namespace
             else if (type == proto::AppPacketType::AudioPing && plain.size() >= sizeof(proto::AudioPingPongPayload))
             {
                 auto pong = *reinterpret_cast<const proto::AudioPingPongPayload*>(plain.data());
-                if ((pong.hdr.flags & proto::kAudioPingFlagHasTelemetry) != 0)
-                {
-                    const uint16_t lossPermille = pong.audioLossPermille;
-                    const uint16_t jitterMs = pong.hdr.reserved;
-                    const bool isRelayAudio =
-                        (audioTransport->GetTransportRoute() == static_cast<int32_t>(TransportRoute::CloudRelay));
-
-
-                    const bool needRedundancy = !isRelayAudio || (lossPermille >= 3U) || (jitterMs >= 20U);
-                    if (needRedundancy)
-                    {
-                        cleanWindows = 0;
-                        ctx->audio.SetRedundancyEnabled(true);
-                    }
-                    else if (++cleanWindows >= 12)
-                    {
-                        ctx->audio.SetRedundancyEnabled(false);
-                    }
-
-                    const int expectedLossPct = std::clamp(static_cast<int>(lossPermille / 10U) + 4, 4, 25);
-                    ctx->audio.SetExpectedLossPerc(expectedLossPct);
-
-                    if (ctx->audioRequestedBitrateKbps.load(std::memory_order_relaxed) == 0 &&
-                        ctx->audioQualityPreset.load(std::memory_order_relaxed) == 0)
-                    {
-                        int autoKbps = 192;
-                        if (lossPermille >= 80U) autoKbps = 128;
-                        else if (lossPermille >= 35U) autoKbps = 160;
-                        ctx->audio.SetTargetBitrateKbps(autoKbps);
-                    }
-                }
+                pong.hostTimeUs = NowMicros();
+                ctx->audio.ObserveAudioNetwork(pong, pong.hostTimeUs);
                 pong.hdr.flags = 0;
                 pong.hdr.reserved = 0;
-                pong.hostTimeUs = NowMicros();
                 audioTransport->SendEncrypted(proto::AppPacketType::AudioPong, &pong, sizeof(pong));
             }
             else if (type == proto::AppPacketType::AudioControl && plain.size() >= sizeof(proto::AudioControlPayload))
             {
-                const auto* ctrl = reinterpret_cast<const proto::AudioControlPayload*>(plain.data());
-                ctx->audio.SetPaused(ctrl->muted != 0);
-                ctx->audioQualityPreset.store(ctrl->qualityPreset, std::memory_order_relaxed);
-                ctx->audioRequestedBitrateKbps.store(ctrl->targetBitrateKbps, std::memory_order_relaxed);
-                if (ctrl->targetBitrateKbps >= 64)
-                {
-                    ctx->audio.SetTargetBitrateKbps(ctrl->targetBitrateKbps);
-                }
-                else if (ctrl->qualityPreset == 1) ctx->audio.SetTargetBitrateKbps(128);
-                else if (ctrl->qualityPreset == 2) ctx->audio.SetTargetBitrateKbps(192);
-                else if (ctrl->qualityPreset == 3) ctx->audio.SetTargetBitrateKbps(256);
+                const auto* control = reinterpret_cast<const proto::AudioControlPayload*>(plain.data());
+                ctx->audio.ApplyAudioControl(*control);
             }
             else if (type == proto::AppPacketType::Disconnect)
             {
@@ -4296,6 +4265,7 @@ namespace
         uint64_t lastKeyNackCheckMs = lastStalePurgeMs;
         uint64_t lastStaleKeyLogMs = 0;
         uint64_t lastPingMs = 0;
+        uint64_t lastMuxAudioPingMs = 0;
         uint64_t lastReportedRttSeq = 0;
         std::vector<uint8_t> plain;
 
@@ -4321,6 +4291,21 @@ namespace
                 }
                 ping.timestampUs = NowMicros();
                 ctx->transport->SendEncrypted(proto::AppPacketType::Ping, &ping, sizeof(ping));
+            }
+
+            if (!ctx->audioTransport.load(std::memory_order_acquire) &&
+                preNowMs - lastMuxAudioPingMs >= 300ULL)
+            {
+                lastMuxAudioPingMs = preNowMs;
+                uint16_t lossPermille = 0, jitterMs = 0, bufferMs = 0;
+                ctx->audioPlayer.GetAudioTelemetry(lossPermille, jitterMs, bufferMs);
+                proto::AudioPingPongPayload report{};
+                report.hdr.flags = proto::kAudioPingFlagHasTelemetry;
+                report.hdr.reserved = jitterMs;
+                report.clientTimeUs = NowMicros();
+                report.audioLossPermille = lossPermille;
+                report.playoutBufferMs = bufferMs;
+                ctx->transport->SendEncrypted(proto::AppPacketType::AudioPing, &report, sizeof(report));
             }
 
             int r = ctx->transport->ReceiveEncrypted(plain, 8);
@@ -4547,6 +4532,19 @@ namespace
                         }
                     }
                 }
+                else if (type == proto::AppPacketType::AudioPong &&
+                         plain.size() >= sizeof(proto::AudioPingPongPayload))
+                {
+                    const auto* pong = reinterpret_cast<const proto::AudioPingPongPayload*>(plain.data());
+                    const uint64_t nowUs = NowMicros();
+                    if (nowUs >= pong->clientTimeUs && pong->hostTimeUs > 0)
+                    {
+                        const uint64_t rttUs = nowUs - pong->clientTimeUs;
+                        const auto offset = static_cast<int64_t>(pong->clientTimeUs + rttUs / 2) -
+                            static_cast<int64_t>(pong->hostTimeUs);
+                        ctx->audioPlayer.RecordClockOffset(offset, static_cast<uint32_t>(std::min<uint64_t>(rttUs, UINT32_MAX)));
+                    }
+                }
                 else if (type == proto::AppPacketType::AudioFrame && plain.size() >= sizeof(proto::AudioFrameHeader))
                 {
                     const auto* hdr = reinterpret_cast<const proto::AudioFrameHeader*>(plain.data());
@@ -4562,6 +4560,8 @@ namespace
                             redPtr = plain.data() + primaryEnd;
                             redLen = hdr->redundantBytes;
                         }
+                        const auto earlierBytes = redLen > 0
+                            ? proto::EarlierAudioRepairBytes(*hdr, plain.size()) : uint16_t{0};
                         ctx->audioPlayer.PushOpusFrame(
                             plain.data() + sizeof(proto::AudioFrameHeader),
                             hdr->payloadBytes,
@@ -4572,7 +4572,9 @@ namespace
                             hdr->captureTimeUs,
                             hdr->hdr.flags,
                             redPtr,
-                            redLen);
+                            redLen,
+                            earlierBytes ? plain.data() + primaryEnd + redLen : nullptr,
+                            earlierBytes);
                     }
                 }
                 else if (type == proto::AppPacketType::AuxData && plain.size() > sizeof(proto::AppPacketHeader))
@@ -4677,6 +4679,8 @@ namespace
                             redPtr = plain.data() + primaryEnd;
                             redLen = hdr->redundantBytes;
                         }
+                        const auto earlierBytes = redLen > 0
+                            ? proto::EarlierAudioRepairBytes(*hdr, plain.size()) : uint16_t{0};
                         ctx->audioPlayer.PushOpusFrame(
                             plain.data() + sizeof(proto::AudioFrameHeader),
                             hdr->payloadBytes,
@@ -4687,7 +4691,9 @@ namespace
                             hdr->captureTimeUs,
                             hdr->hdr.flags,
                             redPtr,
-                            redLen);
+                            redLen,
+                            earlierBytes ? plain.data() + primaryEnd + redLen : nullptr,
+                            earlierBytes);
                     }
                 }
                 else if (type == proto::AppPacketType::AudioPong && plain.size() >= sizeof(proto::AudioPingPongPayload))
@@ -7105,6 +7111,7 @@ OSMIUM_API int32_t Osmium_RunClientSession(
         uint32_t maxSeenFrameId = 0;
         uint64_t lastStalePurgeMs = NowMillis();
         uint64_t lastKeyNackCheckMs = lastStalePurgeMs;
+        uint64_t lastAudioFeedbackMs = 0;
         uint64_t lastPingMs = 0;
         std::vector<uint8_t> plain;
 
@@ -7121,6 +7128,20 @@ OSMIUM_API int32_t Osmium_RunClientSession(
                 ping.hdr.reserved = static_cast<uint16_t>(std::min<uint32_t>(65535U, t->GetLastRttMs()));
                 ping.timestampUs = NowMicros();
                 t->SendEncrypted(proto::AppPacketType::Ping, &ping, sizeof(ping));
+            }
+
+            if (preNowMs - lastAudioFeedbackMs >= 300ULL)
+            {
+                lastAudioFeedbackMs = preNowMs;
+                uint16_t loss = 0, jitter = 0, buffer = 0;
+                audioPlayer.GetAudioTelemetry(loss, jitter, buffer);
+                proto::AudioPingPongPayload report{};
+                report.hdr.flags = proto::kAudioPingFlagHasTelemetry;
+                report.hdr.reserved = jitter;
+                report.clientTimeUs = NowMicros();
+                report.audioLossPermille = loss;
+                report.playoutBufferMs = buffer;
+                t->SendEncrypted(proto::AppPacketType::AudioPing, &report, sizeof(report));
             }
             int r = t->ReceiveEncrypted(plain, 8);
             if (r < 0)
@@ -7232,10 +7253,14 @@ OSMIUM_API int32_t Osmium_RunClientSession(
                         redPtr = plain.data() + primaryEnd;
                         redLen = hdr->redundantBytes;
                     }
+                    const auto earlierBytes = redLen > 0
+                        ? proto::EarlierAudioRepairBytes(*hdr, plain.size()) : uint16_t{0};
                     audioPlayer.PushOpusFrame(
                         plain.data() + sizeof(proto::AudioFrameHeader),
                         hdr->payloadBytes, hdr->sampleRate, hdr->channels, hdr->sampleCount,
-                        hdr->sequence, hdr->captureTimeUs, hdr->hdr.flags, redPtr, redLen);
+                        hdr->sequence, hdr->captureTimeUs, hdr->hdr.flags, redPtr, redLen,
+                        earlierBytes ? plain.data() + primaryEnd + redLen : nullptr,
+                        earlierBytes);
                 }
             }
             else if (type == proto::AppPacketType::Pong && plain.size() >= sizeof(proto::PingPongPayload))

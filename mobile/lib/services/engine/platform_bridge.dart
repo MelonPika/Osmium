@@ -145,6 +145,19 @@ class PlatformBridge {
     }
   }
 
+  Future<({int width, int height})?> getDisplayPixelSize() async {
+    if (!Platform.isAndroid) return null;
+    try {
+      final size = await _methodChannel.invokeMapMethod<String, int>(
+        'getDisplayPixelSize',
+      );
+      final width = size?['width'] ?? 0;
+      final height = size?['height'] ?? 0;
+      if (width > 0 && height > 0) return (width: width, height: height);
+    } catch (_) {}
+    return null;
+  }
+
   Future<String?> getDeviceBrandModel() async {
     if (!_hasMobileBridge) return null;
     try {
@@ -259,10 +272,26 @@ class PlatformBridge {
     }
   }
 
-  Future<void> destroySurface() async {
+  Future<void> setVideoFrameRate({
+    required int textureId,
+    required int fps,
+  }) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _methodChannel.invokeMethod<void>('setVideoFrameRate', {
+        'textureId': textureId,
+        'fps': fps,
+      });
+    } catch (_) {}
+  }
+
+  Future<void> destroySurface(int textureId) async {
     if (!_hasMobileBridge) return;
     try {
-      await _methodChannel.invokeMethod('destroySurface');
+      await _methodChannel.invokeMethod(
+        'destroySurface',
+        Platform.isAndroid ? {'textureId': textureId} : null,
+      );
     } catch (_) {}
   }
 

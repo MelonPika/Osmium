@@ -247,7 +247,9 @@ namespace osmium
         uint64_t captureTimeUs,
         uint8_t flags,
         const uint8_t* redundantData,
-        int redundantLen)
+        int redundantLen,
+        const uint8_t* earlierData,
+        int earlierLength)
     {
         if (!m_Initialized.load(std::memory_order_acquire) || !data || len <= 0 || len > 4096) return;
         if (m_Muted.load(std::memory_order_acquire)) return;
@@ -267,7 +269,8 @@ namespace osmium
             const bool isStreamStart = (flags & proto::kAudioFlagStreamStart) != 0;
             if (m_HasExpectedSeq && SeqDiff(sequence, m_ExpectedSeq) < 0 &&
                 (!isStreamStart || captureTimeUs <= m_LastCaptureUs)) return;
-            if (m_JitterMap.find(sequence) != m_JitterMap.end()) return;
+            const auto existing = m_JitterMap.find(sequence);
+            if (existing != m_JitterMap.end() && !existing->second.redundant) return;
             if (m_HasLastArrival && captureTimeUs > m_LastCaptureUs && (flags & proto::kAudioFlagStreamStart) == 0)
             {
                 const int64_t dArrival = static_cast<int64_t>(nowUs - m_LastArrivalUs);
@@ -297,7 +300,7 @@ namespace osmium
                         static_cast<int64_t>(ComputeMinSafeQueuedMsLocked()) * 1000LL,
                         std::memory_order_relaxed);
                     m_TelemetryJitterMs.store(
-                        static_cast<uint16_t>(std::clamp(m_JitterUs / 1000.0, 0.0, 500.0)),
+                        static_cast<uint16_t>(std::clamp(std::max(m_JitterUs, m_PeakExcursionUs * 0.5) / 1000.0, 0.0, 500.0)),
                         std::memory_order_relaxed);
                 }
             }
@@ -326,27 +329,28 @@ namespace osmium
             }
 
 
-            if (redundantData && redundantLen > 0 && redundantLen <= 4096 && sequence > 1 && !isStreamStart)
+            const auto insertRepair = [&](uint32_t offset, const uint8_t* repair, int length)
             {
-                const uint32_t prevSeq = sequence - 1;
-                if (SeqDiff(prevSeq, m_ExpectedSeq) >= 0 && m_JitterMap.find(prevSeq) == m_JitterMap.end())
-                {
-                    JitterSlot prevSlot;
-                    prevSlot.sequence = prevSeq;
-                    const auto durationUs = audio::FrameDurationUs(sc, sr);
-                    prevSlot.captureTimeUs = captureTimeUs > durationUs ? captureTimeUs - durationUs : captureTimeUs;
-                    prevSlot.arrivalUs = nowUs;
-                    prevSlot.sampleRate = sr;
-                    prevSlot.channels = ch;
-                    prevSlot.sampleCount = sc;
-                    prevSlot.flags = 0;
-                    prevSlot.data.assign(redundantData, redundantData + redundantLen);
-                    m_JitterMap.emplace(prevSeq, std::move(prevSlot));
-                }
-            }
+                if (!repair || length <= 0 || length > 4096 || isStreamStart) return;
+                const uint32_t repairedSequence = sequence - offset;
+                if (SeqDiff(repairedSequence, m_ExpectedSeq) < 0 ||
+                    m_JitterMap.find(repairedSequence) != m_JitterMap.end()) return;
+                JitterSlot repaired;
+                repaired.sequence = repairedSequence;
+                const auto durationUs = audio::FrameDurationUs(sc, sr) * offset;
+                repaired.captureTimeUs = captureTimeUs > durationUs ? captureTimeUs - durationUs : 0;
+                repaired.arrivalUs = nowUs;
+                repaired.sampleRate = sr;
+                repaired.channels = ch;
+                repaired.sampleCount = sc;
+                repaired.redundant = true;
+                repaired.data.assign(repair, repair + length);
+                m_JitterMap.emplace(repairedSequence, std::move(repaired));
+            };
+            insertRepair(2, earlierData, earlierLength);
+            insertRepair(1, redundantData, redundantLen);
 
-
-            if (SeqDiff(sequence, m_ExpectedSeq) >= 0 && m_JitterMap.find(sequence) == m_JitterMap.end())
+            if (SeqDiff(sequence, m_ExpectedSeq) >= 0)
             {
                 JitterSlot slot;
                 slot.sequence = sequence;
@@ -357,7 +361,7 @@ namespace osmium
                 slot.sampleCount = sc;
                 slot.flags = flags;
                 slot.data.assign(data, data + len);
-                m_JitterMap.emplace(sequence, std::move(slot));
+                m_JitterMap.insert_or_assign(sequence, std::move(slot));
             }
 
 
@@ -531,14 +535,9 @@ namespace osmium
             std::memory_order_relaxed);
     }
 
-    void ClientAudioPlayer::ConcealMissingFrame()
+    void ClientAudioPlayer::ConcealMissingFrame(const JitterSlot& following)
     {
         if (!m_AudioStream || !m_Opus || m_Muted.load(std::memory_order_acquire)) return;
-        if (m_ConsecutivePlc >= 3)
-        {
-            m_NeedFadeIn = true;
-            return;
-        }
 
         const int plcSamples = m_SampleRate / 50;
         if (static_cast<int>(m_PcmBuf.size()) < plcSamples * m_Channels)
@@ -547,10 +546,26 @@ namespace osmium
         }
 
 
-        int decoded = opus_decode_float(m_Opus, nullptr, 0, m_PcmBuf.data(), plcSamples, 0);
+        const bool hasFec = !following.data.empty() && following.sampleRate == m_SampleRate &&
+            following.channels == m_Channels && following.sampleCount == plcSamples &&
+            opus_packet_has_lbrr(following.data.data(), static_cast<opus_int32>(following.data.size())) == 1;
+        if (!hasFec && m_ConsecutivePlc >= 3)
+        {
+            m_NeedFadeIn = true;
+            return;
+        }
+        int decoded = hasFec
+            ? opus_decode_float(m_Opus, following.data.data(),
+                static_cast<opus_int32>(following.data.size()), m_PcmBuf.data(), plcSamples, 1)
+            : OPUS_INVALID_PACKET;
+        const bool recovered = decoded > 0;
+        if (!recovered)
+        {
+            decoded = opus_decode_float(m_Opus, nullptr, 0, m_PcmBuf.data(), plcSamples, 0);
+        }
         if (decoded > 0)
         {
-            if (m_ConsecutivePlc >= 1)
+            if (!recovered && m_ConsecutivePlc >= 1)
             {
                 const float startGain = (m_ConsecutivePlc == 1) ? 0.85f : 0.45f;
                 const float endGain = (m_ConsecutivePlc == 1) ? 0.45f : 0.0f;
@@ -571,7 +586,7 @@ namespace osmium
                 m_PcmBuf.data(),
                 decoded * m_Channels * static_cast<int>(sizeof(float)));
         }
-        m_ConsecutivePlc++;
+        m_ConsecutivePlc = recovered ? 0 : m_ConsecutivePlc + 1;
     }
 
     void ClientAudioPlayer::WorkerLoop()
@@ -594,6 +609,7 @@ namespace osmium
             }
 
             JitterSlot toDecode;
+            JitterSlot fecSource;
             bool doDecode = false;
             bool doPlc = false;
 
@@ -710,6 +726,7 @@ namespace osmium
                         m_LastFramePopUs = nowUs;
                         m_EmptyBridgePlc = 0;
                         m_StatsExpected++;
+                        if (toDecode.redundant) ++m_StatsLost;
                         doDecode = true;
                         if ((toDecode.flags & proto::kAudioFlagSilenceEnd) != 0)
                         {
@@ -737,10 +754,13 @@ namespace osmium
                     else
                     {
                         const uint64_t waitUs = nowUs - m_LastFramePopUs;
-                        const uint64_t gapBudgetUs = static_cast<uint64_t>(
-                            std::clamp(m_JitterUs * 2.5 + 12000.0, 26000.0, 55000.0));
-                        if (sdlQueuedMs < 20 || waitUs >= gapBudgetUs)
+                        const uint64_t gapBudgetUs = audio::GapWaitUs(m_JitterUs, m_PeakExcursionUs);
+                        if (sdlQueuedMs < 14 || waitUs >= gapBudgetUs)
                         {
+                            const auto following = m_JitterMap.find(m_ExpectedSeq + 1);
+                            if (following != m_JitterMap.end() &&
+                                (following->second.flags & osmium::proto::kAudioFlagStreamStart) == 0)
+                                fecSource = following->second;
                             m_ExpectedSeq++;
                             m_LastFramePopUs = nowUs;
                             m_StatsExpected++;
@@ -780,7 +800,7 @@ namespace osmium
             }
             else if (doPlc)
             {
-                ConcealMissingFrame();
+                ConcealMissingFrame(fecSource);
             }
         }
     }
