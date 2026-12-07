@@ -322,12 +322,14 @@ namespace osmium
             uint64_t sampledAt = 0;
             uint64_t lowFpsSince = 0;
             uint64_t stalledSince = 0;
+            uint64_t lossyLowFpsEvidenceMs = 0;
             uint64_t ipv4RequestedAt = 0;
             uint32_t migration = 0;
             uint16_t ipv4ProbeRound = 0;
             int32_t route = 0;
             double previousFps = 0;
             unsigned largeFpsChanges = 0;
+            bool sustainedLowFpsWithLoss = false;
         } m_VideoRecovery;
         std::atomic<uint64_t> m_DirectPathChangedAt{0};
         uint64_t m_LastStandbyTxMs = 0;

@@ -306,6 +306,12 @@
   <data name="Layouts_Back" xml:space="preserve"><value>返回列表</value></data>
   <data name="Layouts_Delete" xml:space="preserve"><value>删除模板</value></data>
   <data name="Layouts_DeletePrompt" xml:space="preserve"><value>从账户中删除此模板？</value></data>
+  <data name="Layouts_Mine" xml:space="preserve"><value>发布记录</value></data>
+  <data name="Layouts_Published" xml:space="preserve"><value>已发布</value></data>
+  <data name="Layouts_Rejected" xml:space="preserve"><value>未通过审核</value></data>
+  <data name="Layouts_DeleteListing" xml:space="preserve"><value>删除发布</value></data>
+  <data name="Layouts_DeleteListingPrompt" xml:space="preserve"><value>删除已提交的公共方案？</value></data>
+  <data name="Layouts_ListingDeleted" xml:space="preserve"><value>公共方案已删除。</value></data>
   <data name="Layouts_Accept" xml:space="preserve"><value>确认接收</value></data>
   <data name="Layouts_AcceptPrompt" xml:space="preserve"><value>接收此键位模板并加入我的模板？</value></data>
   <data name="Layouts_Add" xml:space="preserve"><value>加入我的模板</value></data>

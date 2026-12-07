@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -805,21 +806,21 @@ class _WindowsBadgePainter extends CustomPainter {
       oldDelegate.color != color;
 }
 
-/// Crisp desktop bloom wallpaper fallback used on device cards and detail
-/// previews before a remote desktop screenshot is cached.
 class MobileWallpaperBackdrop extends StatelessWidget {
   const MobileWallpaperBackdrop({
     super.key,
     required this.online,
+    required this.isDesktop,
     this.controlled = false,
   });
 
   final bool online;
+  final bool isDesktop;
   final bool controlled;
 
   @override
   Widget build(BuildContext context) {
-    return RepaintBoundary(
+    final fallback = RepaintBoundary(
       child: CustomPaint(
         painter: _BloomWallpaperPainter(
           online: online,
@@ -827,6 +828,20 @@ class MobileWallpaperBackdrop extends StatelessWidget {
         ),
         child: const SizedBox.expand(),
       ),
+    );
+    if (!Platform.isAndroid || !isDesktop) return fallback;
+
+    final wallpaper = Image.asset(
+      'assets/images/windows_default_wallpaper.jpg',
+      fit: BoxFit.cover,
+      cacheWidth: 1280,
+      excludeFromSemantics: true,
+      errorBuilder: (_, _, _) => fallback,
+    );
+    if (online) return wallpaper;
+    return ColorFiltered(
+      colorFilter: OsmiumColors.grayscaleFilter,
+      child: wallpaper,
     );
   }
 }

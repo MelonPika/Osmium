@@ -2419,6 +2419,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get touchLayoutConfirmDelete => '删除此方案？';
 
   @override
+  String get touchLayoutSaved => '方案已保存。';
+
+  @override
+  String get touchLayoutDeleted => '方案已删除。';
+
+  @override
   String get touchEditorBlank => '新建空白方案';
 
   @override
@@ -2500,6 +2506,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get layoutExchangeRejected => '未通过审核';
+
+  @override
+  String get layoutExchangeDelete => '删除发布';
+
+  @override
+  String get layoutExchangeDeleteConfirm => '删除已提交的公共方案？';
+
+  @override
+  String get layoutExchangeDeleted => '公共方案已删除。';
 
   @override
   String get layoutExchangeShareSubmitted => '分享请求已提交。';

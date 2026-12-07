@@ -212,7 +212,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
 
   String? get _touchStorageScope {
     final scope = _touchAccountScope;
-    return scope == null ? null : jsonEncode([scope.baseUrl, scope.userId]);
+    return scope == null ? null : TouchLayoutStore.accountStorageScope(scope.baseUrl, scope.userId);
   }
 
   List<TouchLayoutPreset> _customTouchPresets(

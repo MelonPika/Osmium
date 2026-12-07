@@ -2532,6 +2532,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get touchLayoutConfirmDelete => 'Delete this layout?';
 
   @override
+  String get touchLayoutSaved => 'Layout saved.';
+
+  @override
+  String get touchLayoutDeleted => 'Layout deleted.';
+
+  @override
   String get touchEditorBlank => 'New blank layout';
 
   @override
@@ -2615,6 +2621,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get layoutExchangeRejected => 'Rejected in review';
+
+  @override
+  String get layoutExchangeDelete => 'Delete listing';
+
+  @override
+  String get layoutExchangeDeleteConfirm => 'Delete this public submission?';
+
+  @override
+  String get layoutExchangeDeleted => 'Listing deleted.';
 
   @override
   String get layoutExchangeShareSubmitted => 'Share request submitted.';

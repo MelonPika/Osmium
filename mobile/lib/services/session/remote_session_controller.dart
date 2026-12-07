@@ -1368,7 +1368,7 @@ class RemoteSessionController extends ChangeNotifier {
 
   Future<void> _switchVideoRelay(
     bool enabled, {
-    ({String reason, bool Function() stillNeeded})? recovery,
+    ({String reason, bool holdRelay, bool Function() stillNeeded})? recovery,
   }) async {
     final transport = _transportHandle;
     final token = _sessionRelayToken;
@@ -1443,7 +1443,7 @@ class RemoteSessionController extends ChangeNotifier {
         if (enabled && !switched) {
           switched = _isVideoOnRelay;
         }
-        if (switched && recovery?.reason == 'sustained_low_fps') {
+        if (switched && recovery?.holdRelay == true) {
           _automaticRelayHoldTimer?.cancel();
           _automaticRelayHoldTimer = Timer(const Duration(seconds: 20), () {
             _automaticRelayHoldTimer = null;
@@ -1790,6 +1790,15 @@ class RemoteSessionController extends ChangeNotifier {
   bool _hasLowFrameRate(SessionStatsSnapshot stats) =>
       stats.firstFrameRendered && stats.fps < 20 && stats.bitrateKbps < 10000;
 
+  bool _hasLowFrameRateWithLoss(SessionStatsSnapshot stats) {
+    final minimumLoss = stats.transportRoute == 2 ? 12.0 : 25.0;
+    return stats.firstFrameRendered &&
+        stats.fps <= 12 &&
+        stats.bitrateKbps > 0 &&
+        stats.bitrateKbps <= 2000 &&
+        stats.packetLossPercent >= minimumLoss;
+  }
+
   void _setupRuntimePipelines({required bool allowAutomaticVideoRecovery}) {
     _auxChannel?.dispose();
     _portMapping?.dispose();
@@ -1986,6 +1995,8 @@ class RemoteSessionController extends ChangeNotifier {
     int? lowFrameRateSince;
     int? previousLowFps;
     var largeFpsChanges = 0;
+    var lossyLowFpsEvidenceMs = 0;
+    var sustainedLowFpsWithLoss = false;
     var nextRelayRecoveryAt = 0;
     var lastNetworkSampleAt = 0;
     var lastNetworkRoute = 0;
@@ -2027,7 +2038,8 @@ class RemoteSessionController extends ChangeNotifier {
           _hasReceivedFirstFrame && next.sessionActive &&
           next.transportRoute > 0;
       final routeChanged = next.transportRoute != lastNetworkRoute;
-      final missedStats = now - lastNetworkSampleAt > 1500;
+      final sampleIntervalMs = now - lastNetworkSampleAt;
+      final missedStats = sampleIntervalMs > 1500;
       if (!hasNetworkData || routeChanged || missedStats) {
         _weakNetwork = false;
         networkChangeSince = null;
@@ -2051,6 +2063,21 @@ class RemoteSessionController extends ChangeNotifier {
           previousLowFps = next.fps;
         }
 
+        if (routeChanged || missedStats || !canRecover) {
+          lossyLowFpsEvidenceMs = 0;
+          sustainedLowFpsWithLoss = false;
+        } else {
+          final requiredEvidenceMs = next.transportRoute == 2 ? 6000 : 8000;
+          lossyLowFpsEvidenceMs = _hasLowFrameRateWithLoss(next)
+              ? min(requiredEvidenceMs, lossyLowFpsEvidenceMs + sampleIntervalMs)
+              : max(0, lossyLowFpsEvidenceMs - sampleIntervalMs);
+          if (lossyLowFpsEvidenceMs >= requiredEvidenceMs) {
+            sustainedLowFpsWithLoss = true;
+          } else if (lossyLowFpsEvidenceMs <= requiredEvidenceMs ~/ 2) {
+            sustainedLowFpsWithLoss = false;
+          }
+        }
+
         final standby = engine.getDirectStandbyStatus(
           canRecover ? _transportHandle : null,
         );
@@ -2066,12 +2093,17 @@ class RemoteSessionController extends ChangeNotifier {
         final lowSince = lowFrameRateSince;
         final oscillatingFps = lowSince != null &&
             now - lowSince >= 10000 && largeFpsChanges >= 3;
-        final needsRecovery = oscillatingFps || sustainedStall;
-        if (routeChanged || missedStats || !needsRecovery || !standby.canProbeIpv4) {
+        final recoveryReason = switch ((sustainedLowFpsWithLoss, oscillatingFps, sustainedStall)) {
+          (true, _, _) => 'sustained_low_fps_high_loss',
+          (_, true, _) => 'sustained_low_fps',
+          (_, _, true) => 'direct_video_stall',
+          _ => null,
+        };
+        if (routeChanged || missedStats || recoveryReason == null || !standby.canProbeIpv4) {
           cancelIpv4SwitchRequest();
         }
 
-        if (needsRecovery && now >= nextRelayRecoveryAt && !_relaySwitchPending) {
+        if (recoveryReason != null && now >= nextRelayRecoveryAt && !_relaySwitchPending) {
           var waitingForIpv4 = false;
           final route = next.transportRoute;
           if (route == 2 && standby.canProbeIpv4) {
@@ -2079,7 +2111,7 @@ class RemoteSessionController extends ChangeNotifier {
               ipv4SwitchRequestedAt = now;
               engine.requestIpv4StandbySwitch(_transportHandle, true);
               _sessionDebugLog?.record('video_ipv4_recovery_started', {
-                'reason': oscillatingFps ? 'sustained_low_fps' : 'direct_video_stall',
+                'reason': recoveryReason,
                 'probeRound': standby.probeRound,
               });
             }
@@ -2097,9 +2129,11 @@ class RemoteSessionController extends ChangeNotifier {
               _switchVideoRelay(
                 true,
                 recovery: (
-                  reason: oscillatingFps ? 'sustained_low_fps' : 'direct_video_stall',
+                  reason: recoveryReason,
+                  holdRelay: recoveryReason != 'direct_video_stall',
                   stillNeeded: () {
                     if (_stats.transportRoute != route || !_canRecoverDirectVideo(_stats)) return false;
+                    if (sustainedLowFpsWithLoss) return true;
                     if (oscillatingFps) return _hasLowFrameRate(_stats);
                     final status = engine.getDirectStandbyStatus(_transportHandle);
                     return _hasDirectVideoStall(_stats, status.trafficSilent);

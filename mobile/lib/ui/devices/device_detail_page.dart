@@ -350,21 +350,20 @@ class _DeviceDetailPageState extends ConsumerState<DeviceDetailPage> {
       alertBody = null;
     }
 
+    final defaultWallpaper = MobileWallpaperBackdrop(
+      online: device.isOnline,
+      controlled: device.isBeingControlled,
+      isDesktop: device.supportsRemoteHost,
+    );
     Widget previewImage = hasWallpaper
         ? Image.file(
             File(wallpaperPath),
             fit: BoxFit.cover,
             gaplessPlayback: true,
             filterQuality: FilterQuality.medium,
-            errorBuilder: (_, _, _) => MobileWallpaperBackdrop(
-              online: device.isOnline,
-              controlled: device.isBeingControlled,
-            ),
+            errorBuilder: (_, _, _) => defaultWallpaper,
           )
-        : MobileWallpaperBackdrop(
-            online: device.isOnline,
-            controlled: device.isBeingControlled,
-          );
+        : defaultWallpaper;
 
     if (!controllable) {
       previewImage = Stack(

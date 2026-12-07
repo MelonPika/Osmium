@@ -4445,6 +4445,10 @@ abstract class AppLocalizations {
   /// **'Delete this layout?'**
   String get touchLayoutConfirmDelete;
 
+  String get touchLayoutSaved;
+
+  String get touchLayoutDeleted;
+
   /// No description provided for @touchEditorBlank.
   ///
   /// In en, this message translates to:
@@ -4606,6 +4610,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Rejected in review'**
   String get layoutExchangeRejected;
+
+  String get layoutExchangeDelete;
+
+  String get layoutExchangeDeleteConfirm;
+
+  String get layoutExchangeDeleted;
 
   /// No description provided for @layoutExchangeShareSubmitted.
   ///

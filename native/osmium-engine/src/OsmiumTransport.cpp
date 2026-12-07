@@ -4243,6 +4243,7 @@ namespace osmium
             monitor.route = static_cast<int32_t>(route);
             monitor.migration = migration;
         }
+        const uint64_t sampleIntervalMs = monitor.sampledAt == 0 ? 0 : now - monitor.sampledAt;
         monitor.sampledAt = now;
         if (!eligible)
         {
@@ -4267,11 +4268,31 @@ namespace osmium
         const auto lastRx = m_LastAuthRxMs.load(std::memory_order_relaxed);
         const bool silent = lastRx != 0 && now >= lastRx && now - lastRx >= 4000ULL;
         const uint32_t minLoss = onIpv6 ? 1200U : 2500U;
+        const uint32_t loss = GetRecentLossPercentX100();
+        const bool lowFpsWithLoss = hasRenderedVideo && fps <= 12.0 &&
+            bitrateMbps > 0.0 && bitrateMbps <= 2.0 && loss >= minLoss;
+        const uint64_t requiredEvidenceMs = onIpv6 ? 6000ULL : 8000ULL;
+        auto& evidenceMs = monitor.lossyLowFpsEvidenceMs;
+        if (lowFpsWithLoss)
+            evidenceMs = (std::min)(requiredEvidenceMs, evidenceMs + sampleIntervalMs);
+        else
+            evidenceMs -= (std::min)(evidenceMs, sampleIntervalMs);
+
+        if (evidenceMs >= requiredEvidenceMs && !monitor.sustainedLowFpsWithLoss)
+        {
+            monitor.sustainedLowFpsWithLoss = true;
+            OSM_LOG_WARN("Sustained low video frame rate: %.1f fps at %.2f Mbps, %.1f%% loss (route=%d)",
+                         fps, bitrateMbps, loss / 100.0, static_cast<int32_t>(route));
+        }
+        else if (evidenceMs <= requiredEvidenceMs / 2)
+        {
+            monitor.sustainedLowFpsWithLoss = false;
+        }
         const bool stalled = fps == 0 && (silent || (m_VideoReassemblyStalled.load(std::memory_order_relaxed) &&
-            GetRecentLossPercentX100() >= minLoss));
+            loss >= minLoss));
         if (!stalled) monitor.stalledSince = 0;
         else if (monitor.stalledSince == 0) monitor.stalledSince = now;
-        const bool needRecovery = oscillating ||
+        const bool needRecovery = oscillating || monitor.sustainedLowFpsWithLoss ||
             (monitor.stalledSince != 0 && now - monitor.stalledSince >= (onIpv6 ? 5500ULL : 7500ULL));
 
         bool waitingForIpv4 = false;
@@ -4309,7 +4330,8 @@ namespace osmium
         }
         if (needRecovery && !waitingForIpv4 && GetTransportRoute() == static_cast<int32_t>(route))
         {
-            if (oscillating) m_RelayProbeHoldUntil.store(now + 20000ULL, std::memory_order_relaxed);
+            if (oscillating || monitor.sustainedLowFpsWithLoss)
+                m_RelayProbeHoldUntil.store(now + 20000ULL, std::memory_order_relaxed);
             if (!TryReturnToRelay())
                 m_VideoRelayRecoveryRoute.store(static_cast<int32_t>(route), std::memory_order_release);
         }

@@ -306,6 +306,12 @@
   <data name="Layouts_Back" xml:space="preserve"><value>Back to list</value></data>
   <data name="Layouts_Delete" xml:space="preserve"><value>Delete layout</value></data>
   <data name="Layouts_DeletePrompt" xml:space="preserve"><value>Delete this layout from your account?</value></data>
+  <data name="Layouts_Mine" xml:space="preserve"><value>Your listings</value></data>
+  <data name="Layouts_Published" xml:space="preserve"><value>Published</value></data>
+  <data name="Layouts_Rejected" xml:space="preserve"><value>Rejected in review</value></data>
+  <data name="Layouts_DeleteListing" xml:space="preserve"><value>Delete listing</value></data>
+  <data name="Layouts_DeleteListingPrompt" xml:space="preserve"><value>Delete this public submission?</value></data>
+  <data name="Layouts_ListingDeleted" xml:space="preserve"><value>Listing deleted.</value></data>
   <data name="Layouts_Accept" xml:space="preserve"><value>Accept layout</value></data>
   <data name="Layouts_AcceptPrompt" xml:space="preserve"><value>Accept this layout and add it to your account?</value></data>
   <data name="Layouts_Add" xml:space="preserve"><value>Add to my layouts</value></data>

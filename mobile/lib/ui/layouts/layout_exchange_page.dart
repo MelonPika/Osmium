@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
+import 'package:osmium_mobile/core/models/account_models.dart';
 import 'package:osmium_mobile/core/models/layout_exchange.dart';
 import 'package:osmium_mobile/core/models/touch_key_layout.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
@@ -47,6 +48,7 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
   bool _loading = false;
   bool _action = false;
   int _generation = 0;
+  int? _cloudRevision;
 
   @override
   void initState() {
@@ -129,6 +131,7 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
           return;
         }
         if (cursor != null) _local.clear();
+        _cloudRevision = data.revision;
         _cloud
           ..clear()
           ..addAll(data.presets);
@@ -215,7 +218,7 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
 
   Future<void> _openItem(LayoutExchangeView view, String id) async {
     final scope = widget.scope;
-    if (scope == null) return;
+    if (scope == null || _loading || _action) return;
     setState(() => _action = true);
     try {
       final result = await widget.account.fetchLayoutExchangeItem(
@@ -236,6 +239,10 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
             _LayoutPreviewDialog(view: view, item: item),
       );
       if (choice == null || !mounted) return;
+      if (choice == _PreviewAction.delete) {
+        await _deletePublication(scope, item);
+        return;
+      }
       if (choice == _PreviewAction.editCopy) {
         await _openWorkspace(item.layout, copy: true);
         return;
@@ -263,8 +270,38 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
     }
   }
 
-  Future<void> _openWorkspace(TouchLayoutPreset? preset, {bool copy = false}) async {
+  Future<void> _deletePublication(
+    AccountRequestScope scope,
+    LayoutExchangeItem item,
+  ) async {
     final l10n = context.l10n;
+    final confirmed = await showMiuixConfirmDialog(
+      context: context,
+      title: l10n.layoutExchangeDeleteConfirm,
+      message: item.name,
+      confirmLabel: l10n.actionDelete,
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    final result = await widget.account.deletePublishedLayout(scope, item.id);
+    if (!mounted) return;
+    if (!result.ok) {
+      setState(() => _notice = layoutExchangeError(context, result));
+      return;
+    }
+    _resetPage();
+    await _load();
+    if (mounted) showMiuixToast(context, l10n.layoutExchangeDeleted);
+  }
+
+  TouchLayoutPreset? _cloudPreset(String id) =>
+      _cloud.where((preset) => preset.id == id).firstOrNull;
+
+  Future<void> _openWorkspace(TouchLayoutPreset? preset, {bool copy = false}) async {
+    if (preset?.builtIn == true && !copy) return;
+    final l10n = context.l10n;
+    final original = preset == null || copy ? null : _cloudPreset(preset.id);
+    final revision = _cloudRevision;
     final suggestedName = preset == null ? l10n.newPreset : l10n.copySuffix(preset.name);
     final draft = preset == null
         ? TouchLayoutPreset(id: TouchLayoutPreset.newId(), name: suggestedName)
@@ -278,19 +315,31 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
         builder: (_) => TouchLayoutWorkspacePage(
           initial: draft,
           lockLandscape: preset == null || copy,
-          onSave: (preset) => _saveLocalPreset(preset, l10n),
+          onSave: (updated) async {
+            if (utf8.encode(jsonEncode(updated.toJson())).length > TouchLayoutPreset.maxBytes) {
+              return l10n.touchLayoutTooLarge;
+            }
+            return original == null
+                ? _saveLocalPreset(updated, l10n)
+                : _changeCloudPreset(original, revision, updated, l10n);
+          },
         ),
       ),
     );
     if (!mounted || saved != true) return;
-    final local = await _store.load();
-    if (!mounted) return;
-    setState(() {
-      _local
-        ..clear()
-        ..addAll(local.presets);
-    });
-    showMiuixToast(context, l10n.layoutExchangeImported);
+    if (original != null) {
+      _resetPage();
+      await _load();
+    } else {
+      final local = await _store.load();
+      if (!mounted) return;
+      setState(() {
+        _local
+          ..clear()
+          ..addAll(local.presets);
+      });
+    }
+    if (mounted) showMiuixToast(context, l10n.touchLayoutSaved);
   }
 
   Future<String?> _saveLocalPreset(
@@ -303,9 +352,6 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
     if (index == -1 && presets.where((item) => !item.builtIn).length >= TouchLayoutPreset.maxSaved) {
       return l10n.touchLayoutLimit(TouchLayoutPreset.maxSaved);
     }
-    if (utf8.encode(jsonEncode(preset.toJson())).length > TouchLayoutPreset.maxBytes) {
-      return l10n.touchLayoutTooLarge;
-    }
     if (index < 0) {
       presets.add(preset);
     } else {
@@ -315,11 +361,99 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
     return null;
   }
 
+  Future<String?> _changeCloudPreset(
+    TouchLayoutPreset original,
+    int? revision,
+    TouchLayoutPreset? replacement,
+    AppLocalizations l10n,
+  ) async {
+    final scope = widget.scope;
+    if (scope == null || revision == null) return l10n.touchLayoutsOffline;
+    final upserts = [if (replacement != null) replacement];
+    final removes = [if (replacement == null) original.id];
+    final account = widget.account;
+    var result = await account.saveTouchLayoutChanges(
+      scope, revision, upserts, removes,
+    );
+    if (mounted && result.code == OsmiumErrorCode.concurrentOperation) {
+      final latest = await account.fetchTouchLayoutVersion(scope, original.id);
+      final snapshot = latest.data;
+      final current = snapshot?.preset;
+      if (mounted && latest.ok && snapshot != null && current != null &&
+          jsonEncode(current.toJson()) == jsonEncode(original.toJson())) {
+        result = await account.saveTouchLayoutChanges(scope, snapshot.revision, upserts, removes);
+      }
+    }
+    final saved = result.data;
+    if (!result.ok || saved == null) {
+      if (result.code == OsmiumErrorCode.concurrentOperation && mounted) await _load();
+      return switch (result.code) {
+        OsmiumErrorCode.concurrentOperation => l10n.touchLayoutsConflict,
+        OsmiumErrorCode.touchLayoutLimitExceeded => l10n.touchLayoutLimit(TouchLayoutPreset.maxAccountSaved),
+        OsmiumErrorCode.payloadTooLarge => l10n.touchLayoutTooLarge,
+        _ => l10n.touchLayoutsSaveFailed,
+      };
+    }
+    await _store.changeExistingPreset(
+      original.id,
+      replacement,
+      accountScope: TouchLayoutStore.accountStorageScope(scope.baseUrl, scope.userId),
+    );
+    if (_local.any((preset) => preset.id == original.id)) {
+      await _store.changeExistingPreset(original.id, replacement);
+    }
+    if (mounted) {
+      setState(() {
+        _cloudRevision = saved.revision;
+        _cloud.removeWhere((preset) => preset.id == original.id);
+        _local.removeWhere((preset) => preset.id == original.id);
+        if (replacement != null) _cloud.insert(0, replacement);
+      });
+    }
+    return null;
+  }
+
+  Future<void> _deleteSavedPreset(TouchLayoutPreset preset) async {
+    if (preset.builtIn || _loading || _action) return;
+    final original = _cloudPreset(preset.id);
+    final revision = _cloudRevision;
+    final l10n = context.l10n;
+    final confirmed = await showMiuixConfirmDialog(
+      context: context,
+      title: l10n.touchLayoutConfirmDelete,
+      message: preset.name,
+      confirmLabel: l10n.actionDelete,
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _action = true);
+    try {
+      if (original == null) {
+        await _store.changeExistingPreset(preset.id, null);
+        if (mounted) setState(() => _local.removeWhere((item) => item.id == preset.id));
+      } else {
+        final error = await _changeCloudPreset(original, revision, null, l10n);
+        if (!mounted) return;
+        if (error != null) {
+          setState(() => _notice = error);
+          return;
+        }
+        _resetPage();
+        await _load();
+      }
+      if (mounted) showMiuixToast(context, l10n.touchLayoutDeleted);
+    } catch (_) {
+      if (mounted) setState(() => _notice = l10n.touchLayoutsSaveFailed);
+    } finally {
+      if (mounted) setState(() => _action = false);
+    }
+  }
+
   Future<void> _openPresetActions(TouchLayoutPreset preset) async {
-    if (_action) return;
+    if (_action || _loading) return;
     OsmiumHaptics.selection();
     final l10n = context.l10n;
-    final canEdit = !preset.builtIn && _local.any((item) => item.id == preset.id);
+    final canEdit = !preset.builtIn;
     final canShare = widget.scope != null && preset.buttons.isNotEmpty;
     final action = await showMiuixModalSheet<_PresetAction>(
       context: context,
@@ -356,6 +490,15 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
                 onTap: () => Navigator.of(ctx).pop(_PresetAction.publish),
               ),
             ],
+            if (canEdit) ...[
+              const MobileDivider(indent: 52),
+              MobileListTile(
+                icon: Icons.delete_outline_rounded,
+                title: l10n.actionDelete,
+                danger: true,
+                onTap: () => Navigator.of(ctx).pop(_PresetAction.delete),
+              ),
+            ],
           ],
         ),
       ),
@@ -366,6 +509,8 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
         await _openWorkspace(preset);
       case _PresetAction.editCopy:
         await _openWorkspace(preset, copy: true);
+      case _PresetAction.delete:
+        await _deleteSavedPreset(preset);
       case _PresetAction.share:
       case _PresetAction.publish:
         await _submit(preset, market: action == _PresetAction.publish);
@@ -378,8 +523,8 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final view = _view;
     final ownPresets = {
-      for (final preset in _cloud) preset.id: preset,
       for (final preset in _local) preset.id: preset,
+      for (final preset in _cloud) preset.id: preset,
     }.values.toList();
 
     const tabViews = <LayoutExchangeView?>[
@@ -512,7 +657,9 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
           Expanded(
             child: RefreshIndicator(
               color: OsmiumColors.brand(isDark),
-              onRefresh: _load,
+              onRefresh: () async {
+                if (!_action) await _load();
+              },
               child: ListView(
                 padding: EdgeInsets.fromLTRB(
                   16,
@@ -530,7 +677,7 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
                       child: MobileListTile(
                         icon: Icons.add_rounded,
                         title: l10n.touchEditorBlank,
-                        enabled: !_action,
+                        enabled: !_action && !_loading,
                         onTap: () => _openWorkspace(null),
                       ),
                     ),
@@ -575,7 +722,7 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
                             MobileListTile(
                               icon: Icons.keyboard_outlined,
                               title: ownPresets[i].name,
-                              enabled: !_action,
+                              enabled: !_action && !_loading,
                               showChevron: false,
                               trailing: Icon(
                                 Icons.more_horiz_rounded,
@@ -615,7 +762,7 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
                                   : (_items[i].description.isEmpty
                                         ? null
                                         : _items[i].description),
-                              enabled: !_action,
+                              enabled: !_action && !_loading,
                               onTap: () => _openItem(view, _items[i].id),
                             ),
                           ],
@@ -657,9 +804,9 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
   }
 }
 
-enum _PresetAction { edit, editCopy, share, publish }
+enum _PresetAction { edit, editCopy, share, publish, delete }
 
-enum _PreviewAction { import, share, editCopy }
+enum _PreviewAction { import, share, editCopy, delete }
 
 class _LayoutPreviewDialog extends StatelessWidget {
   const _LayoutPreviewDialog({required this.view, required this.item});
@@ -728,6 +875,15 @@ class _LayoutPreviewDialog extends StatelessWidget {
                   onPressed: () =>
                       Navigator.pop(context, _PreviewAction.import),
                   colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                ),
+              ),
+            ],
+            if (view == LayoutExchangeView.mine) ...[
+              const SizedBox(width: 8),
+              Expanded(
+                child: MiuixTextButton(
+                  l10n.layoutExchangeDelete,
+                  onPressed: () => Navigator.pop(context, _PreviewAction.delete),
                 ),
               ),
             ],
