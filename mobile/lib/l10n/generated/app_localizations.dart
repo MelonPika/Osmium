@@ -1477,6 +1477,8 @@ abstract class AppLocalizations {
   /// **'Reconnect'**
   String get reconnect;
 
+  String get weakNetworkNotice;
+
   /// No description provided for @failureTitle.
   ///
   /// In en, this message translates to:
@@ -1662,6 +1664,15 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Confirm remote restart'**
   String get confirmRemoteRestart;
+
+  String get remoteUpdate;
+  String confirmRemoteUpdateBody(Object device);
+  String get remoteUpdateStarted;
+  String get remoteUpdateCurrent;
+  String get remoteUpdateBusy;
+  String get remoteUpdateUnavailable;
+  String get remoteUpdateUnconfirmed;
+  String get remoteUpdateFailed;
 
   /// No description provided for @confirmRemoteShutdown.
   ///
@@ -3552,6 +3563,8 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Remote control is disabled on the target device'**
   String get remoteControlIsDisabledOnTheTargetDevice;
+
+  String get incompatibleRemoteVersions;
 
   /// No description provided for @youCanTConnectToThisDeviceItself.
   ///
