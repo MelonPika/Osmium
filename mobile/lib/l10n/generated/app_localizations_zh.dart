@@ -2262,6 +2262,26 @@ class AppLocalizationsZh extends AppLocalizations {
   String get theHostRefusedTheTransfer => '主机拒绝接收';
 
   @override
+  String get transferTimedOut => '传输超时';
+
+  @override
+  String fileTooLarge(int maxMb) {
+    return '文件过大（最大 $maxMb MB）';
+  }
+
+  @override
+  String get couldnTReadSelectedFile => '无法读取所选文件';
+
+  @override
+  String get hostDisabledFileTransfer => '被控端未开启文件传输';
+
+  @override
+  String get receiverFailedToSaveFile => '接收端未能保存文件';
+
+  @override
+  String get grantStorageAccess => '请授予文件访问权限';
+
+  @override
   String get sessionEnded => '会话已结束';
 
   @override

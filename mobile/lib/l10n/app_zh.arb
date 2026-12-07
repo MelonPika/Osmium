@@ -689,6 +689,19 @@
   "jump": "跳",
   "engineIsnTReady": "引擎未就绪",
   "theHostRefusedTheTransfer": "主机拒绝接收",
+  "transferTimedOut": "传输超时",
+  "fileTooLarge": "文件过大（最大 {maxMb} MB）",
+  "@fileTooLarge": {
+    "placeholders": {
+      "maxMb": {
+        "type": "int"
+      }
+    }
+  },
+  "couldnTReadSelectedFile": "无法读取所选文件",
+  "hostDisabledFileTransfer": "被控端未开启文件传输",
+  "receiverFailedToSaveFile": "接收端未能保存文件",
+  "grantStorageAccess": "请授予文件访问权限",
   "sessionEnded": "会话已结束",
   "portMappingSummary": "本机 :{localPort} → {targetAddress}:{targetPort}",
   "touchLayoutLimit": "最多可保存{limit}个方案。",

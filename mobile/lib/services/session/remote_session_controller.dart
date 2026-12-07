@@ -1908,7 +1908,7 @@ class RemoteSessionController extends ChangeNotifier {
     )..listen();
     _auxChannel!.sendFeatureConfig(
       sharedClipboard: _settings.sharedClipboardEnabled,
-      fileTransfer: _settings.fileTransferEnabled,
+      fileTransfer: !_viewOnly && _settings.fileTransferEnabled,
     );
 
     _auxClipSub = _auxChannel!.clipboardTextStream.listen((text) {
@@ -1933,6 +1933,15 @@ class RemoteSessionController extends ChangeNotifier {
 
     _auxProgressSub = _auxChannel!.progressStream.listen((p) {
       _lastTransferProgress = p;
+      if (p.isOutgoing && p.type == AuxTransferType.fileBatch) {
+        if (p.failed) {
+          _emitToast(
+            p.message.isNotEmpty ? p.message : OsmiumI18n.current.failed,
+          );
+        } else if (p.completed) {
+          _emitToast('${p.summaryName} · ${OsmiumI18n.current.completed}');
+        }
+      }
       notifyListeners();
     });
 
@@ -2645,9 +2654,14 @@ class RemoteSessionController extends ChangeNotifier {
     _emitToast(OsmiumI18n.current.sentToTheRemoteClipboard);
   }
 
-  Future<void> sendFile(File file) async {
-    if (_auxChannel == null) return;
-    await _auxChannel!.sendFile(file);
+  Future<bool> sendFile(File file, {String? fileName}) async {
+    if (_auxChannel == null) return false;
+    return _auxChannel!.sendFile(file, fileName: fileName);
+  }
+
+  bool sendFileBytes(Uint8List bytes, String fileName) {
+    if (_auxChannel == null) return false;
+    return _auxChannel!.sendFileBytes(bytes, fileName);
   }
 
   /// Starts one port mapping rule; null means the tunnel is listening.

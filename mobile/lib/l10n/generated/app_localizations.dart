@@ -4190,6 +4190,42 @@ abstract class AppLocalizations {
   /// **'The host refused the transfer'**
   String get theHostRefusedTheTransfer;
 
+  /// No description provided for @transferTimedOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer timed out'**
+  String get transferTimedOut;
+
+  /// No description provided for @fileTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'File is too large (max {maxMb} MB)'**
+  String fileTooLarge(int maxMb);
+
+  /// No description provided for @couldnTReadSelectedFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t read the selected file'**
+  String get couldnTReadSelectedFile;
+
+  /// No description provided for @hostDisabledFileTransfer.
+  ///
+  /// In en, this message translates to:
+  /// **'File transfer is disabled on the host'**
+  String get hostDisabledFileTransfer;
+
+  /// No description provided for @receiverFailedToSaveFile.
+  ///
+  /// In en, this message translates to:
+  /// **'The host couldn\'t save the file'**
+  String get receiverFailedToSaveFile;
+
+  /// No description provided for @grantStorageAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Please grant file access permission'**
+  String get grantStorageAccess;
+
   /// No description provided for @sessionEnded.
   ///
   /// In en, this message translates to:

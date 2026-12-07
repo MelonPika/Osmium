@@ -689,6 +689,19 @@
   "jump": "Jump",
   "engineIsnTReady": "Engine isn't ready",
   "theHostRefusedTheTransfer": "The host refused the transfer",
+  "transferTimedOut": "Transfer timed out",
+  "fileTooLarge": "File is too large (max {maxMb} MB)",
+  "@fileTooLarge": {
+    "placeholders": {
+      "maxMb": {
+        "type": "int"
+      }
+    }
+  },
+  "couldnTReadSelectedFile": "Couldn't read the selected file",
+  "hostDisabledFileTransfer": "File transfer is disabled on the host",
+  "receiverFailedToSaveFile": "The host couldn't save the file",
+  "grantStorageAccess": "Please grant file access permission",
   "sessionEnded": "Session ended",
   "portMappingSummary": "Local :{localPort} → {targetAddress}:{targetPort}",
   "touchLayoutLimit": "You can save up to {limit} layouts.",

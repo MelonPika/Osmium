@@ -2366,6 +2366,26 @@ class AppLocalizationsEn extends AppLocalizations {
   String get theHostRefusedTheTransfer => 'The host refused the transfer';
 
   @override
+  String get transferTimedOut => 'Transfer timed out';
+
+  @override
+  String fileTooLarge(int maxMb) {
+    return 'File is too large (max $maxMb MB)';
+  }
+
+  @override
+  String get couldnTReadSelectedFile => 'Couldn\'t read the selected file';
+
+  @override
+  String get hostDisabledFileTransfer => 'File transfer is disabled on the host';
+
+  @override
+  String get receiverFailedToSaveFile => 'The host couldn\'t save the file';
+
+  @override
+  String get grantStorageAccess => 'Please grant file access permission';
+
+  @override
   String get sessionEnded => 'Session ended';
 
   @override
