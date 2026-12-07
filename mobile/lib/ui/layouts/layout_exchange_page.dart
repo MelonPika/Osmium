@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
+import 'package:osmium_mobile/core/constants/osmium_constants.dart';
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
-import 'package:osmium_mobile/core/models/account_models.dart';
 import 'package:osmium_mobile/core/models/layout_exchange.dart';
 import 'package:osmium_mobile/core/models/touch_key_layout.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
@@ -369,7 +369,7 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
   ) async {
     final scope = widget.scope;
     if (scope == null || revision == null) return l10n.touchLayoutsOffline;
-    final upserts = [if (replacement != null) replacement];
+    final upserts = [?replacement];
     final removes = [if (replacement == null) original.id];
     final account = widget.account;
     var result = await account.saveTouchLayoutChanges(
