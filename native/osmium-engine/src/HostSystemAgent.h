@@ -15,7 +15,8 @@ namespace osmium
         SetDisplayRect = 2,
         InjectPacket = 3,
         ReleaseAllInputs = 4,
-        CaptureSecureDesktop = 5
+        CaptureSecureDesktop = 5,
+        WakeDisplay = 6
     };
 
 #pragma pack(push, 1)
@@ -92,6 +93,7 @@ namespace osmium
 
         static std::wstring GetInputAgentPipeName(DWORD sessionId);
         static bool RequestServiceEnsureInputAgent(DWORD timeoutMs = 2000);
+        static bool WakeDisplay(bool forcePulse = false);
 
     private:
         bool EnsureSoftwareSasPolicyEnabled();
