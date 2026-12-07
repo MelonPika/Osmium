@@ -48,7 +48,8 @@ void ReplyAuth(MobileTransport& transport, int error, const char* message) {
     proto::AuthResponsePayload response{};
     if (!error)
         response.hdr.flags = proto::kPeerCapInputStateSync | proto::kPeerCapP2pUpgrade |
-                             proto::kPeerCapAdaptiveRoute | proto::kPeerCapPersistentRoutes;
+                             proto::kPeerCapAdaptiveRoute | proto::kPeerCapPersistentRoutes |
+                             proto::kPeerCapDirectRecovery;
     response.accepted = error == 0;
     response.errorCode = error;
     std::strncpy(response.message, message, sizeof(response.message) - 1);

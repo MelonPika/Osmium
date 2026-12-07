@@ -20,6 +20,13 @@ namespace osmium
         RestoreForeground = 7
     };
 
+    enum class AgentInputProtocol : uint8_t
+    {
+        Unavailable,
+        Legacy,
+        AtomicClicks
+    };
+
 #pragma pack(push, 1)
     struct AgentInputMsgHeader
     {
@@ -100,6 +107,8 @@ namespace osmium
         static bool IsSystemServiceRunning();
 
         static std::wstring GetInputAgentPipeName(DWORD sessionId);
+        static AgentInputProtocol ProbeInputAgent(HANDLE pipe);
+        static bool WriteInputAgentPipe(HANDLE pipe, const void* data, DWORD size);
         static bool RequestServiceEnsureInputAgent(DWORD timeoutMs = 2000);
         static bool WakeDisplay(bool forcePulse = false);
 

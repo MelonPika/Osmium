@@ -152,6 +152,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
   // Matches the Windows default double-click time.
   static const Duration _doubleTapWindow = Duration(milliseconds: 500);
   static const double _doubleTapSlop = 32.0;
+  static const double _directTapDoubleClickSlop = 2.0;
 
   // The last left tap in direct touch, kept briefly so the next tap can land
   // on the exact same host pixel.
@@ -184,6 +185,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
   Offset _touchLastPos = Offset.zero;
   Offset _touchNorm = Offset.zero;
   bool _touchDownSent = false;
+  bool _touchTapSupported = false;
   bool _touchTravelled = false;
   bool _touchZoomed = false;
   bool _touchPanning = false;
@@ -202,6 +204,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
   // Long enough for the second finger of a pinch to land before the host
   // sees the first.
   static const Duration _touchDownDelay = Duration(milliseconds: 80);
+  static const Duration _touchTapDelay = Duration(milliseconds: 250);
   // The host cancels contacts it has not heard about for 1.5 s.
   static const Duration _touchHeartbeatInterval = Duration(milliseconds: 250);
 
@@ -299,6 +302,10 @@ class TouchControlLayerState extends State<TouchControlLayer>
     if (widget.pinchZoomEnabled != oldWidget.pinchZoomEnabled ||
         widget.controlMode != oldWidget.controlMode) {
       _cancelRemoteContacts();
+      if (_touchPointer != null) {
+        _activePointers.remove(_touchPointer);
+        _touchLift(TouchPhase.cancel);
+      }
     }
     if (widget.controlMode != oldWidget.controlMode) {
       _cancelSingleFingerPending();
@@ -312,7 +319,6 @@ class TouchControlLayerState extends State<TouchControlLayer>
       _setLoupe(_isFineMoving || _dragging);
     }
     if (!widget.pinchZoomEnabled && oldWidget.pinchZoomEnabled) {
-      if (_touchPointer != null) _touchLift(TouchPhase.cancel);
       _cancelSingleFingerPending();
       _resetSingle();
       _multiTapTimer?.cancel();
@@ -718,8 +724,14 @@ class TouchControlLayerState extends State<TouchControlLayer>
         widget.controlMode == ControlMode.directTouch &&
         widget.controller.hostStatus.touchInput &&
         !widget.controller.hostStatus.requiresSecureDesktopInput;
+    if (!widget.pinchZoomEnabled && _touchPointer != null) {
+      _promoteSingleTouchToRemoteContacts();
+    }
     if (_remoteContacts.isNotEmpty ||
-        (_activePointers.isEmpty && nativeTouch && !widget.pinchZoomEnabled)) {
+        (_activePointers.isEmpty &&
+            nativeTouch &&
+            !widget.pinchZoomEnabled &&
+            !widget.controller.hostStatus.touchTap)) {
       if (_remoteContacts.length >= TouchContact.maxContacts) return;
       final usedIds = _remoteContacts.values
           .map((contact) => contact.id)
@@ -1140,23 +1152,37 @@ class TouchControlLayerState extends State<TouchControlLayer>
     _touchHeartbeat = null;
   }
 
+  void _promoteSingleTouchToRemoteContacts() {
+    final pointer = _touchPointer!;
+    _sendTouchDown();
+    _remoteContacts[pointer] = TouchContact(
+      id: 0,
+      phase: TouchPhase.move,
+      x: _touchNorm.dx,
+      y: _touchNorm.dy,
+    );
+    _activePointers.remove(pointer);
+    _resetNativeTouch();
+  }
+
   void _touchDown(PointerDownEvent e, Size viewport) {
     _touchPointer = e.pointer;
     _touchDownAt = e.localPosition;
     _touchLastPos = e.localPosition;
-    final followUp = _followUpNorm(e.localPosition);
+    _touchTapSupported = widget.controller.hostStatus.touchTap;
+    final followUp = _touchTapSupported ? null : _followUpNorm(e.localPosition);
     _touchTapPos = followUp != null ? _lastTapPos! : e.localPosition;
     _touchNorm =
         followUp ??
         _viewportToNorm(e.localPosition, _computeVideoRect(viewport));
     _touchDownSent = false;
     _touchTravelled = false;
-    _touchZoomed = _zoomed;
+    _touchZoomed = widget.pinchZoomEnabled && _zoomed;
     _touchPanning = false;
-    _touchDownTimer = Timer(
-      _touchZoomed ? _holdDelay : _touchDownDelay,
-      _onTouchHoldTimer,
-    );
+    final downDelay = _touchZoomed
+        ? _holdDelay
+        : (_touchTapSupported ? _touchTapDelay : _touchDownDelay);
+    _touchDownTimer = Timer(downDelay, _onTouchHoldTimer);
   }
 
   void _onTouchHoldTimer() {
@@ -1167,8 +1193,6 @@ class TouchControlLayerState extends State<TouchControlLayer>
     _sendTouchDown();
   }
 
-  /// The finger stayed alone long enough, travelled, or lifted: it is the
-  /// host's now.
   void _sendTouchDown() {
     _touchDownTimer?.cancel();
     _touchDownTimer = null;
@@ -1223,26 +1247,48 @@ class TouchControlLayerState extends State<TouchControlLayer>
   }
 
   void _touchLift(TouchPhase phase, {Offset? at, Size? viewport}) {
-    if (phase == TouchPhase.up && !_touchPanning) {
-      _sendTouchDown();
-      if (_touchTravelled && at != null && viewport != null) {
-        _touchNorm = _viewportToNorm(at, _computeVideoRect(viewport));
+    final tap =
+        phase == TouchPhase.up &&
+        !_touchPanning &&
+        !_touchTravelled &&
+        at != null &&
+        (at - _touchDownAt).distance <= _touchSlop;
+    var tapSent = false;
+    if (tap && _touchTapSupported && !_touchDownSent) {
+      final followUp = _followUpNorm(_touchDownAt, slop: _directTapDoubleClickSlop);
+      if (followUp != null) {
+        _touchTapPos = _lastTapPos!;
+        _touchNorm = followUp;
       }
+      tapSent = widget.controller.sendTouchTap(_touchNorm.dx, _touchNorm.dy);
+    } else {
+      if (phase == TouchPhase.up &&
+          !_touchPanning &&
+          (!_touchTapSupported || _touchDownSent)) {
+        _sendTouchDown();
+        if (_touchTravelled && at != null && viewport != null) {
+          _touchNorm = _viewportToNorm(at, _computeVideoRect(viewport));
+        }
+      }
+      if (_touchDownSent) _sendTouch(phase);
     }
-    if (_touchDownSent) _sendTouch(phase);
-    if (phase == TouchPhase.up && !_touchPanning && !_touchTravelled &&
-        at != null && (at - _touchDownAt).distance <= _touchSlop) {
+    if (tap && (!_touchTapSupported || tapSent)) {
       _rememberTap(_touchTapPos, _touchNorm);
       _addRipple(_touchTapPos);
     } else {
       _forgetTap();
     }
+    _resetNativeTouch();
+  }
+
+  void _resetNativeTouch() {
     _touchDownTimer?.cancel();
     _touchDownTimer = null;
     _touchHeartbeat?.cancel();
     _touchHeartbeat = null;
     _touchPointer = null;
     _touchDownSent = false;
+    _touchTapSupported = false;
     _touchMovePending = false;
     _touchZoomed = false;
     _touchPanning = false;
@@ -1258,37 +1304,36 @@ class TouchControlLayerState extends State<TouchControlLayer>
   /// Left or right click: at the finger in direct touch, at the cursor in
   /// precision mode. The ripple is the feedback; no vibration.
   void _click(Size viewport, {required bool right, required Offset at}) {
-    Offset ripplePos;
-    if (widget.controlMode != ControlMode.directTouch) {
+    if (!right && (_precisionDragging || _dragging)) return;
+
+    final Offset position;
+    final Offset ripplePos;
+    if (widget.controlMode == ControlMode.precisionMouse) {
       _discardPrecisionTap();
-      widget.controller.sendAbsoluteMouse(
-        _cursorNorm.value.dx,
-        _cursorNorm.value.dy,
-      );
+      position = _cursorNorm.value;
       ripplePos = _cursorPosition(viewport);
-    } else if (right) {
-      _forgetTap();
-      _pointAt(at, viewport);
-      ripplePos = at;
-    } else if (_lastTapPos != null &&
-        (at - _lastTapPos!).distance <= _doubleTapSlop) {
-      // Windows pairs clicks into a double click only within a few host
-      // pixels, and one phone pixel spans about five, so a follow-up tap
-      // reuses the first tap's exact spot. Triple clicks chain the same way.
-      _sendPointer(_lastTapNorm!);
-      ripplePos = _lastTapPos!;
-      _rememberTap(ripplePos, _lastTapNorm!);
     } else {
-      _rememberTap(at, _pointAt(at, viewport));
-      ripplePos = at;
+      final followUp = right ? null : _followUpNorm(at);
+      position = followUp ?? _viewportToNorm(at, _computeVideoRect(viewport));
+      ripplePos = followUp != null ? _lastTapPos! : at;
+      _cursorNorm.value = position;
+      if (right) {
+        _forgetTap();
+      } else {
+        _rememberTap(ripplePos, position);
+      }
     }
-    widget.controller.sendMouseClick(right ? _rightButton : _leftButton);
+    widget.controller.sendMouseClick(
+      right ? _rightButton : _leftButton,
+      x: position.dx,
+      y: position.dy,
+    );
     _addRipple(ripplePos, rightClick: right);
   }
 
   /// The last tap's host spot when a tap at [pos] can pair with it.
-  Offset? _followUpNorm(Offset pos) =>
-      _lastTapPos != null && (pos - _lastTapPos!).distance <= _doubleTapSlop
+  Offset? _followUpNorm(Offset pos, {double slop = _doubleTapSlop}) =>
+      _lastTapPos != null && (pos - _lastTapPos!).distance <= slop
       ? _lastTapNorm
       : null;
 
@@ -1324,17 +1369,16 @@ class TouchControlLayerState extends State<TouchControlLayer>
   }
 
   void _finishPrecisionTap(Size viewport) {
+    final position = _cursorNorm.value;
     _addRipple(_cursorPosition(viewport));
     if (_tapDragCandidate) {
-      _sendPointer(_cursorNorm.value);
-      widget.controller.sendMouseClick(_leftButton);
-      widget.controller.sendMouseClick(_leftButton);
+      widget.controller.sendMouseClick(_leftButton, x: position.dx, y: position.dy);
+      widget.controller.sendMouseClick(_leftButton, x: position.dx, y: position.dy);
       return;
     }
     _pendingPrecisionTap = Timer(kDoubleTapTimeout, () {
       _pendingPrecisionTap = null;
-      _sendPointer(_cursorNorm.value);
-      widget.controller.sendMouseClick(_leftButton);
+      widget.controller.sendMouseClick(_leftButton, x: position.dx, y: position.dy);
     });
   }
 

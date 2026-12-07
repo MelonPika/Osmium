@@ -1295,6 +1295,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get relayOnly => '仅中转';
 
   @override
+  String get sessionUseRelay => '使用中转';
+
+  @override
+  String get sessionUseRelayHint => '将当前会话切换到中转连接。';
+
+  @override
+  String get sessionRelaySwitching => '正在连接中转';
+
+  @override
+  String get sessionRelaySwitched => '已使用中转';
+
+  @override
+  String get sessionRelaySwitchFailed => '暂时无法切换中转，继续使用当前连接';
+
+  @override
   String get conservativePunching => '保守打洞模式';
 
   @override
@@ -1318,6 +1333,30 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get performanceOverlay => '性能浮窗';
+
+  @override
+  String get networkOsd => '网络状态OSD';
+
+  @override
+  String get networkOsdTitle => '网络状态';
+
+  @override
+  String get networkOsdSize => '网络状态OSD大小';
+
+  @override
+  String get networkOsdSmall => '小';
+
+  @override
+  String get networkOsdMedium => '中';
+
+  @override
+  String get networkOsdLarge => '大';
+
+  @override
+  String networkOsdBitrate(String value) => '码率${value} Mbps';
+
+  @override
+  String networkOsdLoss(String value) => '丢包${value}%';
 
   @override
   String get compact2 => '精简';

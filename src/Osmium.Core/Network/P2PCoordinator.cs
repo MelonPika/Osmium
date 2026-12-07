@@ -107,8 +107,31 @@ public sealed class HostKeyboardStatusDto
     [JsonPropertyName("virtualStatus")] public int VirtualStatus { get; set; }
 }
 
+public enum SessionVirtualDisplayResult
+{
+    Created = 1,
+    Removed = 2,
+    InvalidMode = 3,
+    DriverUnavailable = 4,
+    Failed = 5,
+    Restricted = 6
+}
+
+public sealed class HostSessionVirtualDisplayDto
+{
+    [JsonPropertyName("ready")] public bool Ready { get; set; }
+    [JsonPropertyName("requestId")] public uint RequestId { get; set; }
+    [JsonPropertyName("result")] public SessionVirtualDisplayResult Result { get; set; }
+    [JsonPropertyName("index")] public int Index { get; set; } = -1;
+    [JsonPropertyName("width")] public int Width { get; set; }
+    [JsonPropertyName("height")] public int Height { get; set; }
+    [JsonPropertyName("refreshRate")] public int RefreshRate { get; set; }
+    [JsonPropertyName("streamFailed")] public bool StreamFailed { get; set; }
+}
+
 public sealed class HostSessionStatusDto
 {
+    [JsonPropertyName("sessionVirtualDisplay")] public HostSessionVirtualDisplayDto? SessionVirtualDisplay { get; set; }
     [JsonPropertyName("systemDisplay")] public HostSystemDisplayDto? SystemDisplay { get; set; }
     [JsonPropertyName("keyboard")] public HostKeyboardStatusDto? Keyboard { get; set; }
 
@@ -331,6 +354,8 @@ public sealed class RemoteSessionLaunchArgs
 
     public Func<RelayConnectionInfo?>? GetVideoRelayInfo { get; init; }
     public Func<RelayConnectionInfo?>? GetAudioRelayInfo { get; init; }
+    public Func<Task<bool>>? RequestRelaySwitchAsync { get; init; }
+    public bool RelayOnly { get; init; }
 
     public required string SignalingServerUrl
     {
@@ -710,6 +735,7 @@ public sealed partial class P2PCoordinator : IDisposable
         _signaling.SessionEnded += OnSignalingSessionEnded;
         _signaling.SessionEstablishedReceived += OnSignalingSessionEstablished;
         _signaling.ConnectCooldownUpdated += OnSignalingConnectCooldownUpdated;
+        _account.SessionChanged += RevokeSessionVirtualDisplayOnAccountChange;
     }
 
     public async Task ForceDisconnectAccountDeviceAsync(string targetHostDeviceId)
@@ -1848,11 +1874,11 @@ public sealed partial class P2PCoordinator : IDisposable
                     NativeMethods.Osmium_ConfigureTransportP2pUpgrade(transport, 1, recoveryStunHost,
                         recoveryStunPort, GetEffectiveRelayUpgradeInitialDelayMs(), GetEffectiveRelayUpgradeIntervalMs());
                 }
-                if (transportRoute != 4 && !relayOnly && relayFallbackAllowed)
+                if (transportRoute != 4 && !relayOnly)
                 {
                     clientRecovery = new DirectRelayRecovery(_signaling, _log, sessionId,
                         SignalingClient.NormalizeServerUrl(s.SignalingServerUrl), sessionToken, transport, 1,
-                        GetEffectiveRelayConnectTimeoutMs());
+                        GetEffectiveRelayConnectTimeoutMs(), automatic: relayFallbackAllowed);
                 }
 
                 if (LaunchRemoteSessionAsync != null)
@@ -1885,6 +1911,8 @@ public sealed partial class P2PCoordinator : IDisposable
                         ActiveEndpoint = epSb.ToString(),
                         GetVideoRelayInfo = () => clientRelay?.ConnectionInfo ?? clientRecovery?.ConnectionInfo,
                         GetAudioRelayInfo = () => clientRelay?.ConnectionInfo ?? clientRecovery?.ConnectionInfo,
+                        RequestRelaySwitchAsync = clientRecovery == null ? null : clientRecovery.RequestRelayAsync,
+                        RelayOnly = relayOnly,
                         SignalingServerUrl = sigUrl,
                         SignalingServerHost = sigHost,
                         SignalingServerIp = sigIp,

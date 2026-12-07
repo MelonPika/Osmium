@@ -274,6 +274,13 @@ public struct OsmiumHostStats
     public string PeerEndpoint;
 }
 
+internal enum OsmiumHostAudioMode
+{
+    Disabled = 0,
+    Mixed = 1,
+    Music = 2
+}
+
 [StructLayout(LayoutKind.Sequential, Pack = 8)]
 public struct OsmiumHostConfig
 {
@@ -550,6 +557,10 @@ public static partial class NativeMethods
 
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int Osmium_SetTransportRelayPreference(IntPtr transport, int enabled);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial int Osmium_GetDirectRecoveryState(IntPtr transport);
 
     [LibraryImport(DllName)]
@@ -726,6 +737,15 @@ public static partial class NativeMethods
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial void Osmium_ClientSwitchDisplay(IntPtr clientHandle, int displayIndex);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void Osmium_ClientSetSessionVirtualDisplay(
+        IntPtr clientHandle, uint requestId, int width, int height, int refreshRate);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void Osmium_HostSetSessionVirtualDisplayPermission(IntPtr hostHandle, int allowed);
 
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]

@@ -35,6 +35,11 @@ namespace osmium
         constexpr wchar_t kOneShotSvcName[] = L"OsmiumSasOnceSvc";
         constexpr wchar_t kSysPipeName[] = L"\\\\.\\pipe\\OsmiumSystemAgentPipe";
 
+        constexpr DWORD kInputAgentIoTimeoutMs = 250;
+        constexpr uint8_t kInputAgentClickProbe = 1;
+        constexpr char kInputAgentLegacyReply[] = "OK";
+        constexpr char kInputAgentClickReply[] = "OK:clicks";
+
         using PfnSendSAS = VOID(WINAPI*)(BOOL AsUser);
 
         PfnSendSAS ResolveSendSas()
@@ -324,6 +329,17 @@ namespace osmium
             return success;
         }
 
+        bool CompletePipeIo(HANDLE pipe, OVERLAPPED& operation, DWORD& transferred, DWORD timeoutMs)
+        {
+            if (GetOverlappedResultEx(pipe, &operation, &transferred, timeoutMs, FALSE)) return true;
+            if (GetLastError() != WAIT_TIMEOUT) return false;
+
+            CancelIoEx(pipe, &operation);
+            if (GetOverlappedResult(pipe, &operation, &transferred, TRUE)) return true;
+            SetLastError(ERROR_SEM_TIMEOUT);
+            return false;
+        }
+
         bool WritePipeWithTimeout(HANDLE pipe, const void* buf, DWORD len, DWORD timeoutMs = 2000)
         {
             HANDLE ev = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -332,33 +348,16 @@ namespace osmium
             OVERLAPPED ov{};
             ov.hEvent = ev;
             DWORD written = 0;
-            BOOL ok = WriteFile(pipe, buf, len, &written, &ov);
-            if (ok)
+            bool ok = WriteFile(pipe, buf, len, &written, &ov) != FALSE;
+            if (!ok && GetLastError() == ERROR_IO_PENDING)
             {
-                CloseHandle(ev);
-                return written == len;
+                ok = CompletePipeIo(pipe, ov, written, timeoutMs);
             }
 
-            DWORD err = GetLastError();
-            if (err != ERROR_IO_PENDING)
-            {
-                CloseHandle(ev);
-                return false;
-            }
-
-            bool success = false;
-            if (WaitForSingleObject(ev, timeoutMs) == WAIT_OBJECT_0)
-            {
-                success = GetOverlappedResult(pipe, &ov, &written, FALSE) != FALSE && written == len;
-            }
-            else
-            {
-                CancelIo(pipe);
-                WaitForSingleObject(ev, 500);
-            }
-
+            const DWORD error = ok ? (written == len ? ERROR_SUCCESS : ERROR_WRITE_FAULT) : GetLastError();
             CloseHandle(ev);
-            return success;
+            SetLastError(error);
+            return error == ERROR_SUCCESS;
         }
 
         bool ReadPipeWithTimeout(HANDLE pipe, void* buf, DWORD maxLen, DWORD* outRead, DWORD timeoutMs = 1000)
@@ -1864,7 +1863,16 @@ namespace osmium
                 switch (static_cast<AgentInputOp>(hdr->op))
                 {
                 case AgentInputOp::Ping:
-                    WritePipeWithTimeout(pipe, "OK", 2, 1000);
+                    if (hdr->reserved[0] == kInputAgentClickProbe)
+                    {
+                        clientAlive = WritePipeWithTimeout(pipe, kInputAgentClickReply,
+                                                           sizeof(kInputAgentClickReply) - 1, 1000);
+                    }
+                    else
+                    {
+                        clientAlive = WritePipeWithTimeout(pipe, kInputAgentLegacyReply,
+                                                           sizeof(kInputAgentLegacyReply) - 1, 1000);
+                    }
                     break;
                 case AgentInputOp::SetDisplayRect:
                     if (hdr->payloadLen == sizeof(RECT))
@@ -1967,6 +1975,47 @@ namespace osmium
     std::wstring HostSystemAgent::GetInputAgentPipeName(DWORD sessionId)
     {
         return L"\\\\.\\pipe\\OsmiumInputAgentPipe_" + std::to_wstring(sessionId);
+    }
+
+    AgentInputProtocol HostSystemAgent::ProbeInputAgent(HANDLE pipe)
+    {
+        HANDLE event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (!event) return AgentInputProtocol::Unavailable;
+
+        AgentInputMsgHeader request{};
+        request.magic = kAgentInputMagic;
+        request.op = static_cast<uint8_t>(AgentInputOp::Ping);
+        request.reserved[0] = kInputAgentClickProbe;
+
+        char reply[sizeof(kInputAgentClickReply)]{};
+        DWORD bytesRead = 0;
+        OVERLAPPED operation{};
+        operation.hEvent = event;
+        bool ok = TransactNamedPipe(pipe, &request, sizeof(request), reply, sizeof(reply),
+                                    &bytesRead, &operation) != FALSE;
+        if (!ok && GetLastError() == ERROR_IO_PENDING)
+        {
+            ok = CompletePipeIo(pipe, operation, bytesRead, kInputAgentIoTimeoutMs);
+        }
+        CloseHandle(event);
+        if (!ok) return AgentInputProtocol::Unavailable;
+
+        if (bytesRead == sizeof(kInputAgentClickReply) - 1 &&
+            memcmp(reply, kInputAgentClickReply, bytesRead) == 0)
+        {
+            return AgentInputProtocol::AtomicClicks;
+        }
+        if (bytesRead == sizeof(kInputAgentLegacyReply) - 1 &&
+            memcmp(reply, kInputAgentLegacyReply, bytesRead) == 0)
+        {
+            return AgentInputProtocol::Legacy;
+        }
+        return AgentInputProtocol::Unavailable;
+    }
+
+    bool HostSystemAgent::WriteInputAgentPipe(HANDLE pipe, const void* data, DWORD size)
+    {
+        return WritePipeWithTimeout(pipe, data, size, kInputAgentIoTimeoutMs);
     }
 
     bool HostSystemAgent::RequestServiceEnsureInputAgent(DWORD timeoutMs)

@@ -810,6 +810,10 @@ class HostSessionController extends ChangeNotifier {
       final audioFallback = Completer<RelayFallbackEvent>();
       relaySub = _signaling.relayFallbackStream.listen((event) {
         if (event.sessionId.toUpperCase() != sid) return;
+        if (tunnelReady && event.channel == 'video') {
+          if (request.encrypted) _acceptLiveRelay(event, transport, token, attempt);
+          return;
+        }
         final pending = event.channel == 'audio' ? audioFallback : fallback;
         if (!pending.isCompleted) pending.complete(event);
       });
@@ -1508,6 +1512,10 @@ class HostSessionController extends ChangeNotifier {
         if (event.sessionId.toUpperCase() != sid || event.channel == 'audio') {
           return;
         }
+        if (tunnelReady) {
+          if (request.encrypted) _acceptLiveRelay(event, transport, token, rt);
+          return;
+        }
         if (!fallback.isCompleted) fallback.complete(event);
       });
       final bridge = rt.waitFor(
@@ -1807,6 +1815,28 @@ class HostSessionController extends ChangeNotifier {
     }
   }
 
+  void _acceptLiveRelay(RelayFallbackEvent offer, Pointer<Void> transport,
+      Uint8List token, _ActiveSignal attempt) {
+    if (!attempt.active || attempt.relay != null || offer.unavailable ||
+        offer.routeId.isEmpty || offer.relayToken.isEmpty) {
+      return;
+    }
+    final relay = attempt.relay = _HostRelay(_engine, transport, _signaling);
+    unawaited(() async {
+      var ready = false;
+      try {
+        ready = await relay.follow(_signaling, offer, token, attempt);
+      } on Exception catch (error) {
+        debugPrint('[OsmiumRelay] Host live switch failed: ${error.runtimeType}');
+      } finally {
+        if (!ready && identical(attempt.relay, relay)) {
+          attempt.relay = null;
+          relay.close();
+        }
+      }
+    }());
+  }
+
   @override
   void dispose() {
     _disposed = true;
@@ -1823,6 +1853,8 @@ class HostSessionController extends ChangeNotifier {
 
 abstract class _ActiveSignal {
   bool get active;
+  _HostRelay? get relay;
+  set relay(_HostRelay? value);
   Future<T?> race<T>(Future<T> future, Duration timeout);
 }
 
@@ -1843,6 +1875,7 @@ class _ExtendedDisplayRuntime implements _ActiveSignal {
   bool vddCreated = false;
   bool notifyPeerOnCleanup = true;
   Pointer<Void>? transport;
+  @override
   _HostRelay? relay;
 
   @override
@@ -1877,6 +1910,7 @@ class _HostAttempt implements _ActiveSignal {
   bool lockWindow = false;
   DateTime? streamingSince;
   Pointer<Void>? transport;
+  @override
   _HostRelay? relay;
   Pointer<Void>? audioTransport;
   _HostRelay? audioRelay;

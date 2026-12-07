@@ -53,6 +53,8 @@ class HostSessionStatusDto {
     this.allowPrivacyScreen = false,
     this.privacyScreenActive = false,
     this.touchInput = false,
+    this.touchTap = false,
+    this.mouseClick = false,
     this.extendedDisplay = false,
     this.lastAction = '',
     this.lastActionSeq = 0,
@@ -81,6 +83,8 @@ class HostSessionStatusDto {
   /// The host injects Windows touch input (protocol `InputTouch`); older
   /// hosts only take mouse events.
   final bool touchInput;
+  final bool touchTap;
+  final bool mouseClick;
   final bool extendedDisplay;
   final String lastAction;
   final int lastActionSeq;
@@ -115,6 +119,8 @@ class HostSessionStatusDto {
       allowPrivacyScreen: json['allowPrivacyScreen'] == true,
       privacyScreenActive: json['privacyScreenActive'] == true,
       touchInput: json['touchInput'] == true,
+      touchTap: json['touchTap'] == true,
+      mouseClick: json['mouseClick'] == true,
       extendedDisplay: json['extendedDisplay'] == true,
       lastAction: (json['lastAction'] ?? '').toString(),
       lastActionSeq: (json['lastActionSeq'] as num?)?.toInt() ?? 0,
@@ -168,7 +174,7 @@ class HostTextFocus {
 }
 
 /// Protocol `TouchPhase` order, offset by one on the wire.
-enum TouchPhase { down, move, up, cancel }
+enum TouchPhase { down, move, up, cancel, tap }
 
 /// One finger in an `InputTouch` frame; [x] and [y] are normalized to the
 /// streamed display.

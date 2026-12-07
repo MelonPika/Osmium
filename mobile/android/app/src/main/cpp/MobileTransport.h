@@ -89,6 +89,7 @@ namespace osmium::mobile
             m_VideoReassemblyStalled.store(stalled, std::memory_order_relaxed);
         }
         uint8_t GetPeerCaps() const { return m_PeerCaps.load(std::memory_order_acquire); }
+        int32_t SetRelayPreference(bool enabled);
         void ConfigureP2pUpgrade(
             bool enabled,
             const char* stunHost,
@@ -225,10 +226,11 @@ namespace osmium::mobile
         std::atomic<bool> m_Closed{false};
         std::atomic<bool> m_HostCancelled{false};
         std::atomic<bool> m_Connected{false};
+        std::atomic<bool> m_RelayRebinding{false};
         std::atomic<bool> m_RelayMode{false};
         std::atomic<uint64_t> m_DirectPromotedAt{0};
         uint64_t m_LastStandbyTxMs = 0;
-        uint64_t m_LastStandbyRxMs = 0;
+        std::atomic<uint64_t> m_LastStandbyRxMs{0};
         relaypath::DirectHealth m_DirectHealth;
         relaypath::MediaPathHealth m_MediaPathHealth;
         std::atomic<uint64_t> m_DirectBadSince{0};
@@ -290,6 +292,7 @@ namespace osmium::mobile
         std::mutex m_UpgradeMutex;
         std::condition_variable m_UpgradeCv;
         bool m_UpgradeEnabled = false;
+        bool m_RelayPreferred = false;
         bool m_UpgradeStop = false;
         bool m_UpgradeDeclined = false;
         relaypath::RelayCycleBudget m_RelayCycles;

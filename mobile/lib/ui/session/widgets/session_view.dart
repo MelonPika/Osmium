@@ -18,6 +18,7 @@ import 'package:osmium_mobile/core/theme/osmium_theme.dart';
 import 'package:osmium_mobile/services/session/remote_session_controller.dart';
 import 'package:osmium_mobile/ui/session/widgets/connect_transition_overlay.dart';
 import 'package:osmium_mobile/ui/session/widgets/control_panel_sheet.dart';
+import 'package:osmium_mobile/ui/session/widgets/network_osd.dart';
 import 'package:osmium_mobile/ui/session/widgets/osd_capsule.dart';
 import 'package:osmium_mobile/ui/session/widgets/port_mapping_panel.dart';
 import 'package:osmium_mobile/ui/session/widgets/session_rail.dart';
@@ -409,19 +410,23 @@ class _SessionViewState extends State<SessionView>
           ),
 
           // Draggable OSD telemetry capsule, avoiding the docked rail
-          _DraggableOsd(
-            keyboardBar: _keyboardBar,
-            precisionDockBoundsKey: _precisionDockBoundsKey,
-            rightInset: railRightInset,
-            bottomInset: railBottomInset,
-            onTap: _cycleOsdLevel,
-            child: RepaintBoundary(
-              child: _OsdHost(
-                signals: widget.signals,
-                level: settings.osdLevel,
-              ),
+          if (settings.osdLevel != OsdLevel.off || settings.showNetworkOsd)
+            _DraggableOsd(
+              keyboardBar: _keyboardBar,
+              precisionDockBoundsKey: _precisionDockBoundsKey,
+              rightInset: railRightInset,
+              bottomInset: railBottomInset,
+              onTap: _cycleOsdLevel,
+              performance: settings.osdLevel != OsdLevel.off
+                  ? RepaintBoundary(child: _OsdHost(signals: widget.signals, level: settings.osdLevel))
+                  : null,
+              network: settings.showNetworkOsd
+                  ? RepaintBoundary(
+                      child: NetworkOsd(stats: widget.signals.stats, size: settings.networkOsdSize),
+                    )
+                  : null,
+              networkSize: NetworkOsd.dimensions(settings.networkOsdSize),
             ),
-          ),
 
           if (widget.touchEditing &&
               !widget.touchEditorOpen &&
@@ -580,7 +585,9 @@ class _DraggableOsd extends StatefulWidget {
     required this.rightInset,
     required this.bottomInset,
     required this.onTap,
-    required this.child,
+    required this.performance,
+    required this.network,
+    required this.networkSize,
   });
 
   /// Visible height of the keyboard bar above the system IME.
@@ -589,7 +596,9 @@ class _DraggableOsd extends StatefulWidget {
   final double rightInset;
   final double bottomInset;
   final VoidCallback onTap;
-  final Widget child;
+  final Widget? performance;
+  final Widget? network;
+  final Size networkSize;
 
   @override
   State<_DraggableOsd> createState() => _DraggableOsdState();
@@ -598,6 +607,7 @@ class _DraggableOsd extends StatefulWidget {
 class _DraggableOsdState extends State<_DraggableOsd> {
   // Default top-left placement matching Image 5 telemetry stack.
   static Alignment _alignment = Alignment.topLeft;
+  static Alignment _networkAlignment = Alignment.topLeft;
   final GlobalKey _capsuleKey = GlobalKey();
   final PanGestureRecognizer _overlapPan = PanGestureRecognizer();
 
@@ -614,15 +624,21 @@ class _DraggableOsdState extends State<_DraggableOsd> {
     final freeH = area.maxHeight - size.height;
     // Never park it under the keyboard, or dragging back up hits a dead zone.
     final maxY = freeH > 0 ? (1 - 2 * covered / freeH).clamp(-1.0, 1.0) : 1.0;
+    final anchor = widget.performance != null ? _alignment : _networkAlignment;
     setState(() {
-      _alignment = Alignment(
+      final next = Alignment(
         freeW > 0
-            ? (_alignment.x + d.delta.dx * 2 / freeW).clamp(-1.0, 1.0)
-            : _alignment.x,
+            ? (anchor.x + d.delta.dx * 2 / freeW).clamp(-1.0, 1.0)
+            : anchor.x,
         freeH > 0
-            ? (_alignment.y + d.delta.dy * 2 / freeH).clamp(-1.0, maxY)
-            : _alignment.y,
+            ? (anchor.y + d.delta.dy * 2 / freeH).clamp(-1.0, maxY)
+            : anchor.y,
       );
+      if (widget.performance != null) {
+        _alignment = next;
+      } else {
+        _networkAlignment = next;
+      }
     });
   }
 
@@ -639,32 +655,43 @@ class _DraggableOsdState extends State<_DraggableOsd> {
         padding: EdgeInsets.fromLTRB(pad.left + 8, pad.top + 8, right, bottom),
         child: ValueListenableBuilder<double>(
           valueListenable: widget.keyboardBar,
-          builder: (context, bar, capsule) {
+          builder: (context, bar, _) {
             final keyboard = ime + bar;
             // How far the keyboard (plus a 10dp gap) reaches into the area.
             final covered = keyboard > 0
                 ? math.max(0.0, keyboard + 10 - bottom)
                 : 0.0;
-            return LayoutBuilder(
-              builder: (context, area) => CustomSingleChildLayout(
-                delegate: _OsdLayout(_alignment, covered),
-                child: _OsdDockOverlap(
-                  dockKey: widget.precisionDockBoundsKey,
-                  onPointerDown: (event) {
-                    _overlapPan.onUpdate = (d) => _drag(d, area, covered);
-                    _overlapPan.addPointer(event);
-                  },
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: widget.onTap,
-                    onPanUpdate: (d) => _drag(d, area, covered),
-                    child: capsule,
-                  ),
+            return LayoutBuilder(builder: (context, area) {
+              Widget dragHandle(Widget child, {VoidCallback? onTap}) => _OsdDockOverlap(
+                dockKey: widget.precisionDockBoundsKey,
+                onPointerDown: (event) {
+                  _overlapPan.onUpdate = (d) => _drag(d, area, covered);
+                  _overlapPan.addPointer(event);
+                },
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onTap,
+                  onPanUpdate: (d) => _drag(d, area, covered),
+                  child: KeyedSubtree(key: _capsuleKey, child: child),
                 ),
-              ),
-            );
+              );
+
+              final performance = widget.performance;
+              final network = widget.network;
+              return CustomMultiChildLayout(
+                delegate: _OsdLayout(_alignment, _networkAlignment, covered, widget.networkSize),
+                children: [
+                  if (performance != null)
+                    LayoutId(id: _OsdChild.performance, child: dragHandle(performance, onTap: widget.onTap)),
+                  if (network != null)
+                    LayoutId(
+                      id: _OsdChild.network,
+                      child: performance == null ? dragHandle(network) : IgnorePointer(child: network),
+                    ),
+                ],
+              );
+            });
           },
-          child: KeyedSubtree(key: _capsuleKey, child: widget.child),
         ),
       ),
     );
@@ -718,29 +745,76 @@ class _OsdDockHitBox extends RenderProxyBox {
   }
 }
 
-/// Places the capsule at its [alignment], lifted clear of the bottom
-/// [covered] strip.
-class _OsdLayout extends SingleChildLayoutDelegate {
-  const _OsdLayout(this.alignment, this.covered);
+enum _OsdChild { performance, network }
+enum _OsdSide { right, left, below, above }
 
+class _OsdLayout extends MultiChildLayoutDelegate {
+  _OsdLayout(this.alignment, this.networkAlignment, this.covered, this.networkSize);
   final Alignment alignment;
+  final Alignment networkAlignment;
   final double covered;
+  final Size networkSize;
 
-  @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      constraints.loosen();
-
-  @override
-  Offset getPositionForChild(Size size, Size childSize) {
+  Offset _anchor(Size size, Size childSize, double visibleHeight, Alignment anchor) {
     final freeW = math.max(0.0, size.width - childSize.width);
     final freeH = math.max(0.0, size.height - childSize.height);
-    final top = math.min((alignment.y + 1) / 2 * freeH, freeH - covered);
-    return Offset((alignment.x + 1) / 2 * freeW, math.max(0.0, top));
+    final top = math.min((anchor.y + 1) / 2 * freeH, visibleHeight - childSize.height);
+    return Offset((anchor.x + 1) / 2 * freeW, math.max(0.0, top));
+  }
+
+  @override
+  void performLayout(Size size) {
+    final visibleHeight = math.max(0.0, size.height - covered);
+    Rect? performance;
+    if (hasChild(_OsdChild.performance)) {
+      final dimensions = layoutChild(_OsdChild.performance, BoxConstraints.loose(size));
+      final offset = _anchor(size, dimensions, visibleHeight, alignment);
+      positionChild(_OsdChild.performance, offset);
+      if (!dimensions.isEmpty) performance = offset & dimensions;
+    }
+    if (!hasChild(_OsdChild.network)) return;
+
+    if (performance == null) {
+      final chart = layoutChild(_OsdChild.network, BoxConstraints.loose(Size(size.width, visibleHeight)));
+      positionChild(_OsdChild.network, _anchor(size, chart, visibleHeight, networkAlignment));
+      return;
+    }
+
+    const gap = 8.0;
+    final slots = <(_OsdSide, Size)>[
+      (_OsdSide.right, Size(math.max(0.0, size.width - performance.right - gap), visibleHeight)),
+      (_OsdSide.left, Size(math.max(0.0, performance.left - gap), visibleHeight)),
+      (_OsdSide.below, Size(size.width, math.max(0.0, visibleHeight - performance.bottom - gap))),
+      (_OsdSide.above, Size(size.width, math.max(0.0, performance.top - gap))),
+    ];
+    var bestSlot = slots.first;
+    var bestFit = -1.0;
+    for (final slot in slots) {
+      final fit = math.min(slot.$2.width / networkSize.width, slot.$2.height / networkSize.height);
+      if (fit > bestFit) {
+        bestSlot = slot;
+        bestFit = fit;
+      }
+      if (fit >= 1) break;
+    }
+    final chart = layoutChild(_OsdChild.network, BoxConstraints.loose(bestSlot.$2));
+    final alignedX = performance.left
+        .clamp(0.0, math.max(0.0, size.width - chart.width)).toDouble();
+    final alignedY = performance.top
+        .clamp(0.0, math.max(0.0, visibleHeight - chart.height)).toDouble();
+    final chartOffset = switch (bestSlot.$1) {
+      _OsdSide.right => Offset(performance.right + gap, alignedY),
+      _OsdSide.left => Offset(performance.left - gap - chart.width, alignedY),
+      _OsdSide.below => Offset(alignedX, performance.bottom + gap),
+      _OsdSide.above => Offset(alignedX, performance.top - gap - chart.height),
+    };
+    positionChild(_OsdChild.network, chartOffset);
   }
 
   @override
   bool shouldRelayout(_OsdLayout oldDelegate) =>
-      oldDelegate.alignment != alignment || oldDelegate.covered != covered;
+      oldDelegate.alignment != alignment || oldDelegate.covered != covered ||
+      oldDelegate.networkAlignment != networkAlignment || oldDelegate.networkSize != networkSize;
 }
 
 class _OsdHost extends StatelessWidget {

@@ -147,6 +147,13 @@ typedef struct OsmiumHostStats
     char peerEndpoint[64];
 } OsmiumHostStats;
 
+typedef enum OsmiumHostAudioMode
+{
+    OSMIUM_HOST_AUDIO_DISABLED = 0,
+    OSMIUM_HOST_AUDIO_MIXED = 1,
+    OSMIUM_HOST_AUDIO_MUSIC = 2
+} OsmiumHostAudioMode;
+
 typedef struct OsmiumHostConfig
 {
     int32_t displayIndex;
@@ -303,6 +310,7 @@ OSMIUM_API void Osmium_ConfigureTransportP2pUpgrade(
 
 
 OSMIUM_API int32_t Osmium_GetTransportRoute(void* transport);
+OSMIUM_API int32_t Osmium_SetTransportRelayPreference(void* transport, int32_t enabled);
 OSMIUM_API int32_t Osmium_GetDirectRecoveryState(void* transport);
 
 
@@ -407,6 +415,9 @@ OSMIUM_API void Osmium_ClientSetDisplayMode(void* clientHandle, int32_t mode);
 OSMIUM_API void Osmium_ClientSetViewPan(void* clientHandle, float panX, float panY);
 OSMIUM_API void Osmium_ClientSetViewRotation(void* clientHandle, int32_t quarterTurns);
 OSMIUM_API void Osmium_ClientSwitchDisplay(void* clientHandle, int32_t displayIndex);
+OSMIUM_API void Osmium_ClientSetSessionVirtualDisplay(
+    void* clientHandle, uint32_t requestId, int32_t width, int32_t height, int32_t refreshRate);
+OSMIUM_API void Osmium_HostSetSessionVirtualDisplayPermission(void* hostHandle, int32_t allowed);
 OSMIUM_API void Osmium_ClientSetHostDisplaySetting(void* clientHandle, uint32_t displayToken,
                                                   int32_t displayIndex, int32_t setting, int32_t value);
 OSMIUM_API void Osmium_ClientUpdateVideoParams(

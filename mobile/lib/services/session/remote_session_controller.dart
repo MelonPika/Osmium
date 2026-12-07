@@ -383,6 +383,11 @@ class RemoteSessionController extends ChangeNotifier {
   NativeKeyPair? _keyPair;
 
   CommunityRelayConnection? _videoCommunityRelay;
+  Uint8List? _sessionRelayToken;
+  bool _relayPreferred = false;
+  bool _relaySwitchPending = false;
+  bool get relayPreferred => _relayPreferred;
+  bool get relaySwitchPending => _relaySwitchPending;
   final _relayBound = <int>{};
   WebSocket? _relayWs;
   Timer? _relayPumpTimer;
@@ -1005,26 +1010,7 @@ class RemoteSessionController extends ChangeNotifier {
         final route = allocation;
         final bool relayOk;
         if (route != null && route.routeId.isNotEmpty) {
-          _videoCommunityRelay?.close();
-          final connection = _videoCommunityRelay = CommunityRelayConnection(
-            signaling,
-            (offer, cancelled, lost) => _connectCloudRelay(
-              sessionId: sid,
-              relayPath: offer.relayPath,
-              relayToken: offer.relayToken,
-              sessionToken: sessionToken,
-              aborted: () => aborted() || cancelled(),
-              connectionLost: lost,
-              allocation: offer,
-            ),
-            () {
-              _relayPumpTimer?.cancel();
-              _relaySilenceTimer?.cancel();
-              _videoRelayLocation = '';
-              unawaited(_relayWs?.close());
-            },
-          );
-          relayOk = await connection.start(route);
+          relayOk = await _openCommunityVideoRelay(route, sessionToken, aborted);
         } else {
           relayOk = await _connectCloudRelay(
             sessionId: sid,
@@ -1164,6 +1150,8 @@ class RemoteSessionController extends ChangeNotifier {
         return;
       }
       if (aborted()) return;
+      _sessionRelayToken = sessionToken;
+      _relayPreferred = relayOnly;
       unawaited(
         platformBridge.setVideoFrameRate(
           textureId: surface.textureId,
@@ -1298,6 +1286,113 @@ class RemoteSessionController extends ChangeNotifier {
     return baseUri.replace(path: normalizedPath, queryParameters: query);
   }
 
+  Future<bool> _openCommunityVideoRelay(
+    RelayFallbackEvent route,
+    Uint8List sessionToken,
+    bool Function() aborted, {
+    bool liveSwitch = false,
+  }) async {
+    _videoCommunityRelay?.close();
+    final connection = _videoCommunityRelay = CommunityRelayConnection(
+      signaling,
+      (offer, cancelled, lost) => _connectCloudRelay(
+        sessionId: route.sessionId,
+        relayPath: offer.relayPath,
+        relayToken: offer.relayToken,
+        sessionToken: sessionToken,
+        aborted: () => aborted() || cancelled(),
+        connectionLost: lost,
+        allocation: offer,
+        requirePeerReady: liveSwitch,
+      ),
+      () {
+        _relayPumpTimer?.cancel();
+        _relayPumpTimer = null;
+        _relaySilenceTimer?.cancel();
+        _relaySilenceTimer = null;
+        _videoRelayLocation = '';
+        final socket = _relayWs;
+        _relayWs = null;
+        unawaited(socket?.close());
+      },
+    );
+    final connected = await connection.start(route);
+    if (!connected && identical(_videoCommunityRelay, connection)) {
+      _videoCommunityRelay = null;
+      connection.close();
+    }
+    return connected;
+  }
+
+  Future<void> setRelayPreferred(bool enabled) async {
+    final transport = _transportHandle;
+    final token = _sessionRelayToken;
+    final sid = _sessionId.toUpperCase();
+    if (_relaySwitchPending || _phase != SessionPhase.streaming ||
+        _sessionHandle == null || transport == null || token == null || sid.isEmpty) {
+      return;
+    }
+    final epoch = _connectEpoch;
+    final wasOnRelay = _isVideoOnRelay;
+    bool aborted() => _isStale(epoch) || _transportHandle != transport || _sessionHandle == null;
+    _relaySwitchPending = true;
+    notifyListeners();
+    var switched = false;
+    StreamSubscription<RelayFallbackEvent>? subscription;
+    try {
+      final state = engine.setTransportRelayPreference(transport, enabled);
+      switched = enabled ? state == 4 : state != 0;
+      if (enabled && !switched && (state == 1 || _relayWs != null)) {
+        _emitToast(OsmiumI18n.current.sessionRelaySwitching);
+        if (_videoCommunityRelay != null || _relayWs != null) {
+          for (var attempt = 0; attempt < 12 && !aborted() && !switched; ++attempt) {
+            await Future<void>.delayed(const Duration(milliseconds: 250));
+            if (!aborted()) switched = engine.setTransportRelayPreference(transport, true) == 4;
+          }
+        } else {
+          final ready = await signaling.ensureConnectedAndResponsive(timeout: const Duration(seconds: 5));
+          if (!ready || aborted()) return;
+          final offer = Completer<RelayFallbackEvent>();
+          subscription = signaling.relayFallbackStream.listen((route) {
+            if (route.sessionId.toUpperCase() == sid && route.channel == 'video' && !offer.isCompleted) {
+              offer.complete(route);
+            }
+          });
+          final pendingRoute = signaling.waitForRelayAllocation(
+            offer.future, sessionId: sid, channel: 'video', cancelled: aborted,
+          );
+          signaling.sendRelayFallback(sessionId: sid);
+          final route = await pendingRoute;
+          if (!aborted() && !route.unavailable && route.routeId.isNotEmpty && route.relayToken.isNotEmpty) {
+            switched = await _openCommunityVideoRelay(route, token, aborted, liveSwitch: true);
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('[OsmiumRelay] Live switch failed: ${e.runtimeType}');
+    } finally {
+      if (subscription != null) unawaited(subscription.cancel());
+      if (!aborted()) {
+        if (enabled && !switched) {
+          switched = _isVideoOnRelay;
+          if (!switched) engine.setTransportRelayPreference(transport, false);
+        }
+        if (switched) {
+          _relayPreferred = enabled;
+          if (enabled && !wasOnRelay) {
+            _watchVideoRoute(epoch, transport);
+            engine.requestIdr(_sessionHandle);
+          }
+        }
+        _relaySwitchPending = false;
+        if (enabled) {
+          _emitToast(switched ? OsmiumI18n.current.sessionRelaySwitched : OsmiumI18n.current.sessionRelaySwitchFailed);
+        }
+        notifyListeners();
+      }
+    }
+  }
+
   Future<bool> _connectCloudRelay({
     required String sessionId,
     required String relayPath,
@@ -1306,6 +1401,7 @@ class RemoteSessionController extends ChangeNotifier {
     required bool Function() aborted,
     void Function(String reason)? connectionLost,
     RelayFallbackEvent? allocation,
+    bool requirePeerReady = false,
   }) async {
     Uri? relayUri;
     WebSocket? opened;
@@ -1336,7 +1432,7 @@ class RemoteSessionController extends ChangeNotifier {
       }
 
       bool bindNative() {
-        if (!_relayBound.contains(transportAddr) &&
+        if ((!_relayBound.contains(transportAddr) || (requirePeerReady && !_isVideoOnRelay)) &&
             !engine.enableRelay(
               transport: transport,
               sessionToken16: sessionToken,
@@ -1425,6 +1521,7 @@ class RemoteSessionController extends ChangeNotifier {
       final ready = await peerReady.future.timeout(
         const Duration(seconds: 12),
         onTimeout: () {
+          if (requirePeerReady) return false;
           // The peer has not joined the route yet — usually because the host is
           // still finishing its own direct attempts, which on a long-RTT link
           // easily exceeds this window. Dropping the route here is what broke
@@ -2046,8 +2143,18 @@ class RemoteSessionController extends ChangeNotifier {
     engine.sendMouseButton(_sessionHandle, button: button, isDown: isDown);
   }
 
-  void sendMouseClick(int button) {
+  void sendMouseClick(int button, {double? x, double? y}) {
     if (_viewOnly || _sessionHandle == null) return;
+    _finishMouseClick(button);
+    if (_hostStatus.mouseClick &&
+        engine.sendMouseClick(_sessionHandle, button: button, x: x, y: y)) {
+      return;
+    }
+
+    if (x != null && y != null) {
+      if (button == 1 && sendTouchTap(x, y)) return;
+      sendAbsoluteMouse(x, y);
+    }
     sendMouseButton(button, true);
     _pendingMouseClicks[button] = Timer(
       const Duration(milliseconds: 24),
@@ -2075,6 +2182,17 @@ class RemoteSessionController extends ChangeNotifier {
     if (_viewOnly || _sessionHandle == null) return;
     _touchSeq = (_touchSeq + 1) & 0xFFFF;
     engine.sendTouch(_sessionHandle, seq: _touchSeq, contacts: contacts);
+  }
+
+  bool sendTouchTap(double x, double y) {
+    if (_viewOnly ||
+        _sessionHandle == null ||
+        !_hostStatus.touchTap ||
+        _hostStatus.requiresSecureDesktopInput) {
+      return false;
+    }
+    sendTouch([TouchContact(id: 0, phase: TouchPhase.tap, x: x, y: y)]);
+    return true;
   }
 
   void sendKey(WinKeySpec key, bool isDown) {
@@ -2449,6 +2567,9 @@ class RemoteSessionController extends ChangeNotifier {
     _statsTimer = null;
     _videoCommunityRelay?.close();
     _videoCommunityRelay = null;
+    _sessionRelayToken = null;
+    _relayPreferred = false;
+    _relaySwitchPending = false;
     _relayBound.clear();
     _relayPumpTimer?.cancel();
     _relayPumpTimer = null;

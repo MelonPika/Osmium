@@ -124,6 +124,7 @@ OSMIUM_MOBILE_API void OsmiumMobile_ConfigureTransportP2pUpgrade(
     int32_t initialDelayMs,
     int32_t intervalMs);
 
+OSMIUM_MOBILE_API int32_t OsmiumMobile_SetTransportRelayPreference(void* transport, int32_t enabled);
 OSMIUM_MOBILE_API int32_t OsmiumMobile_GetTransportRoute(
     void* transport);
 
@@ -245,6 +246,13 @@ OSMIUM_MOBILE_API void OsmiumMobile_SendMouseButton(
     void* session,
     uint8_t button,
     int32_t isDown);
+
+OSMIUM_MOBILE_API void OsmiumMobile_SendMouseClick(
+    void* session,
+    uint8_t button,
+    int32_t hasPosition,
+    float x,
+    float y);
 
 OSMIUM_MOBILE_API void OsmiumMobile_SendMouseWheel(
     void* session,

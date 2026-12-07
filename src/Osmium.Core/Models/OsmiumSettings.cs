@@ -102,6 +102,13 @@ public enum OsdDetailLevel
     Detailed = 2
 }
 
+public enum NetworkOsdSize
+{
+    Small,
+    Medium,
+    Large
+}
+
 public enum RemoteMouseMode
 {
     ControllerMouse = 0,
@@ -619,6 +626,10 @@ public sealed class OsmiumSettings
         get;
         set;
     } = OsdDetailLevel.Standard;
+
+    public bool ShowNetworkOsd { get; set; }
+
+    public NetworkOsdSize NetworkOsdSize { get; set; } = NetworkOsdSize.Medium;
 
     public int ClientScalePercent
     {

@@ -42,7 +42,7 @@ namespace osmium
 
         void SetVirtualDevices(UsbIpVirtualDevices* virtualDevices) { m_VirtualDevices = virtualDevices; }
 
-        bool Start(EncodedAudioCallback callback);
+        bool Start(EncodedAudioCallback callback, bool musicProfile);
         void RequestStop() { m_StopFlag.store(true, std::memory_order_release); }
         void Stop();
 

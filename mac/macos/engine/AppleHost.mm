@@ -345,7 +345,8 @@ bool SameTag(const uint8_t* a, const uint8_t* b) {
 
 void ReplyAuth(MobileTransport& t, bool accept) {
     proto::AuthResponsePayload response{};
-    response.hdr.flags = accept ? (proto::kPeerCapInputStateSync | proto::kPeerCapP2pUpgrade | proto::kPeerCapAdaptiveRoute | proto::kPeerCapPersistentRoutes) : 0;
+    response.hdr.flags = accept ? (proto::kPeerCapInputStateSync | proto::kPeerCapP2pUpgrade |
+        proto::kPeerCapAdaptiveRoute | proto::kPeerCapPersistentRoutes | proto::kPeerCapDirectRecovery) : 0;
     response.accepted = accept;
     response.errorCode = accept ? 0 : 403;
     std::strcpy(response.message, accept ? "Authenticated" : "Invalid remote access code");

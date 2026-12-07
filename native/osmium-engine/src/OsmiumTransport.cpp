@@ -3929,6 +3929,39 @@ namespace osmium
             (GetPeerCaps() & (proto::kPeerCapDirectRecovery | proto::kPeerCapPersistentRoutes)) != 0;
     }
 
+    int32_t OsmiumTransport::SetRelayPreference(bool enabled)
+    {
+        if (m_Closed.load(std::memory_order_acquire) || !m_Connected.load(std::memory_order_acquire)) return 0;
+        uint8_t sessionToken[16]{};
+        {
+            std::lock_guard<std::mutex> lock(m_UpgradeMutex);
+            m_RelayPreferred = enabled;
+            if (enabled) std::memcpy(sessionToken, m_SessionToken, sizeof(sessionToken));
+            if (enabled && m_RelayMode.load(std::memory_order_acquire) && m_ActiveUpgradeProbe)
+                m_ActiveUpgradeProbe->m_ProbeCancelled.store(true, std::memory_order_release);
+        }
+        m_UpgradeCv.notify_all();
+        if (!enabled)
+        {
+            MaybeStartUpgradeLoop();
+            return GetTransportRoute();
+        }
+
+        if (!m_RelayMode.load(std::memory_order_acquire) && m_DirectPromotedAt.load(std::memory_order_acquire) != 0)
+        {
+            const auto standbyRx = m_LastStandbyRxMs.load(std::memory_order_acquire);
+            if (standbyRx != 0 && NowMillis() - standbyRx < relaypath::kStandbyFreshMs)
+            {
+                const auto epoch = m_RelayEpoch.load(std::memory_order_acquire);
+                if (SendUpgradeControl(proto::P2pUpgradeOp::ReturnToRelay, epoch, sessionToken, "", true))
+                    ReturnToRelay(epoch);
+            }
+        }
+        if (m_RelayMode.load(std::memory_order_acquire)) return static_cast<int32_t>(TransportRoute::CloudRelay);
+        return m_EncryptionEnabled.load(std::memory_order_acquire) &&
+            (GetPeerCaps() & proto::kPeerCapDirectRecovery) != 0 ? 1 : 0;
+    }
+
     void OsmiumTransport::MaybeStartUpgradeLoop()
     {
         if (m_Closed.load(std::memory_order_acquire)) return;
@@ -3937,7 +3970,8 @@ namespace osmium
         if ((GetPeerCaps() & proto::kPeerCapAdaptiveRoute) == 0) return;
 
         std::lock_guard<std::mutex> lock(m_UpgradeMutex);
-        if (!m_UpgradeEnabled || m_UpgradeStop || m_UpgradeDeclined || m_UpgradeThread.joinable()) return;
+        if (!m_UpgradeEnabled || m_UpgradeStop || m_UpgradeDeclined ||
+            (m_RelayPreferred && m_RelayMode.load(std::memory_order_acquire)) || m_UpgradeThread.joinable()) return;
         m_UpgradeThread = std::thread(&OsmiumTransport::ClientUpgradeLoop, this);
     }
 
@@ -4241,6 +4275,7 @@ namespace osmium
     {
         std::lock_guard<std::mutex> lock(m_UpgradeMutex);
         if (m_UpgradeDeclined || m_UpgradeStop || m_Closed.load(std::memory_order_acquire) ||
+            (m_RelayPreferred && fromRoute == static_cast<int32_t>(TransportRoute::CloudRelay)) ||
             GetTransportRoute() != fromRoute || (!UsesPersistentRoutes() && probe.GetTransportRoute() == fromRoute))
         {
             return false;
@@ -4398,7 +4433,8 @@ namespace osmium
                 {
                     return;
                 }
-                if (!m_UpgradeEnabled || m_UpgradeDeclined || (GetPeerCaps() & proto::kPeerCapAdaptiveRoute) == 0)
+                if (!m_UpgradeEnabled || m_UpgradeDeclined || (fromRelay && m_RelayPreferred) ||
+                    (GetPeerCaps() & proto::kPeerCapAdaptiveRoute) == 0)
                 {
                     stunPort = 0xFFFF;
                 }
@@ -4516,6 +4552,12 @@ namespace osmium
             int32_t waitMs = 0;
             {
                 std::unique_lock<std::mutex> lock(m_UpgradeMutex);
+                m_UpgradeCv.wait(lock, [this]
+                {
+                    return !m_RelayPreferred || !m_RelayMode.load(std::memory_order_acquire) ||
+                        m_UpgradeStop || m_UpgradeDeclined || m_Closed.load(std::memory_order_acquire);
+                });
+                if (m_UpgradeStop || m_UpgradeDeclined || m_Closed.load(std::memory_order_acquire)) break;
                 fromRoute = GetTransportRoute();
                 fromRelay = fromRoute == static_cast<int32_t>(TransportRoute::CloudRelay);
                 const bool firstOnRoute = fromRoute != previousRoute;
@@ -4528,6 +4570,7 @@ namespace osmium
                 auto stopped = [this, fromRoute]
                 {
                     return m_UpgradeStop || m_UpgradeDeclined || m_Closed.load(std::memory_order_acquire) ||
+                        (m_RelayPreferred && fromRoute == static_cast<int32_t>(TransportRoute::CloudRelay)) ||
                         GetTransportRoute() != fromRoute;
                 };
                 m_UpgradeCv.wait_for(lock, std::chrono::milliseconds(waitMs), [&]
@@ -4537,6 +4580,8 @@ namespace osmium
                 });
                 if (stopped())
                 {
+                    if (fromRelay && m_RelayPreferred && !m_UpgradeStop && !m_UpgradeDeclined && !m_Closed.load())
+                        continue;
                     if (!persistent || m_UpgradeStop || m_UpgradeDeclined || m_Closed.load()) break;
                     continue;
                 }

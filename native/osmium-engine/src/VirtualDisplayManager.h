@@ -26,9 +26,10 @@ namespace osmium
             int refreshHz,
             int physicalWidthMm,
             int physicalHeightMm,
-            OsmiumVirtualDisplayInfo& outInfo);
+            OsmiumVirtualDisplayInfo& outInfo,
+            bool preserveTopology = false);
 
-        bool UnplugDisplay(uint32_t slotId);
+        bool UnplugDisplay(uint32_t slotId, bool releaseOnFailure = true);
         void UnplugAll();
 
     private:
@@ -46,8 +47,11 @@ namespace osmium
             int width,
             int height,
             int refreshHz,
-            OsmiumVirtualDisplayInfo& outInfo);
+            OsmiumVirtualDisplayInfo& outInfo,
+            bool preserveTopology);
 
+        bool UnplugDisplayLocked(uint32_t slotId, bool releaseOnFailure);
+        std::mutex m_TopologyMutex;
         std::mutex m_Mutex;
         std::set<uint32_t> m_ActiveSlots;
         std::atomic<bool> m_HeartbeatStop{false};

@@ -292,36 +292,60 @@ public sealed partial class RemoteSessionWindow : Window
         UpdateMouseModeStatusLabel();
     }
 
+    private const int NetworkSampleTimeoutMs = 2_000;
+    private const int NetworkWarningWindowMs = 4_000;
+    private const int NetworkRecoveryMs = 6_000;
+    private readonly Queue<long> _poorNetworkSamples = new();
     private bool _linkInterrupted;
     private long _linkInterruptedSince;
     private bool _weakNetwork;
-    private long _weakNetworkChangeSince;
+    private long _lastPoorNetworkTick;
     private long _lastNetworkQualityTick;
+    private double _networkBaselineRttMs;
 
-    private void ObserveNetworkQuality(in OsmiumClientStats stats, bool routeChanged)
+    private void ObserveNetworkQuality(in OsmiumClientStats stats, long sampleTick, bool routeChanged)
     {
-        long now = Environment.TickCount64;
-        if (routeChanged || _linkInterrupted || now - _lastNetworkQualityTick > 1500)
+        if (sampleTick <= _lastNetworkQualityTick) return;
+        long sampleInterval = sampleTick - _lastNetworkQualityTick;
+        if (routeChanged || _linkInterrupted || sampleInterval > NetworkSampleTimeoutMs)
+        {
+            _poorNetworkSamples.Clear();
+            _weakNetwork = false;
+            _lastPoorNetworkTick = 0;
+            _lastNetworkQualityTick = 0;
+            _networkBaselineRttMs = 0;
+            sampleInterval = 0;
+        }
+        if (_linkInterrupted || (stats.RttMs == 0 && stats.ReceivedPackets == 0 && stats.LinkSilentMs == 0)) return;
+        _lastNetworkQualityTick = sampleTick;
+
+        double rttMs = stats.RttMs;
+        bool latencySpike = false;
+        if (rttMs > 0)
+        {
+            if (_networkBaselineRttMs == 0 || rttMs < _networkBaselineRttMs)
+                _networkBaselineRttMs = rttMs;
+            else
+                _networkBaselineRttMs = Math.Min(rttMs, _networkBaselineRttMs + sampleInterval * 0.002);
+            latencySpike = rttMs - _networkBaselineRttMs >= Math.Max(35, _networkBaselineRttMs * 0.5);
+        }
+
+        while (_poorNetworkSamples.TryPeek(out long tick) && sampleTick - tick > NetworkWarningWindowMs)
+            _poorNetworkSamples.Dequeue();
+
+        bool poorQuality = latencySpike || rttMs >= 150 || stats.PacketLossPercent >= 3.0 ||
+            (rttMs >= 100 && stats.PacketLossPercent >= 2.0) || stats.LinkSilentMs >= 600;
+        if (poorQuality)
+        {
+            _lastPoorNetworkTick = sampleTick;
+            _poorNetworkSamples.Enqueue(sampleTick);
+            if (_poorNetworkSamples.Count >= 3 || stats.LinkSilentMs >= 1000)
+                _weakNetwork = true;
+        }
+        else if (_weakNetwork && sampleTick - _lastPoorNetworkTick >= NetworkRecoveryMs)
         {
             _weakNetwork = false;
-            _weakNetworkChangeSince = 0;
         }
-        _lastNetworkQualityTick = now;
-        if (!_firstVideoFrameSeen || _linkInterrupted || (stats.RttMs == 0 && stats.ReceivedPackets == 0)) return;
-
-        bool shouldChange = _weakNetwork
-            ? stats.RttMs < 120 && stats.PacketLossPercent < 2.0
-            : stats.RttMs >= 150 || stats.PacketLossPercent >= 4.0 ||
-              (stats.RttMs >= 100 && stats.PacketLossPercent >= 2.0);
-        if (!shouldChange)
-        {
-            _weakNetworkChangeSince = 0;
-            return;
-        }
-        if (_weakNetworkChangeSince == 0) _weakNetworkChangeSince = now;
-        if (now - _weakNetworkChangeSince < (_weakNetwork ? 6000 : 4000)) return;
-        _weakNetwork = !_weakNetwork;
-        _weakNetworkChangeSince = 0;
     }
 
 
@@ -359,6 +383,66 @@ public sealed partial class RemoteSessionWindow : Window
     }
 
     private bool _topToastHiding;
+    private bool _relayPreferred;
+    private bool _relaySwitchPending;
+
+    private async void UseRelayMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        bool preferRelay = UseRelayMenuItem.IsChecked;
+        UseRelayMenuItem.IsChecked = _relayPreferred;
+        if (_isClosed || _remoteSessionEnded || _relaySwitchPending) return;
+
+        _relaySwitchPending = true;
+        UseRelayMenuItem.IsEnabled = false;
+        UseRelayMenuItem.Text = LocalizationService.GetString("Session_RelaySwitching");
+        bool applied = false;
+        try
+        {
+            int state = NativeMethods.Osmium_SetTransportRelayPreference(_launchArgs.Transport, preferRelay ? 1 : 0);
+            if (preferRelay && state != 4 && _launchArgs.GetVideoRelayInfo?.Invoke() != null)
+            {
+                ShowTopToast(UseRelayMenuItem.Text, persistent: true);
+                for (int attempt = 0; attempt < 12 && state != 4; ++attempt)
+                {
+                    await Task.Delay(250);
+                    if (_isClosed || _remoteSessionEnded) return;
+                    state = NativeMethods.Osmium_SetTransportRelayPreference(_launchArgs.Transport, 1);
+                }
+                applied = state == 4;
+            }
+            else if (preferRelay && state == 1 && _launchArgs.RequestRelaySwitchAsync is { } request)
+            {
+                ShowTopToast(UseRelayMenuItem.Text, persistent: true);
+                applied = await request();
+            }
+            else
+            {
+                applied = preferRelay ? state == 4 : state != 0;
+            }
+            if (_isClosed || _remoteSessionEnded) return;
+            if (preferRelay)
+            {
+                applied = NativeMethods.Osmium_GetTransportRoute(_launchArgs.Transport) == 4;
+                if (!applied) NativeMethods.Osmium_SetTransportRelayPreference(_launchArgs.Transport, 0);
+            }
+        }
+        catch (EntryPointNotFoundException)
+        {
+        }
+        finally
+        {
+            _relaySwitchPending = false;
+            if (!_isClosed && !_remoteSessionEnded)
+            {
+                if (applied) _relayPreferred = preferRelay;
+                UseRelayMenuItem.IsChecked = _relayPreferred;
+                UseRelayMenuItem.IsEnabled = true;
+                UseRelayMenuItem.Text = LocalizationService.GetString("Session_UseRelay");
+                if (preferRelay)
+                    ShowTopToast(LocalizationService.GetString(applied ? "Session_RelaySwitched" : "Session_RelaySwitchFailed"));
+            }
+        }
+    }
 
     private void ShowTopToast(string text) => ShowTopToast(text, persistent: false);
 
@@ -466,6 +550,7 @@ public sealed partial class RemoteSessionWindow : Window
     private void UiTimer_Tick(DispatcherQueueTimer sender, object args)
     {
         if (_isClosed) return;
+        CheckSessionVirtualDisplayRequestTimeout();
         bool isOurFgNow = _hwnd != IntPtr.Zero && IsSessionWindowForeground(out _);
         if (_isWindowFocused != isOurFgNow)
         {
@@ -490,8 +575,9 @@ public sealed partial class RemoteSessionWindow : Window
     private void UpdateOsdDisplay()
     {
         var s = _latestStats;
-        WeakNetworkBanner.Visibility = _weakNetwork && !_remoteSessionEnded && !_linkInterrupted &&
-            Environment.TickCount64 - _lastNetworkQualityTick <= 1500 && TopToastBanner.Visibility != Visibility.Visible
+        WeakNetworkBanner.Visibility = App.Engine.SettingsService.Settings.ShowConnectionWarnings &&
+            _weakNetwork && !_remoteSessionEnded && !_linkInterrupted &&
+            Environment.TickCount64 - _lastNetworkQualityTick <= NetworkSampleTimeoutMs
             ? Visibility.Visible
             : Visibility.Collapsed;
         int route = s.TransportRoute > 0 ? s.TransportRoute : _launchArgs.TransportRoute;
@@ -685,6 +771,7 @@ public sealed partial class RemoteSessionWindow : Window
             ? Visibility.Visible
             : Visibility.Collapsed;
         UpdateOsdDisplay();
+        LayoutNetworkOsd();
     }
 
     private void DisplayTabSwitch_Click(object sender, RoutedEventArgs e)
@@ -707,6 +794,7 @@ public sealed partial class RemoteSessionWindow : Window
     {
         if (_clientHandle == IntPtr.Zero || _isClosed || _remoteSessionEnded) return;
         bool changed = _hostStatus.ActiveDisplayIndex != idx;
+        bool wasViewingVirtualDisplay = IsViewingSessionVirtualDisplay;
         _pendingDisplaySwitchIndex = idx;
         _lastDisplaySwitchTickMs = Environment.TickCount64;
         _smartMouseStatus = null;
@@ -717,8 +805,10 @@ public sealed partial class RemoteSessionWindow : Window
         }
         NativeMethods.Osmium_ClientSwitchDisplay(_clientHandle, idx);
         _hostStatus.ActiveDisplayIndex = idx;
+        if (wasViewingVirtualDisplay != IsViewingSessionVirtualDisplay && _autoAdjustBitrate)
+            SendUpdatedVideoParams();
         UpdateTabSelectionStyles();
-        if (_displayIndex != idx)
+        if (_displayIndex != idx && _hostStatus.SessionVirtualDisplay?.Index != idx)
         {
             _displayIndex = idx;
             SaveSessionProfile();
@@ -1237,6 +1327,9 @@ public sealed partial class RemoteSessionWindow : Window
 
     private void SessionMenuFlyout_Opened(object? sender, object e)
     {
+        UpdateNetworkOsdMenu();
+        UseRelayMenuItem.IsChecked = _relayPreferred;
+        UseRelayMenuItem.IsEnabled = !_relaySwitchPending;
         ShellAssistanceMenuItem.IsEnabled = PortMapping != null;
         CtrlAltDelMenuItem.Text = LocalizationService.GetString("Session_CtrlAltDel");
         ShellAssistanceMenuItem.Text = LocalizationService.GetString("Shell_MenuAction");

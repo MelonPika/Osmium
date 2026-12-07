@@ -24,6 +24,12 @@ namespace osmium
             return a.LowPart == b.LowPart && a.HighPart == b.HighPart;
         }
 
+        bool SharesSource(const DISPLAYCONFIG_PATH_INFO& first, const DISPLAYCONFIG_PATH_INFO& second)
+        {
+            return first.sourceInfo.id == second.sourceInfo.id &&
+                LuidsEqual(first.sourceInfo.adapterId, second.sourceInfo.adapterId);
+        }
+
         bool QuerySourceGdiName(LUID adapterId, UINT32 sourceId, std::wstring& outName)
         {
             DISPLAYCONFIG_SOURCE_DEVICE_NAME srcName{};
@@ -43,7 +49,8 @@ namespace osmium
             LUID adapterLuid,
             UINT targetId,
             DISPLAYCONFIG_PATH_INFO& outPath,
-            std::wstring& outGdiName)
+            std::wstring& outGdiName,
+            bool requireIndependentSource)
         {
             UINT32 numPaths = 0, numModes = 0;
             if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &numPaths, &numModes) != ERROR_SUCCESS || numPaths == 0)
@@ -62,6 +69,9 @@ namespace osmium
                     paths[i].targetInfo.id == targetId &&
                     (paths[i].flags & DISPLAYCONFIG_PATH_ACTIVE) != 0)
                 {
+                    if (requireIndependentSource && std::any_of(paths.begin(), paths.begin() + numPaths,
+                        [&](const auto& other) { return &other != &paths[i] && SharesSource(paths[i], other); }))
+                        return false;
                     if (QuerySourceGdiName(paths[i].sourceInfo.adapterId, paths[i].sourceInfo.id, outGdiName))
                     {
                         outPath = paths[i];
@@ -72,7 +82,8 @@ namespace osmium
             return false;
         }
 
-        bool TryExtendWithTarget(LUID adapterLuid, UINT targetId, int width, int height, int refreshHz)
+        bool TryExtendWithTarget(LUID adapterLuid, UINT targetId, int width, int height, int refreshHz,
+                                 bool preserveTopology)
         {
             UINT32 allPathCount = 0, allModeCount = 0;
             if (GetDisplayConfigBufferSizes(QDC_ALL_PATHS, &allPathCount, &allModeCount) != ERROR_SUCCESS || allPathCount == 0)
@@ -98,13 +109,20 @@ namespace osmium
             {
                 return false;
             }
+            allPaths.resize(allPathCount);
+            activePaths.resize(activePathCount);
+            activeModes.resize(activeModeCount);
 
-            for (const auto& p : activePaths)
+            const auto target = std::find_if(activePaths.begin(), activePaths.end(), [&](const auto& path)
             {
-                if (LuidsEqual(p.targetInfo.adapterId, adapterLuid) && p.targetInfo.id == targetId)
-                {
+                return LuidsEqual(path.targetInfo.adapterId, adapterLuid) && path.targetInfo.id == targetId;
+            });
+            if (target != activePaths.end())
+            {
+                if (!preserveTopology || std::none_of(activePaths.begin(), activePaths.end(),
+                    [&](const auto& other) { return &other != &*target && SharesSource(*target, other); }))
                     return true;
-                }
+                activePaths.erase(target);
             }
 
             auto isSourceUsed = [&](LUID srcAdapter, UINT32 srcId) -> bool
@@ -172,23 +190,27 @@ namespace osmium
             activeModes.push_back(newSrcMode);
             activePaths.push_back(newPath);
 
+            const UINT32 flags = SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG |
+                (preserveTopology ? 0 : SDC_ALLOW_CHANGES | SDC_SAVE_TO_DATABASE);
             LONG rc = SetDisplayConfig(
                 static_cast<UINT32>(activePaths.size()),
                 activePaths.data(),
                 static_cast<UINT32>(activeModes.size()),
                 activeModes.data(),
-                SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES | SDC_SAVE_TO_DATABASE);
+                flags);
             if (rc == ERROR_SUCCESS)
             {
                 return true;
             }
+            if (preserveTopology) return false;
 
             OSM_LOG_WARN("SetDisplayConfig explicit extend returned %ld; trying SDC_TOPOLOGY_EXTEND fallback", rc);
             rc = SetDisplayConfig(0, nullptr, 0, nullptr, SDC_TOPOLOGY_EXTEND | SDC_APPLY);
             return rc == ERROR_SUCCESS;
         }
 
-        void EnsureDisplayModeMatches(const std::wstring& gdiDeviceName, int width, int height, int refreshHz)
+        void EnsureDisplayModeMatches(const std::wstring& gdiDeviceName, int width, int height, int refreshHz,
+                                      bool preserveTopology)
         {
             DEVMODEW cur{};
             cur.dmSize = sizeof(cur);
@@ -214,13 +236,12 @@ namespace osmium
                 desired.dmFields |= DM_DISPLAYFREQUENCY;
             }
 
-            LONG rc = ChangeDisplaySettingsExW(
-                gdiDeviceName.c_str(), &desired, nullptr, CDS_UPDATEREGISTRY | CDS_GLOBAL, nullptr);
-            if (rc != DISP_CHANGE_SUCCESSFUL && (desired.dmFields & DM_DISPLAYFREQUENCY) != 0)
+            const DWORD flags = preserveTopology ? 0 : CDS_UPDATEREGISTRY | CDS_GLOBAL;
+            LONG rc = ChangeDisplaySettingsExW(gdiDeviceName.c_str(), &desired, nullptr, flags, nullptr);
+            if (!preserveTopology && rc != DISP_CHANGE_SUCCESSFUL && (desired.dmFields & DM_DISPLAYFREQUENCY) != 0)
             {
                 desired.dmFields &= ~DM_DISPLAYFREQUENCY;
-                rc = ChangeDisplaySettingsExW(
-                    gdiDeviceName.c_str(), &desired, nullptr, CDS_UPDATEREGISTRY | CDS_GLOBAL, nullptr);
+                rc = ChangeDisplaySettingsExW(gdiDeviceName.c_str(), &desired, nullptr, flags, nullptr);
             }
             if (rc != DISP_CHANGE_SUCCESSFUL)
             {
@@ -458,7 +479,8 @@ namespace osmium
         int width,
         int height,
         int refreshHz,
-        OsmiumVirtualDisplayInfo& outInfo)
+        OsmiumVirtualDisplayInfo& outInfo,
+        bool preserveTopology)
     {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
@@ -470,28 +492,32 @@ namespace osmium
         {
             DISPLAYCONFIG_PATH_INFO activePath{};
             std::wstring gdiName;
-            if (!FindActivePathForTarget(adapterLuid, targetId, activePath, gdiName))
+            if (!FindActivePathForTarget(adapterLuid, targetId, activePath, gdiName, preserveTopology))
             {
                 const uint64_t nowMs = NowMillis();
                 if (!triedExtend || (nowMs - lastExtendAttemptMs) >= 800ULL)
                 {
                     triedExtend = true;
                     lastExtendAttemptMs = nowMs;
-                    TryExtendWithTarget(adapterLuid, targetId, width, height, refreshHz);
+                    TryExtendWithTarget(adapterLuid, targetId, width, height, refreshHz, preserveTopology);
                 }
                 Sleep(120);
                 continue;
             }
 
-            EnsureDisplayModeMatches(gdiName, width, height, refreshHz);
+            EnsureDisplayModeMatches(gdiName, width, height, refreshHz, preserveTopology);
 
             char utf8Gdi[128]{};
             WideCharToMultiByte(CP_UTF8, 0, gdiName.c_str(), -1, utf8Gdi, sizeof(utf8Gdi), nullptr, nullptr);
 
-            auto displays = HostCapture::EnumerateDisplays();
-            for (const auto& d : displays)
+            std::vector<std::wstring> names;
+            const auto displays = HostCapture::EnumerateDisplays(&names);
+            const auto match = std::find(names.begin(), names.end(), gdiName);
+            if (match != names.end())
             {
-                if (utf8Gdi[0] != '\0' && std::strstr(d.name, utf8Gdi) != nullptr && d.width > 0 && d.height > 0)
+                const auto& d = displays[match - names.begin()];
+                const bool modeMatches = d.width == width && d.height == height && d.refreshRate == refreshHz;
+                if (utf8Gdi[0] != '\0' && d.width > 0 && d.height > 0 && (!preserveTopology || modeMatches))
                 {
                     outInfo.displayIndex = d.index;
                     outInfo.width = d.width;
@@ -516,10 +542,12 @@ namespace osmium
         int refreshHz,
         int physicalWidthMm,
         int physicalHeightMm,
-        OsmiumVirtualDisplayInfo& outInfo)
+        OsmiumVirtualDisplayInfo& outInfo,
+        bool preserveTopology)
     {
         memset(&outInfo, 0, sizeof(outInfo));
         if (!IsWindowsBuildAtLeast(kVirtualDisplayMinimumBuild)) return false;
+        std::lock_guard<std::mutex> topologyLock(m_TopologyMutex);
 
         width = std::clamp(width, 320, video::kMaxStreamWidth) & ~1;
         height = std::clamp(height, 320, video::kMaxStreamHeight) & ~1;
@@ -570,11 +598,11 @@ namespace osmium
         adapterLuid.HighPart = resp.adapterLuidHigh;
 
         outInfo.slotId = resp.slotId;
-        if (!ActivateAndLocateDisplay(adapterLuid, resp.targetId, width, height, refreshHz, outInfo))
+        if (!ActivateAndLocateDisplay(adapterLuid, resp.targetId, width, height, refreshHz, outInfo, preserveTopology))
         {
             OSM_LOG_ERROR("Virtual display slot %u arrived, but failed to activate/locate in Windows display topology",
                           resp.slotId);
-            UnplugDisplay(resp.slotId);
+            UnplugDisplayLocked(resp.slotId, true);
             return false;
         }
 
@@ -585,15 +613,14 @@ namespace osmium
         return true;
     }
 
-    bool VirtualDisplayManager::UnplugDisplay(uint32_t slotId)
+    bool VirtualDisplayManager::UnplugDisplay(uint32_t slotId, bool releaseOnFailure)
     {
-        bool shouldStopHeartbeat = false;
-        {
-            std::lock_guard<std::mutex> lock(m_Mutex);
-            m_ActiveSlots.erase(slotId);
-            shouldStopHeartbeat = m_ActiveSlots.empty();
-        }
+        std::lock_guard<std::mutex> topologyLock(m_TopologyMutex);
+        return UnplugDisplayLocked(slotId, releaseOnFailure);
+    }
 
+    bool VirtualDisplayManager::UnplugDisplayLocked(uint32_t slotId, bool releaseOnFailure)
+    {
         HANDLE hDev = OpenDeviceHandle();
         bool ok = false;
         if (hDev != INVALID_HANDLE_VALUE)
@@ -612,9 +639,15 @@ namespace osmium
             CloseHandle(hDev);
         }
 
-        if (shouldStopHeartbeat)
+        if (ok || releaseOnFailure)
         {
-            StopHeartbeatThread();
+            bool shouldStopHeartbeat;
+            {
+                std::lock_guard<std::mutex> lock(m_Mutex);
+                m_ActiveSlots.erase(slotId);
+                shouldStopHeartbeat = m_ActiveSlots.empty();
+            }
+            if (shouldStopHeartbeat) StopHeartbeatThread();
         }
 
         OSM_LOG_INFO("Unplugged virtual extended display slot=%u (ok=%d)", slotId, ok ? 1 : 0);
@@ -623,6 +656,7 @@ namespace osmium
 
     void VirtualDisplayManager::UnplugAll()
     {
+        std::lock_guard<std::mutex> topologyLock(m_TopologyMutex);
         {
             std::lock_guard<std::mutex> lock(m_Mutex);
             m_ActiveSlots.clear();

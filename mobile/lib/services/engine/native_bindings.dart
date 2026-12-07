@@ -176,6 +176,13 @@ class NativeBindings {
           Int32 Function(Pointer<Void>),
           int Function(Pointer<Void>)
         >('OsmiumMobile_GetTransportRoute');
+    try {
+      setTransportRelayPreference = _lib.lookupFunction<
+          Int32 Function(Pointer<Void>, Int32),
+          int Function(Pointer<Void>, int)>('OsmiumMobile_SetTransportRelayPreference');
+    } on ArgumentError {
+      setTransportRelayPreference = null;
+    }
 
     connectPeerP2P = _lib
         .lookupFunction<
@@ -571,6 +578,7 @@ class NativeBindings {
   late final void Function(Pointer<Void>, int, Pointer<Utf8>, int, int, int)
   configureTransportP2pUpgrade;
   late final int Function(Pointer<Void>) getTransportRoute;
+  late final int Function(Pointer<Void>, int)? setTransportRelayPreference;
   late final int Function(
     Pointer<Void>,
     Pointer<Uint8>,
@@ -604,6 +612,8 @@ class NativeBindings {
 
   late final void Function(Pointer<Void>, int, double, double) sendMouseMove;
   late final void Function(Pointer<Void>, int, int) sendMouseButton;
+  late final void Function(Pointer<Void>, int, int, double, double)?
+      sendMouseClick = _lookupSendMouseClick();
   late final void Function(Pointer<Void>, int, int) sendMouseWheel;
   late final void Function(Pointer<Void>, int, int, int, int) sendKey;
   late final void Function(Pointer<Void>, Pointer<Utf8>, int) sendUnicodeText;
@@ -624,6 +634,17 @@ class NativeBindings {
   /// nothing there. Resolved lazily so it can never break [tryLoad].
   late final void Function(Pointer<Void>, double)? setAudioVolume =
       _lookupSetAudioVolume();
+
+  void Function(Pointer<Void>, int, int, double, double)? _lookupSendMouseClick() {
+    try {
+      return _lib.lookupFunction<
+        Void Function(Pointer<Void>, Uint8, Int32, Float, Float),
+        void Function(Pointer<Void>, int, int, double, double)
+      >('OsmiumMobile_SendMouseClick');
+    } catch (_) {
+      return null;
+    }
+  }
 
   void Function(Pointer<Void>, double)? _lookupSetAudioVolume() {
     try {

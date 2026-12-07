@@ -13,6 +13,7 @@ enum ControlMode {
 enum CursorSizeMode { host, controller }
 
 enum OsdLevel { off, compact, standard, detailed }
+enum NetworkOsdSize { small, medium, large }
 
 /// Picture placement inside the session surface (#9).
 enum DisplayMode {
@@ -100,6 +101,8 @@ class OsmiumSettings {
     this.conservativeNatPunch = false,
     this.signalingServerOverride = '',
     this.osdLevel = OsdLevel.compact,
+    this.showNetworkOsd = false,
+    this.networkOsdSize = NetworkOsdSize.medium,
     this.themePreference = ThemePreference.system,
     this.languagePreference = AppLanguage.system,
     this.sharedClipboardEnabled = true,
@@ -205,6 +208,8 @@ class OsmiumSettings {
   final bool conservativeNatPunch;
   final String signalingServerOverride;
   final OsdLevel osdLevel;
+  final bool showNetworkOsd;
+  final NetworkOsdSize networkOsdSize;
 
   String get signalingServerUrl => signalingServerOverride.trim().isEmpty
       ? OsmiumConstants.defaultSignalingUrl
@@ -249,6 +254,8 @@ class OsmiumSettings {
     bool? conservativeNatPunch,
     String? signalingServerOverride,
     OsdLevel? osdLevel,
+    bool? showNetworkOsd,
+    NetworkOsdSize? networkOsdSize,
     ThemePreference? themePreference,
     AppLanguage? languagePreference,
     bool? sharedClipboardEnabled,
@@ -288,6 +295,8 @@ class OsmiumSettings {
       signalingServerOverride:
           signalingServerOverride ?? this.signalingServerOverride,
       osdLevel: osdLevel ?? this.osdLevel,
+      showNetworkOsd: showNetworkOsd ?? this.showNetworkOsd,
+      networkOsdSize: networkOsdSize ?? this.networkOsdSize,
       themePreference: themePreference ?? this.themePreference,
       languagePreference: languagePreference ?? this.languagePreference,
       sharedClipboardEnabled:
@@ -328,6 +337,8 @@ class OsmiumSettings {
     'conservativeNatPunch': conservativeNatPunch,
     'signalingServerOverride': signalingServerOverride,
     'osdLevel': osdLevel.index,
+    'showNetworkOsd': showNetworkOsd,
+    'networkOsdSize': networkOsdSize.index,
     'themePreference': themePreference.index,
     'languagePreference': languagePreference.name,
     'sharedClipboardEnabled': sharedClipboardEnabled,
@@ -416,6 +427,10 @@ class OsmiumSettings {
       signalingServerOverride:
           (json['signalingServerOverride'] ?? '').toString().trim(),
       osdLevel: enumAt(OsdLevel.values, json['osdLevel'], OsdLevel.compact),
+      showNetworkOsd: json['showNetworkOsd'] == true,
+      networkOsdSize: enumAt(
+        NetworkOsdSize.values, json['networkOsdSize'], NetworkOsdSize.medium,
+      ),
       themePreference: enumAt(
         ThemePreference.values,
         json['themePreference'],

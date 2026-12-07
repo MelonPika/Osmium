@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -953,6 +954,28 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
             ),
           ),
         ),
+        SessionToggleRow(
+          label: context.l10n.networkOsd,
+          value: s.showNetworkOsd,
+          onChanged: (value) => widget.onSettingsChanged(
+            s.copyWith(showNetworkOsd: value),
+          ),
+        ),
+        if (s.showNetworkOsd)
+          _LabeledRow(
+            label: context.l10n.networkOsdSize,
+            child: SessionSegmented(
+              labels: [
+                context.l10n.networkOsdSmall,
+                context.l10n.networkOsdMedium,
+                context.l10n.networkOsdLarge,
+              ],
+              selected: s.networkOsdSize.index,
+              onSelect: (i) => widget.onSettingsChanged(
+                s.copyWith(networkOsdSize: NetworkOsdSize.values[i]),
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -960,7 +983,6 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
   /// "更多" sub-panel matching Image 7: `<` back + centered "更多" header +
   /// stacked charcoal rounded action cards.
   Widget _buildMorePage(bool isLandscape, EdgeInsets pad) {
-    final s = widget.settings;
     final ctrl = widget.controller;
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
 
@@ -1033,18 +1055,12 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
           // Card 3: Relay mode switch with description (Image 7)
           _MoreSwitchCard(
             icon: Icons.swap_horizontal_circle_outlined,
-            title: isZh ? '使用安全中转连接' : context.l10n.relayOnly,
-            subtitle: isZh
-                ? '远控卡顿时，可尝试开启以优化远控体验。'
-                : 'Try enabling when direct P2P connections stutter.',
-            value: s.connectionMode == RemoteConnectionMode.relayOnly,
-            onChanged: (v) => widget.onSettingsChanged(
-              s.copyWith(
-                connectionMode: v
-                    ? RemoteConnectionMode.relayOnly
-                    : RemoteConnectionMode.auto,
-              ),
-            ),
+            title: context.l10n.sessionUseRelay,
+            subtitle: ctrl.relaySwitchPending
+                ? context.l10n.sessionRelaySwitching : context.l10n.sessionUseRelayHint,
+            value: ctrl.relayPreferred || ctrl.relaySwitchPending,
+            onChanged: ctrl.relaySwitchPending
+                ? null : (v) => unawaited(ctrl.setRelayPreferred(v)),
           ),
           const SizedBox(height: 10),
 
@@ -1358,7 +1374,7 @@ class _MoreSwitchCard extends StatelessWidget {
   final String title;
   final String subtitle;
   final bool value;
-  final ValueChanged<bool> onChanged;
+  final ValueChanged<bool>? onChanged;
 
   @override
   Widget build(BuildContext context) {

@@ -268,6 +268,10 @@ class OsmiumEngine {
     return b.getTransportRoute(transport);
   }
 
+  int setTransportRelayPreference(Pointer<Void> transport, bool enabled) {
+    return _bindings?.setTransportRelayPreference?.call(transport, enabled ? 1 : 0) ?? 0;
+  }
+
   P2PConnectResult connectPeerP2P({
     required Pointer<Void> transport,
     required Uint8List sessionToken16,
@@ -653,6 +657,26 @@ class OsmiumEngine {
   }) {
     if (session == null || session == nullptr) return;
     _bindings?.sendMouseButton(session, button, isDown ? 1 : 0);
+  }
+
+  bool sendMouseClick(
+    Pointer<Void>? session, {
+    required int button,
+    double? x,
+    double? y,
+  }) {
+    final send = _bindings?.sendMouseClick;
+    if (send == null || session == null || session == nullptr ||
+        button < 1 || button > 5) {
+      return false;
+    }
+
+    if (x != null && y != null) {
+      send(session, button, 1, x, y);
+    } else {
+      send(session, button, 0, 0, 0);
+    }
+    return true;
   }
 
   void sendMouseWheel(

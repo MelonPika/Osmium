@@ -1331,6 +1331,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get relayOnly => 'Relay only';
 
   @override
+  String get sessionUseRelay => 'Use relay';
+
+  @override
+  String get sessionUseRelayHint => 'Switch the current session to a relay.';
+
+  @override
+  String get sessionRelaySwitching => 'Connecting to a relay';
+
+  @override
+  String get sessionRelaySwitched => 'Using relay';
+
+  @override
+  String get sessionRelaySwitchFailed => 'Could not switch to a relay. Continuing on the current connection.';
+
+  @override
   String get conservativePunching => 'Conservative punching';
 
   @override
@@ -1354,6 +1369,30 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get performanceOverlay => 'Performance overlay';
+
+  @override
+  String get networkOsd => 'Network status OSD';
+
+  @override
+  String get networkOsdTitle => 'Network status';
+
+  @override
+  String get networkOsdSize => 'Network OSD size';
+
+  @override
+  String get networkOsdSmall => 'Small';
+
+  @override
+  String get networkOsdMedium => 'Medium';
+
+  @override
+  String get networkOsdLarge => 'Large';
+
+  @override
+  String networkOsdBitrate(String value) => 'Bitrate ${value} Mbps';
+
+  @override
+  String networkOsdLoss(String value) => 'Loss ${value}%';
 
   @override
   String get compact2 => 'Compact';

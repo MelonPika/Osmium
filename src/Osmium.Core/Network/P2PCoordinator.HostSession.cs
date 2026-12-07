@@ -953,6 +953,9 @@ public sealed partial class P2PCoordinator : IDisposable
 
                 _ = Task.Run(() => WindowsClipboardHelper.CleanupOldStagingDirs(TimeSpan.FromHours(6)));
 
+                bool isWebClient = args.WebRtcRequested ||
+                                   string.Equals(args.ClientName, "Osmium Web", StringComparison.Ordinal);
+                var audioMode = isWebClient ? OsmiumHostAudioMode.Mixed : OsmiumHostAudioMode.Music;
                 var hostCfg = new OsmiumHostConfig
                 {
                     DisplayIndex = s.HostDisplayIndex,
@@ -963,7 +966,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     RelayMaxBitrateKbps = GetEffectiveRelayMaxBitrateKbps(),
                     CodecPreference = (int)s.HostCodec,
                     EncoderPreference = (int)s.HostEncoderMode,
-                    CaptureAudio = s.HostCaptureAudio ? 1 : 0,
+                    CaptureAudio = (int)(s.HostCaptureAudio ? audioMode : OsmiumHostAudioMode.Disabled),
                     AllowInputControl = (!viewOnly && s.HostAllowInputControl) ? 1 : 0,
                     CaptureCursor = s.HostCaptureCursor ? 1 : 0,
                     AllowRemoteDriverMgmt = (!viewOnly && s.HostAllowRemoteDriverMgmt) ? 1 : 0,
@@ -1226,6 +1229,8 @@ public sealed partial class P2PCoordinator : IDisposable
                 lock (_hostLock)
                 {
                     _activeHostHandle = hostHandle;
+                    EnableSessionVirtualDisplayLocked(hostHandle, args.ControllerUserId, hostEncrypt,
+                        !isWebClient && hostCfg.AllowInputControl != 0);
                     _activeHostTransport = transport;
                     _activeHostAudioTransport = audioTransport;
                     _activeHostRelay = hostRelay;
@@ -1740,6 +1745,7 @@ public sealed partial class P2PCoordinator : IDisposable
                          hostRelay != null || hostAudioRelay != null || hostWebRtc != null;
             if (hadSession) _stoppingHost = true;
             _activeHostHandle = IntPtr.Zero;
+            _sessionVirtualDisplayAccountId = null;
             _activeHostTransport = IntPtr.Zero;
             _activeHostAudioTransport = IntPtr.Zero;
             _activeHostRelay = null;
@@ -1862,6 +1868,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
     public void Dispose()
     {
+        _account.SessionChanged -= RevokeSessionVirtualDisplayOnAccountChange;
         _signaling.IncomingConnect -= OnIncomingConnect;
         _signaling.SessionEnded -= OnSignalingSessionEnded;
         _signaling.SessionEstablishedReceived -= OnSignalingSessionEstablished;

@@ -112,6 +112,7 @@ namespace osmium
 
         int32_t GetTransportRoute() const { return m_Route.load(); }
         int32_t GetDirectRecoveryState() const;
+        int32_t SetRelayPreference(bool enabled);
 
         void SetPunchHint(int32_t punchDelayMs, bool samePublicNetwork)
         {
@@ -304,7 +305,7 @@ namespace osmium
         std::atomic<uint64_t> m_DirectPromotedAt{0};
         std::atomic<uint64_t> m_DirectPathChangedAt{0};
         uint64_t m_LastStandbyTxMs = 0;
-        uint64_t m_LastStandbyRxMs = 0;
+        std::atomic<uint64_t> m_LastStandbyRxMs{0};
         relaypath::DirectHealth m_DirectHealth;
         relaypath::MediaPathHealth m_MediaPathHealth;
         std::atomic<uint64_t> m_DirectBadSince{0};
@@ -326,6 +327,7 @@ namespace osmium
         std::mutex m_UpgradeMutex;
         std::condition_variable m_UpgradeCv;
         bool m_UpgradeEnabled = false;
+        bool m_RelayPreferred = false;
         bool m_UpgradeStop = false;
         bool m_UpgradeDeclined = false;
         relaypath::RelayCycleBudget m_RelayCycles;

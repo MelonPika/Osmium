@@ -2551,6 +2551,16 @@ abstract class AppLocalizations {
   /// **'Relay only'**
   String get relayOnly;
 
+  String get sessionUseRelay;
+
+  String get sessionUseRelayHint;
+
+  String get sessionRelaySwitching;
+
+  String get sessionRelaySwitched;
+
+  String get sessionRelaySwitchFailed;
+
   /// No description provided for @conservativePunching.
   ///
   /// In en, this message translates to:
@@ -2598,6 +2608,22 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Performance overlay'**
   String get performanceOverlay;
+
+  String get networkOsd;
+
+  String get networkOsdTitle;
+
+  String get networkOsdSize;
+
+  String get networkOsdSmall;
+
+  String get networkOsdMedium;
+
+  String get networkOsdLarge;
+
+  String networkOsdBitrate(String value);
+
+  String networkOsdLoss(String value);
 
   /// No description provided for @compact2.
   ///

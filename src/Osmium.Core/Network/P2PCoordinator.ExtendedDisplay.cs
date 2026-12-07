@@ -33,6 +33,7 @@ public sealed partial class P2PCoordinator : IDisposable
         public IntPtr HostHandle;
         public IntPtr Transport;
         public CloudRelayTransport? Relay;
+        public DirectRelayRecovery? RelayRecovery;
         public OsmiumHostStatsDelegate? StatsCb;
         public OsmiumHostEndedDelegate? EndedCb;
         public OsmiumLogDelegate? LogCb;
@@ -271,6 +272,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
         try
         {
+            rt.RelayRecovery?.Dispose();
             rt.Relay?.Dispose();
             rt.Relay = null;
         }
@@ -749,6 +751,13 @@ public sealed partial class P2PCoordinator : IDisposable
                 }
 
                 runtime.HostHandle = hostHandle;
+                if (transportRoute is >= 1 and <= 3 && !relayOnly && hostEncrypt &&
+                    _settings.Settings.ConnectionMode != RemoteConnectionMode.DirectOnly)
+                {
+                    runtime.RelayRecovery = new DirectRelayRecovery(_signaling, _log, args.SessionId,
+                        SignalingClient.NormalizeServerUrl(s.SignalingServerUrl), sessionToken,
+                        transport, 2, GetEffectiveRelayConnectTimeoutMs());
+                }
                 _extendedDisplays[args.SessionId] = runtime;
                 registeredRuntime = true;
 

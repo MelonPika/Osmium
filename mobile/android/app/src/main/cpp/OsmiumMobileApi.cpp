@@ -128,6 +128,7 @@ namespace
         // so a lost release can never leave the host stuck.
         std::mutex inputStateMutex;
         uint8_t heldMouseButtons = 0;
+        uint16_t mousePressIds[osmium::proto::kMouseButtonCount]{};
         uint8_t heldKeys[32] = {};
         uint16_t heldKeyScan[256] = {};
         uint8_t heldKeyExt[256] = {};
@@ -1066,6 +1067,11 @@ extern "C"
             enabled != 0, stunHost, stunPort, initMs, ivMs);
     }
 
+    int32_t OsmiumMobile_SetTransportRelayPreference(void* transport, int32_t enabled)
+    {
+        return transport ? static_cast<MobileTransport*>(transport)->SetRelayPreference(enabled != 0) : 0;
+    }
+
     int32_t OsmiumMobile_GetTransportRoute(void* transport)
     {
         if (!transport) return 0;
@@ -1461,22 +1467,23 @@ extern "C"
 
     void OsmiumMobile_SendMouseButton(void* session, uint8_t button, int32_t isDown)
     {
-        if (!session) return;
+        if (!session || button == 0 || button > osmium::proto::kMouseButtonCount) return;
         auto* ctx = static_cast<MobileSessionContext*>(session);
         std::lock_guard<std::mutex> il(ctx->inputStateMutex);
-        if (button >= 1 && button <= 8)
+        const auto bit = static_cast<uint8_t>(1U << (button - 1));
+        const bool down = isDown != 0;
+        if (down == ((ctx->heldMouseButtons & bit) != 0)) return;
+
+        auto& pressId = ctx->mousePressIds[button - 1];
+        if (down)
         {
-            const uint8_t bit = static_cast<uint8_t>(1U << (button - 1));
-            if (isDown)
-            {
-                ctx->heldMouseButtons |= bit;
-            }
-            else
-            {
-                if ((ctx->heldMouseButtons & bit) == 0) return;
-                ctx->heldMouseButtons &= static_cast<uint8_t>(~bit);
-                ctx->ScheduleInputSyncBurstLocked();
-            }
+            ctx->heldMouseButtons |= bit;
+            if (++pressId == 0) ++pressId;
+        }
+        else
+        {
+            ctx->heldMouseButtons &= static_cast<uint8_t>(~bit);
+            ctx->ScheduleInputSyncBurstLocked();
         }
         if (ctx->hasLastAbsMouse.load(std::memory_order_relaxed) &&
             ctx->transport->GetRoute() != static_cast<int32_t>(TransportRoute::CloudRelay))
@@ -1489,8 +1496,22 @@ extern "C"
         }
         osmium::proto::InputMouseButtonPayload pkt{};
         pkt.button = button;
-        pkt.isDown = isDown ? 1 : 0;
+        pkt.isDown = down ? 1 : 0;
+        pkt.pressId = pressId;
         ctx->SendMustExecuteAction(osmium::proto::AppPacketType::InputMouseButton, &pkt, sizeof(pkt));
+    }
+
+    void OsmiumMobile_SendMouseClick(void* session, uint8_t button, int32_t hasPosition, float x, float y)
+    {
+        if (!session || button == 0 || button > 5) return;
+
+        auto* ctx = static_cast<MobileSessionContext*>(session);
+        osmium::proto::InputMouseClickPayload pkt{};
+        pkt.button = button;
+        pkt.hasPosition = hasPosition != 0;
+        pkt.x = x;
+        pkt.y = y;
+        ctx->SendMustExecuteAction(osmium::proto::AppPacketType::InputMouseClick, &pkt, sizeof(pkt));
     }
 
     void OsmiumMobile_SendMouseWheel(void* session, int16_t dx, int16_t dy)
@@ -1539,7 +1560,7 @@ extern "C"
         auto* ctx = static_cast<MobileSessionContext*>(session);
         std::lock_guard<std::mutex> il(ctx->inputStateMutex);
         bool released = false;
-        for (uint8_t button = 1; button <= 8; ++button)
+        for (uint8_t button = 1; button <= osmium::proto::kMouseButtonCount; ++button)
         {
             const uint8_t bit = static_cast<uint8_t>(1U << (button - 1));
             if ((ctx->heldMouseButtons & bit) == 0) continue;
@@ -1547,6 +1568,7 @@ extern "C"
             osmium::proto::InputMouseButtonPayload pkt{};
             pkt.button = button;
             pkt.isDown = 0;
+            pkt.pressId = ctx->mousePressIds[button - 1];
             ctx->SendMustExecuteAction(osmium::proto::AppPacketType::InputMouseButton, &pkt, sizeof(pkt));
             released = true;
         }
