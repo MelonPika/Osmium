@@ -246,6 +246,11 @@ OSMIUM_MOBILE_API int32_t OsmiumMobile_GetStats(
     void* session,
     OsmiumMobileStats* outStats);
 
+#if defined(__ANDROID__)
+OSMIUM_MOBILE_API int32_t OsmiumMobile_GetStalledVideoRoute(void* session);
+OSMIUM_MOBILE_API void OsmiumMobile_RequestRecoveryKeyframe(void* session);
+#endif
+
 // Returns >0 if event written, 0 if queue empty, -1 if buffer too small (outEvent->payloadLen set)
 OSMIUM_MOBILE_API int32_t OsmiumMobile_GetSessionDiagnostics(
     void* session,

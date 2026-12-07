@@ -3365,6 +3365,12 @@ namespace osmium::mobile
         if (promotedAt == 0 || m_RelayMode.load(std::memory_order_acquire)) return;
 
         const auto lastDirect = m_LastAuthRxMs.load(std::memory_order_relaxed);
+#if defined(__ANDROID__)
+        const auto route = static_cast<TransportRoute>(GetRoute());
+        if (m_ReceivingVideo.load(std::memory_order_relaxed) &&
+            (route == TransportRoute::LanIPv4 || route == TransportRoute::P2pIPv4) &&
+            (lastDirect == 0 || now < lastDirect || now - lastDirect < 6500ULL)) return;
+#endif
         const bool shouldReturn = m_DirectHealth.ShouldReturn(now, promotedAt, lastDirect, m_LastStandbyRxMs,
             m_RecentLossX100.load(std::memory_order_relaxed),
             m_VideoReassemblyStalled.load(std::memory_order_relaxed));

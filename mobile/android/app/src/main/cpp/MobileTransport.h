@@ -88,6 +88,15 @@ namespace osmium::mobile
         {
             m_VideoReassemblyStalled.store(stalled, std::memory_order_relaxed);
         }
+#if defined(__ANDROID__)
+        bool IsVideoReassemblyStalled() const
+        {
+            const auto changedAt = m_DirectPathChangedAt.load(std::memory_order_acquire);
+            return m_VideoReassemblyStalled.load(std::memory_order_relaxed) &&
+                (changedAt == 0 || NowMillis() >= changedAt + 1500ULL);
+        }
+        void SetReceivingVideo(bool enabled) { m_ReceivingVideo.store(enabled, std::memory_order_relaxed); }
+#endif
         uint8_t GetPeerCaps() const { return m_PeerCaps.load(std::memory_order_acquire); }
         int32_t SetRelayPreference(bool enabled);
         void ConfigureP2pUpgrade(
@@ -241,6 +250,9 @@ namespace osmium::mobile
         bool m_BackgroundProbe = false;
         std::atomic<bool> m_ProbeCancelled{false};
         std::atomic<bool> m_VideoReassemblyStalled{false};
+#if defined(__ANDROID__)
+        std::atomic<bool> m_ReceivingVideo{false};
+#endif
         std::atomic<bool> m_EncryptionEnabled{true};
         std::atomic<int32_t> m_Route{0};
         std::atomic<int32_t> m_PunchDelayMs{0};

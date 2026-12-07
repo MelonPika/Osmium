@@ -639,6 +639,12 @@ class NativeBindings {
   getStats;
   late final int Function(Pointer<Void>, Pointer<OsmiumMobileSessionDiagnosticsStruct>)?
       getSessionDiagnostics = _lookupSessionDiagnostics();
+
+  late final int Function(Pointer<Void>)? getStalledVideoRoute =
+      Platform.isAndroid ? _lookupStalledVideoRoute() : null;
+
+  late final void Function(Pointer<Void>)? requestRecoveryKeyframe =
+      Platform.isAndroid ? _lookupRecoveryKeyframe() : null;
   late final int Function(
     Pointer<Void>,
     Pointer<OsmiumMobileEventStruct>,
@@ -680,6 +686,26 @@ class NativeBindings {
         int Function(Pointer<Void>, Pointer<OsmiumMobileSessionDiagnosticsStruct>)
       >('OsmiumMobile_GetSessionDiagnostics');
     } catch (_) {
+      return null;
+    }
+  }
+
+  int Function(Pointer<Void>)? _lookupStalledVideoRoute() {
+    try {
+      return _lib.lookupFunction<Int32 Function(Pointer<Void>), int Function(Pointer<Void>)>(
+        'OsmiumMobile_GetStalledVideoRoute',
+      );
+    } on ArgumentError {
+      return null;
+    }
+  }
+
+  void Function(Pointer<Void>)? _lookupRecoveryKeyframe() {
+    try {
+      return _lib.lookupFunction<Void Function(Pointer<Void>), void Function(Pointer<Void>)>(
+        'OsmiumMobile_RequestRecoveryKeyframe',
+      );
+    } on ArgumentError {
       return null;
     }
   }

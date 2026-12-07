@@ -1717,6 +1717,7 @@ namespace
         int32_t wanLossEpisodeKbps = 0;
         uint32_t wanLossEpisodePermille = 0;
         uint32_t wanPathLossPermille = 0;
+        bool ipv6LossRecovery = false;
         uint64_t cleanSinceMs = 0;
         video::VideoBitrateProbe bitrateProbe;
         uint64_t lastBitrateReopenMs = 0;
@@ -2219,6 +2220,7 @@ namespace
                 baselineRttMs = highRttSevereStreak = highRttMildStreak = 0;
                 wanLossEpisodeKbps = 0;
                 wanLossEpisodePermille = wanPathLossPermille = 0;
+                ipv6LossRecovery = false;
                 lastFeedbackSeq = ctx->clientFeedbackSeq.load(std::memory_order_acquire);
                 lastFeedbackMs = 0;
                 cleanSinceMs = 0;
@@ -2359,6 +2361,7 @@ namespace
 
             const bool relayRoute = route == static_cast<int32_t>(TransportRoute::CloudRelay);
             const bool lanRoute = route == static_cast<int32_t>(TransportRoute::LanIPv4);
+            const bool ipv6Route = route == static_cast<int32_t>(TransportRoute::PublicIPv6);
             const bool wanP2pRoute = !lanRoute && !relayRoute;
             const int32_t floorKbps = std::min(configuredBitrateKbps, relayRoute
                                           ? 500
@@ -2367,7 +2370,9 @@ namespace
 
 
             if (ctx->emergencyIdrShrinkPending.exchange(false, std::memory_order_acq_rel) &&
-                (relayRoute || (!lanRoute && lastFeedbackSeq == 0)))
+                (relayRoute || (!lanRoute && lastFeedbackSeq == 0) ||
+                 (ipv6Route && ipv6LossRecovery &&
+                  ctx->clientFeedbackLossPermille.load(std::memory_order_relaxed) >= proto::kPingMaxLossPermille)))
             {
                 const int32_t shrinkFactor = (!lanRoute && !relayRoute) ? 58 : 65;
                 const int32_t nextKbps = std::max(floorKbps, (effectiveBitrateKbps * shrinkFactor) / 100);
@@ -2437,11 +2442,19 @@ namespace
 
                 const bool bitrateChangeForcesIdr = ctx->encoder.BitrateChangeForcesIdr();
 
+                if (ipv6Route && lossPermille >= proto::kPingMaxLossPermille && !ipv6LossRecovery)
+                {
+                    ipv6LossRecovery = true;
+                    wanLossEpisodeKbps = 0;
+                    wanLossEpisodePermille = wanPathLossPermille = 0;
+                    OSM_LOG_WARN("IPv6 video loss feedback saturated; suspending bitrate growth");
+                }
+
                 // WAN P2P follows GCC: queue delay drives cuts; loss under 2% may grow, 2-10% holds,
                 // over 10% cuts by half the loss ratio. Loss that stays high after the bitrate has
                 // already dropped 30% is path loss: it is left to FEC and subtracted before the bands.
                 uint32_t wanLossPermille = lossPermille;
-                if (wanP2pRoute)
+                if (wanP2pRoute && !ipv6LossRecovery)
                 {
                     if (lossPermille > 100U)
                     {
@@ -2578,7 +2591,11 @@ namespace
                 }
                 else
                 {
-                    if (cleanSinceMs == 0)
+                    if (ipv6LossRecovery && sendPressure)
+                    {
+                        cleanSinceMs = 0;
+                    }
+                    else if (cleanSinceMs == 0)
                     {
                         cleanSinceMs = nowMs;
                     }
@@ -2586,14 +2603,18 @@ namespace
                     {
                         ctx->congestionLevel.store(0, std::memory_order_relaxed);
                     }
-                    const uint32_t probeLoss = wanP2pRoute ? wanLossPermille : lossPermille;
-                    const int32_t nextKbps = bitrateProbe.Observe(nowMs, rttMs, probeLoss, trafficKbps,
-                        effectiveBitrateKbps, ctx->encoder.GetActiveBitrateKbps(), configuredBitrateKbps,
-                        bitrateChangeForcesIdr, sendPressure);
-                    if (nextKbps != effectiveBitrateKbps)
+                    if (!ipv6LossRecovery || (rttMs > 0 && cleanSinceMs != 0 && nowMs - cleanSinceMs >= 2000ULL))
                     {
-                        effectiveBitrateKbps = nextKbps;
-                        ctx->encoder.UpdateBitrate(effectiveBitrateKbps);
+                        ipv6LossRecovery = false;
+                        const uint32_t probeLoss = wanP2pRoute ? wanLossPermille : lossPermille;
+                        const int32_t nextKbps = bitrateProbe.Observe(nowMs, rttMs, probeLoss, trafficKbps,
+                            effectiveBitrateKbps, ctx->encoder.GetActiveBitrateKbps(), configuredBitrateKbps,
+                            bitrateChangeForcesIdr, sendPressure);
+                        if (nextKbps != effectiveBitrateKbps)
+                        {
+                            effectiveBitrateKbps = nextKbps;
+                            ctx->encoder.UpdateBitrate(effectiveBitrateKbps);
+                        }
                     }
                 }
             }
@@ -3411,7 +3432,8 @@ namespace
                     if ((pong.hdr.flags & proto::kPingFlagHasTelemetry) != 0)
                     {
                         const uint32_t rttMs = pong.hdr.reserved;
-                        const uint32_t lossPermille = static_cast<uint32_t>((pong.hdr.flags >> 1) & 0x3FU) * 2U;
+                        const uint32_t lossPermille = ((pong.hdr.flags >> 1) & proto::kPingMaxLossSteps) *
+                                                     proto::kPingLossStepPermille;
                         ctx->transport->RecordRttMs(rttMs);
                         ctx->clientFeedbackRttMs.store(rttMs, std::memory_order_relaxed);
                         ctx->clientFeedbackLossPermille.store(lossPermille, std::memory_order_relaxed);

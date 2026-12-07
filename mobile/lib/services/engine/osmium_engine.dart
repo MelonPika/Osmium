@@ -608,6 +608,16 @@ class OsmiumEngine {
     }
   }
 
+  int getStalledVideoRoute(Pointer<Void>? session) {
+    if (session == null || session == nullptr) return 0;
+    return _bindings?.getStalledVideoRoute?.call(session) ?? 0;
+  }
+
+  void requestRecoveryKeyframe(Pointer<Void>? session) {
+    if (session == null || session == nullptr) return;
+    _bindings?.requestRecoveryKeyframe?.call(session);
+  }
+
   Map<String, Object?>? getSessionDiagnostics(Pointer<Void>? session) {
     final get = _bindings?.getSessionDiagnostics;
     if (get == null || session == null || session == nullptr) return null;

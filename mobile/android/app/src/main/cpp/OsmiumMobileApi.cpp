@@ -744,6 +744,9 @@ namespace
         uint32_t watchdogRecoverCount = 0;
         uint64_t lastSurfaceRebindReqMs = 0;
         uint64_t lastBacklogIdrMs = 0;
+#if defined(__ANDROID__)
+        uint64_t lastDecodableFrameMs = 0;
+#endif
         bool needsVideoAfterLinkGap = false;
 
         auto onRendered = [&](uint32_t rendered, uint32_t decUs, uint64_t renderedCaptureUs, bool resetIdrBackoff)
@@ -849,16 +852,21 @@ namespace
                     onRendered(drained, drainDecUs, drainCaptureUs, !gateWaiting && queuedAfterPop <= osmium::kVideoMaxOrderedBacklog);
                 }
 
-                // Self-healing 0-FPS watchdog: if video bandwidth is actively flowing
-                // yet 0 frames have rendered for >= 1800ms, rebuild codec + reset gate/reassembler.
                 const uint64_t nowMs = MobileTransport::NowMillis();
                 const uint64_t lastChunk = ctx->lastVideoChunkMs.load(std::memory_order_relaxed);
                 const uint64_t lastRender = ctx->lastRenderedMs.load(std::memory_order_relaxed);
                 const bool keyNackActive = nowMs < ctx->activeKeyNackUntilMs.load(std::memory_order_relaxed);
-                const bool reassemblyStalled =
+                const bool renderStalled =
                     lastChunk != 0 && nowMs - lastChunk < 1500ULL && nowMs - lastRender >= 2400ULL;
-                ctx->transport->SetVideoReassemblyStalled(reassemblyStalled);
-                if (!keyNackActive && reassemblyStalled && nowMs - lastWatchdogRecoverMs >= 2400ULL)
+#if defined(__ANDROID__)
+                ctx->transport->SetVideoReassemblyStalled(renderStalled && nowMs - lastDecodableFrameMs >= 2400ULL);
+                const bool shouldRecoverCodec = renderStalled && lastDecodableFrameMs > lastWatchdogRecoverMs &&
+                    (lastDecodableFrameMs > lastRender || ctx->decoder.HasInFlightFrames());
+#else
+                ctx->transport->SetVideoReassemblyStalled(renderStalled);
+                const bool shouldRecoverCodec = renderStalled;
+#endif
+                if (!keyNackActive && shouldRecoverCodec && nowMs - lastWatchdogRecoverMs >= 2400ULL)
                 {
                     lastWatchdogRecoverMs = nowMs;
                     watchdogRecoverCount++;
@@ -896,6 +904,9 @@ namespace
 
             uint32_t decUs = 0;
             uint64_t renderedCaptureUs = 0;
+#if defined(__ANDROID__)
+            lastDecodableFrameMs = MobileTransport::NowMillis();
+#endif
             if (ctx->diagnostics.enabled.load(std::memory_order_relaxed))
                 ctx->diagnostics.framesPassedToDecoder.fetch_add(1, std::memory_order_relaxed);
             const uint32_t rendered = ctx->decoder.DecodeAndRender(
@@ -1313,6 +1324,7 @@ extern "C"
         ctx->config = *cfg;
 
 #if defined(__ANDROID__)
+        ctx->transport->SetReceivingVideo(true);
         ctx->decoder.SetRequestedFps(cfg->desiredFps);
         ANativeWindow* win = AcquireSurfaceById(surfaceHandleId);
         if (win)
@@ -1393,6 +1405,9 @@ extern "C"
         if (ctx->recvThread.joinable()) ctx->recvThread.join();
         if (ctx->audioRecvThread.joinable()) ctx->audioRecvThread.join();
         if (ctx->decodeThread.joinable()) ctx->decodeThread.join();
+#if defined(__ANDROID__)
+        ctx->transport->SetReceivingVideo(false);
+#endif
 
         ctx->audio.StopAll();
         ctx->decoder.Release();
@@ -1450,6 +1465,30 @@ extern "C"
         outStats->sessionActive = ctx->sessionActive.load(std::memory_order_relaxed) ? 1 : 0;
         return 1;
     }
+
+#if defined(__ANDROID__)
+    int32_t OsmiumMobile_GetStalledVideoRoute(void* session)
+    {
+        if (!session) return 0;
+        const auto* ctx = static_cast<MobileSessionContext*>(session);
+        const auto* transport = ctx->transport;
+        if (!transport || !ctx->sessionActive.load(std::memory_order_acquire) || !ctx->decoder.HasSurface() ||
+            !transport->IsConnected() || !transport->IsEncryptionEnabled() ||
+            (transport->GetPeerCaps() & osmium::proto::kPeerCapDirectRecovery) == 0 ||
+            !transport->IsVideoReassemblyStalled()) return 0;
+
+        const auto route = transport->GetRoute();
+        return route == static_cast<int32_t>(TransportRoute::CloudRelay) ? 0 : route;
+    }
+
+    void OsmiumMobile_RequestRecoveryKeyframe(void* session)
+    {
+        if (!session) return;
+        auto* ctx = static_cast<MobileSessionContext*>(session);
+        ctx->idrRetryCount.store(0, std::memory_order_relaxed);
+        ctx->RequestIdr(0, false);
+    }
+#endif
 
     int32_t OsmiumMobile_GetSessionDiagnostics(void* session, OsmiumMobileSessionDiagnostics* outDiagnostics)
     {

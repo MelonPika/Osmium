@@ -96,6 +96,9 @@ namespace osmium::proto
 
 
     constexpr uint8_t kPingFlagHasTelemetry = 0x80;
+    constexpr uint32_t kPingMaxLossSteps = 0x3F;
+    constexpr uint32_t kPingLossStepPermille = 2;
+    constexpr uint32_t kPingMaxLossPermille = kPingMaxLossSteps * kPingLossStepPermille;
 
 
     constexpr uint8_t kPeerCapVideoFec = 0x80;
