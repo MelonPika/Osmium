@@ -13,6 +13,7 @@ import 'package:osmium_mobile/core/models/remote_session_profile.dart';
 import 'package:osmium_mobile/core/models/touch_key_layout.dart';
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 import 'package:osmium_mobile/services/account/account_service.dart';
+import 'package:osmium_mobile/services/engine/platform_bridge.dart';
 import 'package:osmium_mobile/services/session/remote_session_controller.dart';
 import 'package:osmium_mobile/services/storage/touch_layout_store.dart';
 import 'package:osmium_mobile/state/app_controller.dart';
@@ -62,6 +63,8 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   bool _touchEditing = false;
   List<TouchButtonSpec>? _touchOriginalButtons;
   bool _touchDiscardPrompt = false;
+  late final PlatformBridge _platformBridge;
+
   bool _touchEnabled = false;
   bool _touchGameMode = true;
   bool _touchEditorOpen = false;
@@ -93,6 +96,8 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       },
     );
     _signals = SessionSignals(_session);
+    _platformBridge = ref.read(platformBridgeProvider);
+    _applyRefreshRate(_session.settings.desiredFps);
     _session.addListener(_onSessionEnded);
 
     unawaited(_loadTouchLayouts());
@@ -127,6 +132,8 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     }
     if (!mounted) return;
     await _session.connect(widget.request, ltoken: ltoken);
+    // 会话建立后再投一次：扩展屏等场景的最终 fps 在 connect 过程中才确定。
+    if (mounted) _applyRefreshRate(_session.settings.desiredFps);
   }
 
   Future<bool> _solveCaptcha(AccountChallengeInfo challenge) async {
@@ -146,6 +153,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   void dispose() {
     _session.removeListener(_onSessionEnded);
     _appController.setRemoteSessionActive(false);
+    unawaited(_platformBridge.clearSessionFrameRate());
     _signals.dispose();
     _session.dispose();
     super.dispose();
@@ -185,12 +193,21 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   void _updateSettings(OsmiumSettings next) {
     final changed = RemoteSessionProfile.diff(_session.settings, next);
     _session.applySettings(next);
+    _applyRefreshRate(next.desiredFps);
     if (changed.isEmpty) return;
     final app = ref.read(appControllerProvider);
     _session.profile.settings.addAll(changed);
     app.saveSessionProfile(widget.request.targetDeviceId, _session.profile);
     app.updateSettingsFromSession(changed);
     setState(() {});
+  }
+
+  void _applyRefreshRate(int fps) {
+    if (fps <= 0) {
+      unawaited(_platformBridge.clearSessionFrameRate());
+      return;
+    }
+    unawaited(_platformBridge.setSessionFrameRate(fps));
   }
 
   String? get _touchStorageScope {
