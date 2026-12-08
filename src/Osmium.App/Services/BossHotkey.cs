@@ -16,7 +16,7 @@ internal sealed class BossHotkey : IDisposable
     private readonly Action _toggle;
     private bool _attached;
     private int _registration;
-    private uint _modifiers, _key;
+    private volatile uint _shortcut;
 
     internal BossHotkey(Window main, Action toggle)
     {
@@ -29,17 +29,17 @@ internal sealed class BossHotkey : IDisposable
     internal bool TryRegister(uint modifiers, uint vk)
     {
         if (!_attached || !IsValid(modifiers, vk)) return false;
-        if (modifiers == _modifiers && vk == _key && _registration != 0) return true;
+        uint shortcut = (modifiers << 16) | vk;
+        if (_shortcut == shortcut && _registration != 0) return true;
         int next = _registration == FirstId ? SecondId : FirstId;
         if (!RegisterHotKey(_hwnd, next, modifiers | NoRepeat, vk)) return false;
         if (_registration != 0) UnregisterHotKey(_hwnd, _registration);
         _registration = next;
-        _modifiers = modifiers;
-        _key = vk;
+        _shortcut = shortcut;
         return true;
     }
 
-    internal bool Matches(ushort vk, uint modifiers) => _registration != 0 && vk == _key && modifiers == _modifiers;
+    internal bool Matches(ushort vk, uint modifiers) => _shortcut == ((modifiers << 16) | vk);
 
     internal static bool IsValid(uint modifiers, uint vk) =>
         modifiers is > 0 and <= 15 && (vk is >= 0x30 and <= 0x39 or >= 0x41 and <= 0x5A or >= 0x70 and <= 0x87) &&
@@ -98,6 +98,7 @@ internal sealed class BossHotkey : IDisposable
         if (!_attached) return;
         if (_registration != 0) UnregisterHotKey(_hwnd, _registration);
         _registration = 0;
+        _shortcut = 0;
         RemoveWindowSubclass(_hwnd, _subclass, FirstId);
         _attached = false;
     }

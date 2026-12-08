@@ -27,7 +27,7 @@ public sealed partial class RemoteSessionWindow
             ApplyOutputVolume();
             ReleaseHeldRemoteInput(includeKeys: true);
             ReleaseCursorCapture(manualPause: false);
-            SetLowLevelKeyboardHook(false);
+            StopSessionKeyboardCapture();
         }
         if (_bossShellVisible) _shellAssistance?.AppWindow.Hide();
         if (_bossViewerVisible) AppWindow.Hide();

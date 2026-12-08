@@ -5,7 +5,7 @@ namespace Osmium.App;
 
 public partial class App
 {
-    private BossHotkey? _bossKey;
+    private volatile BossHotkey? _bossKey;
     private RemoteSessionWindow[]? _bossHiddenSessions;
     private RemoteSessionWindow? _bossForegroundSession;
     private bool _bossMainVisible;

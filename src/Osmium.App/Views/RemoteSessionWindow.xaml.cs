@@ -140,15 +140,6 @@ public sealed partial class RemoteSessionWindow : Window
     private int _remoteCursorShape = IdcArrow;
     private readonly Dictionary<int, InputCursor> _remoteInputCursors = new();
 
-    private LowLevelKeyboardProc? _llKeyProcDel;
-    private IntPtr _llKeyHook = IntPtr.Zero;
-    private volatile bool _llLCtrlDown;
-    private volatile bool _llRCtrlDown;
-    private volatile bool _llLAltDown;
-    private volatile bool _llRAltDown;
-    private volatile bool _llLShiftDown;
-    private volatile bool _llRShiftDown;
-
     private volatile bool _isCursorCaptured;
     private bool _cursorHidden;
     private bool _userPausedVirtualCapture;
@@ -396,6 +387,8 @@ public sealed partial class RemoteSessionWindow : Window
         TitleNetworkPanel.SizeChanged += (_, args) =>
             TitleNetworkClip.Rect = new Rect(0, 0, args.NewSize.Width, args.NewSize.Height);
         RootSessionGrid.Loaded += RootSessionGrid_Loaded;
+        RootSessionGrid.GotFocus += (_, _) => SyncSessionKeyboardCapture();
+        RootSessionGrid.LostFocus += (_, _) => DispatcherQueue.TryEnqueue(SyncSessionKeyboardCapture);
         RootSessionGrid.PreviewKeyDown += RootSessionGrid_PreviewKeyDown;
         RootSessionGrid.PreviewKeyUp += RootSessionGrid_PreviewKeyUp;
         RootSessionGrid.ActualThemeChanged += (_, _) =>
@@ -444,7 +437,7 @@ public sealed partial class RemoteSessionWindow : Window
             {
                 _isWindowFocused = false;
                 ReleaseCursorCapture(manualPause: false);
-                SetLowLevelKeyboardHook(false);
+                StopSessionKeyboardCapture();
             }
 
             bool placementChanged = a.DidSizeChange || a.DidPresenterChange;

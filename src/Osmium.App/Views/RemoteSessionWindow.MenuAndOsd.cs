@@ -666,6 +666,10 @@ public sealed partial class RemoteSessionWindow : Window
         {
             SyncKeyboardHookAndCursorCapture();
         }
+        else
+        {
+            SyncSessionKeyboardCapture();
+        }
 
         if (_firstVideoFrameSeen && !_sessionMutuallyEstablished && !_remoteSessionEnded &&
             Environment.TickCount64 - _lastConfirmRetryTickMs >= 2000)
