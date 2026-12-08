@@ -65,6 +65,7 @@ public sealed class EngineService : IDisposable
 {
     private readonly OsmiumLogDelegate _nativeLogDelegate;
     private readonly Timer _ltokenRefreshTimer;
+    private WindowsSleepPrevention? _sleepPrevention;
     private int _rotatingWsAuth;
     private long _lastWsAuthRotateTickMs;
     private bool _initialized;
@@ -207,7 +208,9 @@ public sealed class EngineService : IDisposable
         _nativeLogDelegate = message => Logging.RawNative(message);
     }
 
-    public bool Initialize()
+    public bool Initialize() => Initialize("Osmium");
+
+    public bool Initialize(string sleepPreventionReason)
     {
         if (_initialized) return true;
 
@@ -223,6 +226,9 @@ public sealed class EngineService : IDisposable
             }
 
             _initialized = true;
+            _sleepPrevention = new WindowsSleepPrevention(sleepPreventionReason, Logging);
+            SettingsService.KeepAwakeSaved += ApplyKeepAwakeSetting;
+            ApplyKeepAwakeSetting(SettingsService.Settings.KeepAwake);
             ApplyAdvancedTuning();
             RefreshDisplays();
             RefreshGpus();
@@ -238,6 +244,8 @@ public sealed class EngineService : IDisposable
             return false;
         }
     }
+
+    private void ApplyKeepAwakeSetting(bool enabled) => _sleepPrevention?.SetEnabled(enabled);
 
     public void ApplyAdvancedTuning()
     {
@@ -495,6 +503,8 @@ public sealed class EngineService : IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
 
+        SettingsService.KeepAwakeSaved -= ApplyKeepAwakeSetting;
+        _sleepPrevention?.Dispose();
         _ltokenRefreshTimer.Dispose();
         QuickLaunch.Dispose();
         Coordinator.Dispose();

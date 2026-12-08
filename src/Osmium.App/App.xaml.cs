@@ -91,17 +91,17 @@ public partial class App : Application
         InitializeComponent();
         UnhandledException += OnAppUnhandledException;
         Engine = new EngineService();
+        LocalizationService.Initialize(Engine.SettingsService.Settings.Language);
         try
         {
             if (StartupWindowsUpdate.HasSignedUpdater) Engine.Signaling.RemoteUpdateRequested = QueueRemoteUpdate;
-            Engine.Initialize();
+            Engine.Initialize(LocalizationService.GetString("Set_KeepAwake"));
         }
         catch (Exception ex)
         {
             Engine.Logging.Error($"Engine initialization exception: {ex}");
         }
 
-        LocalizationService.Initialize(Engine.SettingsService.Settings.Language);
         Engine.Coordinator.Localizer = (key, args) => LocalizationService.Format(key, args);
         Engine.AccountService.Localizer = (key, args) => LocalizationService.Format(key, args);
 

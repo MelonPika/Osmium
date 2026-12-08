@@ -165,7 +165,7 @@
   <data name="Set_UiMaximized" xml:space="preserve"><value>Maximized</value></data>
   <data name="Set_UiFullscreen" xml:space="preserve"><value>Fullscreen</value></data>
   <data name="Set_KeepAwake" xml:space="preserve"><value>Prevent Computer Sleep</value></data>
-  <data name="Set_KeepAwakeDesc" xml:space="preserve"><value>Sleep prevents incoming remote access</value></data>
+  <data name="Set_KeepAwakeDesc" xml:space="preserve"><value>Keep this PC available for remote access by preventing automatic sleep while Osmium is running</value></data>
   <data name="Set_CloseToTray" xml:space="preserve"><value>Hide to System Tray on Close</value></data>
   <data name="Set_HideToTrayOnMinimize" xml:space="preserve"><value>Hide Directly to System Tray on Minimize</value></data>
   <data name="Set_AutoStart" xml:space="preserve"><value>Launch at Windows Startup</value></data>

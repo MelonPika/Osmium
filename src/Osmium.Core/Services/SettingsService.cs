@@ -47,6 +47,7 @@ public sealed partial class SettingsService
 
     public event Action<string>? TemporaryAccessCodeChanged;
     public event Action<string>? DeviceIdChanged;
+    internal event Action<bool>? KeepAwakeSaved;
 
     public SettingsService(string? overrideDataDirectory = null, bool isServiceHostMode = false)
     {
@@ -141,6 +142,7 @@ public sealed partial class SettingsService
             {
                 ServiceAutoStartHelper.SyncProfileFileToService(_settingsPath, "settings.json");
             }
+            KeepAwakeSaved?.Invoke(Settings.KeepAwake);
         }
     }
 
