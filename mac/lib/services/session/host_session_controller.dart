@@ -170,7 +170,7 @@ class HostSessionController extends ChangeNotifier {
   _HostAttempt? _attempt;
   final Map<String, _ExtendedDisplayRuntime> _extendedDisplays = {};
   bool _enabled = false, _changing = false, _disposed = false;
-  bool _needsMacAuthorization = false;
+  int? _remainingMacPermissions = 0;
   String? _controllerTargetId;
   String _code = '';
   String? _error;
@@ -202,7 +202,8 @@ class HostSessionController extends ChangeNotifier {
   bool get enabled => _enabled;
   bool get canAcceptConnection => _enabled && _attempt == null;
   bool get changing => _changing;
-  bool get needsMacAuthorization => _needsMacAuthorization;
+  // Null keeps the authorization button visible when the count is unknown.
+  int? get remainingMacPermissions => _remainingMacPermissions;
   String get code => _enabled ? _code : '';
   String? get error => _error;
   String? get controllerName => _attempt?.request.clientName;
@@ -454,6 +455,19 @@ class HostSessionController extends ChangeNotifier {
   Future<void> refreshMacAuthorization({bool openSettings = false}) =>
       _checkHostAuthorization(request: false, openSettings: openSettings);
 
+  Future<int?> _countMissingMacPermissions(String? permission) async {
+    if (!Platform.isMacOS) return 0;
+    return switch (permission) {
+      'input' => 1,
+      'screen' => switch ((await _platform.hostPermissionStatus())['input']) {
+        true => 1,
+        false => 2,
+        _ => null,
+      },
+      _ => 0,
+    };
+  }
+
   Future<void> _checkHostAuthorization({
     required bool request,
     bool openSettings = false,
@@ -467,22 +481,23 @@ class HostSessionController extends ChangeNotifier {
       remember: request && _settings().hostRememberAuthorization,
     );
     if (_disposed) return;
-    final missing = permission == 'screen' || permission == 'input';
-    if (openSettings && missing) {
+    final remaining = await _countMissingMacPermissions(permission);
+    if (_disposed) return;
+    if (openSettings && (permission == 'screen' || permission == 'input')) {
       await _platform.openHostPermissionSettings(permission!);
       if (_disposed) return;
     }
     _changing = false;
     if (permission == null && Platform.isMacOS) {
-      if (!_enabled && !_needsMacAuthorization) {
+      if (!_enabled && _remainingMacPermissions == 0) {
         debugPrint('macOS remote authorization check did not return a result');
-        _needsMacAuthorization = true;
+        _remainingMacPermissions = null;
         _error = '暂时无法读取受控权限，请重试。';
       }
       _changed();
       return;
     }
-    _needsMacAuthorization = Platform.isMacOS && missing;
+    _remainingMacPermissions = remaining;
     _error = switch (permission) {
       'ready' when _engine.isAvailable => null,
       'screen' => '请在系统设置中允许 Osmium 屏幕录制。',
@@ -672,10 +687,10 @@ class HostSessionController extends ChangeNotifier {
           debugPrint('macOS remote authorization unavailable for this connection');
           return _reject(request, 'REMOTE_DISABLED', 'Could not verify Mac host permissions');
         }
+        final remaining = await _countMissingMacPermissions(permission);
+        if (!attempt.active) return;
         _enabled = false;
-        _needsMacAuthorization =
-            Platform.isMacOS &&
-            (permission == 'screen' || permission == 'input');
+        _remainingMacPermissions = remaining;
         _signaling.setAllowRemote(false);
         _error = Platform.isLinux
             ? '受控权限已失效，请重新开启「允许远程控制」。'

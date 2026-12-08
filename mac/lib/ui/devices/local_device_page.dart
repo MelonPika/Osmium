@@ -287,7 +287,8 @@ class _LocalDevicePageState extends ConsumerState<LocalDevicePage> {
                   ref.read(platformBridgeProvider).openDisplaySettings(),
               onDisconnect: host.disconnectExtendedDisplay,
             );
-            if (!Platform.isMacOS || !host.needsMacAuthorization) {
+            final remaining = host.remainingMacPermissions;
+            if (!Platform.isMacOS || remaining == 0) {
               return extendedDisplays;
             }
             final authorize = host.changing
@@ -304,7 +305,11 @@ class _LocalDevicePageState extends ConsumerState<LocalDevicePage> {
                     style: GlassButtonStyle.primary,
                     size: GlassControlSize.large,
                     expand: true,
-                    child: const Text('授权远程连接'),
+                    child: Text(switch (remaining) {
+                      2 => '授权远程连接（还需 2 项权限）',
+                      1 => '授权远程连接（已获得 1 项权限，还需 1 项权限）',
+                      _ => '授权远程连接',
+                    }),
                   ),
                 ),
                 extendedDisplays,
