@@ -62,8 +62,8 @@ class _LocalAccessCardState extends State<LocalAccessCard> {
           );
         }
 
-        final toggle = app.initialized && !host.changing
-            ? host.setEnabled
+        final toggle = app.initialized && !host.changing && !host.streaming
+            ? app.setAllowRemoteControl
             : null;
         Future<void> copy() async {
           await Clipboard.setData(
@@ -183,23 +183,21 @@ class _LocalAccessCardState extends State<LocalAccessCard> {
                     '本设备',
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                   ),
-                  if (host.usesManualAuthorization) ...[
-                    const SizedBox(width: 16),
-                    const Text('允许他人远程协助', style: TextStyle(fontSize: 13)),
-                    const SizedBox(width: 10),
-                    GlassFocus(
-                      onActivate: toggle == null
-                          ? null
-                          : () => toggle(!host.enabled),
-                      child: Semantics(
-                        label: '允许他人远程协助',
-                        child: GlassSwitch(
-                          value: host.enabled,
-                          onChanged: toggle,
-                        ),
+                  const SizedBox(width: 16),
+                  const Text('允许他人远程协助', style: TextStyle(fontSize: 13)),
+                  const SizedBox(width: 10),
+                  GlassFocus(
+                    onActivate: toggle == null
+                        ? null
+                        : () => toggle(!host.enabled),
+                    child: Semantics(
+                      label: '允许他人远程协助',
+                      child: GlassSwitch(
+                        value: host.enabled,
+                        onChanged: toggle,
                       ),
                     ),
-                  ],
+                  ),
                 ],
               ),
               LayoutBuilder(

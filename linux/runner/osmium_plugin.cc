@@ -151,7 +151,7 @@ void Methods(FlMethodChannel*, FlMethodCall* call, gpointer data) {
       return;
     }
     const auto permissions = wayland ? WaylandPermissions() : X11Permissions();
-    const bool ready = (permissions & 1) && (!wayland || !input || (permissions & 2));
+    const bool ready = (permissions & 1) && (!input || (permissions & 2));
     g_autoptr(FlValue) value = fl_value_new_string(ready ? "ready" : "unsupported");
     Respond(call, value);
   } else if (method == "releaseHostPermissions") {

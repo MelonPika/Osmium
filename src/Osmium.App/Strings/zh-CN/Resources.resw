@@ -60,8 +60,6 @@
   <data name="Status_Offline" xml:space="preserve"><value>离线</value></data>
   <data name="Status_Streaming" xml:space="preserve"><value>被控中</value></data>
   <data name="Home_MenuGoAssist" xml:space="preserve"><value>打开远程协助</value></data>
-  <data name="Home_MenuEnableRemote" xml:space="preserve"><value>开启允许远程协助</value></data>
-  <data name="Home_MenuDisableRemote" xml:space="preserve"><value>关闭允许远程协助</value></data>
   <data name="Home_MenuReconnect" xml:space="preserve"><value>重新连接设备</value></data>
   <data name="Home_DisconnectBtn" xml:space="preserve"><value>立即断开</value></data>
   <data name="Dock_ViewOnlyOn" xml:space="preserve"><value>观看模式</value></data>

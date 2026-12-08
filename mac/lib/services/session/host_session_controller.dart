@@ -215,10 +215,11 @@ class HostSessionController extends ChangeNotifier {
       _authorization == _HostAuthorization.systemSettings;
   bool get _usesWaylandPortal =>
       _authorization == _HostAuthorization.waylandPortal;
-  bool get usesManualAuthorization =>
+  bool get _usesLinuxAuthorization =>
       _usesWaylandPortal || _authorization == _HostAuthorization.x11;
 
   String? get authorizationPrompt {
+    if (!_settings().allowRemoteControl) return null;
     if (_usesSystemSettings) {
       return switch (_remainingMacPermissions) {
         0 => null,
@@ -227,7 +228,11 @@ class HostSessionController extends ChangeNotifier {
         _ => '授权远程连接',
       };
     }
-    if (!_usesWaylandPortal) return null;
+    if (!_usesWaylandPortal) {
+      return _usesLinuxAuthorization && !_enabled && _error != null
+          ? '重新检查远程连接'
+          : null;
+    }
     if (_requestingPortal) return '正在等待系统授权…';
     final permissions = _portalPermissions;
     if (permissions == null) return _enabled ? null : '授权远程连接';
@@ -475,21 +480,20 @@ class HostSessionController extends ChangeNotifier {
   }
 
   Future<void> setEnabled(bool enabled) async {
-    if (_changing || enabled == _enabled || _disposed) return;
-    _error = null;
-    if (!enabled) {
-      final releasePermissions = usesManualAuthorization;
-      _changing = releasePermissions;
-      _updateEnabled(false);
-      _changed();
-      if (releasePermissions) {
-        await _releaseRemotePermissions();
-        _changing = false;
-        _changed();
-      }
+    if (_changing || _disposed) return;
+    if (enabled) {
+      await authorizeRemoteAccess();
       return;
     }
-    await _checkHostAuthorization(request: true);
+    _error = null;
+    _changing = _usesLinuxAuthorization;
+    _updateEnabled(false);
+    _changed();
+    if (_usesLinuxAuthorization) {
+      await _releaseRemotePermissions();
+      _changing = false;
+      _changed();
+    }
   }
 
   Future<void> refreshAuthorization() async {
@@ -501,21 +505,32 @@ class HostSessionController extends ChangeNotifier {
       case true:
         _authorization = _HostAuthorization.waylandPortal;
         _readPortalPermissions(status);
-        if (_portalPermissions?.screen == false) _updateEnabled(false);
       case false:
         _authorization = _HostAuthorization.x11;
     }
     _changing = false;
-    if (_usesSystemSettings) {
+    if (!_settings().allowRemoteControl) {
+      _updateEnabled(false);
+    } else if (_usesSystemSettings || _authorization == _HostAuthorization.x11) {
       await _checkHostAuthorization(request: false);
-    } else {
-      _changed();
+      return;
+    } else if (_portalPermissions case (screen: final screen, input: final input)) {
+      final permissionsReady =
+          screen && (!_settings().hostAllowInputControl || input);
+      final ready = permissionsReady && _engine.isAvailable;
+      if (ready) _error = null;
+      _updateEnabled(ready);
     }
+    _changed();
   }
 
-  Future<void> authorizeRemoteAccess() => _usesWaylandPortal
-      ? _checkHostAuthorization(request: true)
-      : _checkHostAuthorization(request: false, openSettings: true);
+  Future<void> authorizeRemoteAccess() async {
+    if (!_settings().allowRemoteControl) return;
+    await _checkHostAuthorization(
+      request: _usesLinuxAuthorization,
+      openSettings: _usesSystemSettings,
+    );
+  }
 
   void _readPortalPermissions(Map<Object?, Object?> status) {
     final screen = status['screen'];
@@ -589,7 +604,7 @@ class HostSessionController extends ChangeNotifier {
             : '当前桌面缺少远程控制支持。请使用 X11 或支持远程控制门户的 Wayland 桌面。',
       _ => '受控引擎不可用。',
     };
-    if (_error != null && usesManualAuthorization) {
+    if (_error != null && _usesLinuxAuthorization) {
       await _releaseRemotePermissions();
     } else if (_usesWaylandPortal) {
       final status = await _platform.hostPermissionStatus();
@@ -598,7 +613,7 @@ class HostSessionController extends ChangeNotifier {
     if (_disposed) return;
     _requestingPortal = false;
     _changing = false;
-    _updateEnabled(_error == null);
+    _updateEnabled(_error == null && _settings().allowRemoteControl);
     _changed();
   }
 
@@ -778,9 +793,9 @@ class HostSessionController extends ChangeNotifier {
         _enabled = false;
         _signaling.setAllowRemote(false);
         _error = _authorization == _HostAuthorization.x11
-            ? '受控权限已失效，请重新开启「允许远程控制」。'
+            ? '远程控制暂不可用，请重新检查。'
             : '受控权限已失效，请点击「授权远程连接」。';
-        if (usesManualAuthorization) unawaited(_releaseRemotePermissions());
+        if (_usesLinuxAuthorization) unawaited(_releaseRemotePermissions());
         return _reject(
           request,
           'REMOTE_DISABLED',
@@ -1991,7 +2006,7 @@ class HostSessionController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _enabled = false;
-    if (usesManualAuthorization) unawaited(_releaseRemotePermissions());
+    if (_usesLinuxAuthorization) unawaited(_releaseRemotePermissions());
     _signaling.setAllowRemote(false);
     disconnectAllExtendedDisplays(notifyPeers: true);
     _end();
