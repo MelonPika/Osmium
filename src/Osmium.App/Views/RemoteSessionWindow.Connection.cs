@@ -138,9 +138,10 @@ public sealed partial class RemoteSessionWindow
         long now = Environment.TickCount64;
         long remaining = (_connectionDeadlineMs ?? now) - now;
         bool visible = remaining > 0 && now >= _countdownVisibleAtMs;
-        text.Text = visible
+        string status = visible
             ? _connectionStageLabel + "\n" + LocalizationService.Format("Conn_StageCountdownFmt", (remaining + 999) / 1000)
             : _connectionStageLabel;
+        if (text.Text != status) text.Text = status;
 
         if (remaining <= 0)
         {
@@ -163,11 +164,10 @@ public sealed partial class RemoteSessionWindow
             _connectionProgress == null || _connectionCloseButton == null) return;
 
         _connectionFailed = true;
+        _connectionStageLabel = message;
         _connectionDeadlineMs = null;
-        _countdownVisibleAtMs = null;
         UpdateConnectionCountdown();
         _connectionHeading.Text = LocalizationService.GetString("Assist_ErrorTitle");
-        _connectionStage.Text = message;
         _connectionStage.IsTextSelectionEnabled = true;
         _connectionProgress.IsActive = false;
         _connectionProgress.Visibility = Visibility.Collapsed;
