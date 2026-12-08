@@ -12,7 +12,18 @@ namespace Osmium.Core.Network;
 public sealed partial class P2PCoordinator : IDisposable
 {
     private const string ApprovalTimeoutCode = "APPROVAL_TIMEOUT";
+
+    // 桌面静止时宿主仍会以低帧率重编码缓存帧（实测约 3~5 fps），所以超过这个时间
+    // 编码帧数完全不动，说明 native 视频线程已经卡死，而不是画面没变化。
+    private const int HostVideoStallTimeoutMs = 8000;
+    // 会话刚建立时编码器可能还在初始化（锁屏/切换显示拓扑等），这段宽限期稍长。
+    private const int HostVideoStartupGraceMs = 20000;
+    private const int HostVideoWatchdogPollMs = 1000;
+
     private uint? _activeHostDisplaySlot;
+    private CancellationTokenSource? _hostVideoWatchdogCts;
+    private long _hostVideoWatchdogFrames = -1;
+    private long _hostVideoWatchdogAdvanceTickMs;
 
     private void OnIncomingConnect(IncomingConnectEventArgs args)
     {
@@ -1147,6 +1158,12 @@ public sealed partial class P2PCoordinator : IDisposable
                 _hostStatsDelegate = (in OsmiumHostStats stats) =>
                 {
                     if (stats.TransportRoute > 0) Volatile.Write(ref fileRoute, stats.TransportRoute);
+                    long encodedFrames = stats.EncodedFrames;
+                    if (encodedFrames != Volatile.Read(ref _hostVideoWatchdogFrames))
+                    {
+                        Volatile.Write(ref _hostVideoWatchdogFrames, encodedFrames);
+                        Volatile.Write(ref _hostVideoWatchdogAdvanceTickMs, Environment.TickCount64);
+                    }
                     HostStatsUpdated?.Invoke(stats);
                 };
                 _hostEndedDelegate = (code, msg) =>
@@ -1314,6 +1331,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         hasExistingRelay: () => hostRelay?.ConnectionInfo != null)
                     : null;
                 var confirmWatchdogCts = new CancellationTokenSource();
+                var videoWatchdogCts = new CancellationTokenSource();
                 lock (_hostLock)
                 {
                     _activeHostHandle = hostHandle;
@@ -1345,6 +1363,11 @@ public sealed partial class P2PCoordinator : IDisposable
                     _hostConfirmTimeoutCts?.Cancel();
                     _hostConfirmTimeoutCts?.Dispose();
                     _hostConfirmTimeoutCts = confirmWatchdogCts;
+                    _hostVideoWatchdogCts?.Cancel();
+                    _hostVideoWatchdogCts?.Dispose();
+                    _hostVideoWatchdogCts = videoWatchdogCts;
+                    Volatile.Write(ref _hostVideoWatchdogFrames, -1);
+                    Volatile.Write(ref _hostVideoWatchdogAdvanceTickMs, Environment.TickCount64);
                     HostSessionStartedAtUtc = null;
                     ActiveHostSessionInfo = null;
                 }
@@ -1429,6 +1452,52 @@ public sealed partial class P2PCoordinator : IDisposable
                     }
                     catch
                     {
+                    }
+                });
+
+                // 视频停滞看门狗：编码线程一旦卡在编码器调用里就不会再回调统计，
+                // 依赖 native 自身的“连续错误计数”永远等不到第 8 次，会话会一直假在线。
+                // 这里在托管侧兜底结束会话（放弃同步 join），让控制端能重新连接。
+                string videoWatchdogSid = args.SessionId;
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        while (!videoWatchdogCts.IsCancellationRequested)
+                        {
+                            await Task.Delay(HostVideoWatchdogPollMs, videoWatchdogCts.Token);
+                            bool sameSession;
+                            lock (_hostLock)
+                            {
+                                sameSession = _activeHostHandle != IntPtr.Zero &&
+                                              string.Equals(_activeHostSessionId, videoWatchdogSid,
+                                                  StringComparison.Ordinal);
+                            }
+                            if (!sameSession) return;
+
+                            long encodedFrames = Volatile.Read(ref _hostVideoWatchdogFrames);
+                            long advanceTick = Volatile.Read(ref _hostVideoWatchdogAdvanceTickMs);
+                            long stalledMs = Environment.TickCount64 - advanceTick;
+                            long thresholdMs = encodedFrames < 0 ? HostVideoStartupGraceMs : HostVideoStallTimeoutMs;
+                            if (stalledMs < thresholdMs) continue;
+
+                            _log.Warn(
+                                $"Host video stalled for {stalledMs}ms (encodedFrames={encodedFrames}); " +
+                                $"ending session {videoWatchdogSid} so the controller can reconnect");
+                            StopHostSession(notifyPeer: true, notifyEndedReason: "HOST_VIDEO_STALLED",
+                                expectedSessionId: videoWatchdogSid, abandonNative: true);
+                            return;
+                        }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                    }
+                    catch (Exception ex)
+                    {
+                        _log.Error($"Host video watchdog error: {ex}");
                     }
                 });
             }
@@ -1842,7 +1911,8 @@ public sealed partial class P2PCoordinator : IDisposable
         }
     }
 
-    private void StopHostSession(bool notifyPeer, string notifyEndedReason, string? expectedSessionId = null)
+    private void StopHostSession(bool notifyPeer, string notifyEndedReason, string? expectedSessionId = null,
+        bool abandonNative = false)
     {
         IntPtr handle;
         IntPtr transport;
@@ -1854,6 +1924,7 @@ public sealed partial class P2PCoordinator : IDisposable
         Task? hostAudioTask;
         WebRtcPeerTransport? hostWebRtc;
         CancellationTokenSource? confirmCts;
+        CancellationTokenSource? videoWatchdogCts;
         uint? displaySlot;
         string? sid;
         string? peerId;
@@ -1873,6 +1944,7 @@ public sealed partial class P2PCoordinator : IDisposable
             hostAudioTask = _activeHostAudioTask;
             hostWebRtc = _activeHostWebRtc;
             confirmCts = _hostConfirmTimeoutCts;
+            videoWatchdogCts = _hostVideoWatchdogCts;
             sid = _activeHostSessionId;
             peerId = _activeHostPeerId;
             wasEstablished = _hostSessionEstablished;
@@ -1893,6 +1965,7 @@ public sealed partial class P2PCoordinator : IDisposable
             _activeHostAudioTask = null;
             _activeHostWebRtc = null;
             _hostConfirmTimeoutCts = null;
+            _hostVideoWatchdogCts = null;
             _activeHostSessionId = null;
             Volatile.Write(ref _activeHostPeerId, null);
             _hostSessionEstablished = false;
@@ -1913,6 +1986,19 @@ public sealed partial class P2PCoordinator : IDisposable
             }
 
             confirmCts.Dispose();
+        }
+
+        if (videoWatchdogCts != null)
+        {
+            try
+            {
+                videoWatchdogCts.Cancel();
+            }
+            catch
+            {
+            }
+
+            videoWatchdogCts.Dispose();
         }
 
         if (hostAudioCts != null)
@@ -1937,55 +2023,85 @@ public sealed partial class P2PCoordinator : IDisposable
             _ = _signaling.SendSessionEndAsync(sid, peerId, notifyEndedReason, role: "host", failed: !wasEstablished);
         }
 
-        try
+        StopHostClipboardWatcher();
+        Interlocked.Exchange(ref _hostAuxChannel, null)?.Dispose();
+
+        void ReleaseSessionResources()
         {
-            StopHostClipboardWatcher();
-            Interlocked.Exchange(ref _hostAuxChannel, null)?.Dispose();
-
-            if (handle != IntPtr.Zero)
+            try
             {
-                _hostNativeHandleLock.EnterWriteLock();
-                _hostNativeHandleLock.ExitWriteLock();
-
-                StopNativeHostSession(handle);
-            }
-
-            hostRecovery?.Dispose();
-            hostRelay?.Dispose();
-            hostWebRtc?.Dispose();
-
-            if (audioTransport != IntPtr.Zero)
-            {
-                if (hostAudioTask != null && !hostAudioTask.IsCompleted)
+                if (handle != IntPtr.Zero)
                 {
-                    _ = hostAudioTask.ContinueWith(_ =>
+                    _hostNativeHandleLock.EnterWriteLock();
+                    _hostNativeHandleLock.ExitWriteLock();
+
+                    StopNativeHostSession(handle);
+                }
+
+                hostRecovery?.Dispose();
+                hostRelay?.Dispose();
+                hostWebRtc?.Dispose();
+
+                if (audioTransport != IntPtr.Zero)
+                {
+                    if (hostAudioTask != null && !hostAudioTask.IsCompleted)
+                    {
+                        _ = hostAudioTask.ContinueWith(_ =>
+                        {
+                            hostAudioRelay?.Dispose();
+                            hostAudioCts?.Dispose();
+                            NativeMethods.Osmium_DestroyTransport(audioTransport);
+                        }, TaskScheduler.Default);
+                    }
+                    else
                     {
                         hostAudioRelay?.Dispose();
                         hostAudioCts?.Dispose();
                         NativeMethods.Osmium_DestroyTransport(audioTransport);
-                    }, TaskScheduler.Default);
+                    }
                 }
                 else
                 {
                     hostAudioRelay?.Dispose();
                     hostAudioCts?.Dispose();
-                    NativeMethods.Osmium_DestroyTransport(audioTransport);
                 }
+
+                if (transport != IntPtr.Zero)
+                {
+                    NativeMethods.Osmium_DestroyTransport(transport);
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.Error($"Host session resource release failed: {ex}");
+            }
+        }
+
+        try
+        {
+            if (abandonNative)
+            {
+                // 编码线程卡在编码器调用里时，Osmium_StopHostSession 会无限等待它退出。
+                // 放弃同步等待，把清理移到后台：本机立刻可以接受新的远控连接，
+                // 旧会话的资源在线程真正退出后再回收。
+                _log.Warn($"Host session {sid} abandoned: releasing native resources asynchronously");
+                uint? slotToRestore = displaySlot;
+                _ = Task.Run(() =>
+                {
+                    ReleaseSessionResources();
+                    RestoreHostDisplayBehavior(slotToRestore);
+                });
             }
             else
             {
-                hostAudioRelay?.Dispose();
-                hostAudioCts?.Dispose();
-            }
-
-            if (transport != IntPtr.Zero)
-            {
-                NativeMethods.Osmium_DestroyTransport(transport);
+                ReleaseSessionResources();
             }
         }
         finally
         {
-            RestoreHostDisplayBehavior(displaySlot);
+            // abandon 模式下显示拓扑要等旧的原生会话释放后再恢复，
+            // 否则可能卡在这里，让 _stoppingHost 一直为 true 而拒绝新连接。
+            if (!abandonNative) RestoreHostDisplayBehavior(displaySlot);
             _stoppingHost = false;
             if (wasEstablished)
             {
