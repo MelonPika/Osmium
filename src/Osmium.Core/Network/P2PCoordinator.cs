@@ -481,13 +481,9 @@ public sealed class HostSessionActiveInfo
 /// </summary>
 public sealed class ClientConnectUiSink
 {
-    public Action<string>? Stage
-    {
-        get;
-        init;
-    }
+    public delegate void StageProgress(string text, long? deadlineMs = null);
 
-    public Action<string, long?>? TimedStage { get; init; }
+    public StageProgress? Stage { get; init; }
 
     public Action? StreamStarted
     {
@@ -1135,8 +1131,7 @@ public sealed partial class P2PCoordinator : IDisposable
         {
             if (string.IsNullOrEmpty(text)) return;
             ClientStageUpdated?.Invoke(text);
-            if (uiSink?.TimedStage is { } report) report(text, deadlineMs);
-            else uiSink?.Stage?.Invoke(text);
+            uiSink?.Stage?.Invoke(text, deadlineMs);
         }
 
         void ReportStreamStarted()
@@ -1691,34 +1686,33 @@ public sealed partial class P2PCoordinator : IDisposable
                 bool relayTimedOut = false;
                 bool relayAttempted = false;
 
-                string DirectFailure() => connectionMode switch
+                string ConnectionFailure()
                 {
-                    RemoteConnectionMode.DirectOnly => Tr("Conn_DirectPathFailed", "Direct connection failed"),
-                    RemoteConnectionMode.PunchOnly => Tr("Conn_PunchPathFailed", "P2P hole punching failed"),
-                    _ => Tr("Conn_DirectOrPunchFailed", "Direct/P2P connection failed")
-                };
-
-                string RelayFailure()
-                {
-                    string lastFailure = relayTimedOut
+                    string direct = connectionMode switch
+                    {
+                        RemoteConnectionMode.DirectOnly => Tr("Conn_DirectPathFailed", "Direct connection failed"),
+                        RemoteConnectionMode.PunchOnly => Tr("Conn_PunchPathFailed", "P2P hole punching failed"),
+                        _ => Tr("Conn_DirectOrPunchFailed", "Direct/P2P connection failed")
+                    };
+                    if (!relayAttempted) return direct;
+                    string relay = relayTimedOut
                         ? Tr("Conn_RelayStartupTimeout", "Cloud relay connection timed out")
                         : Tr("Conn_RelayFailed", "Cloud relay connection failed");
-                    return skipDirectVideo
-                        ? lastFailure
-                        : Tr("Conn_MultiplePathsFailedFmt", "Connection failed ({0}, {1})", DirectFailure(), lastFailure);
+                    return skipDirectVideo ? relay :
+                        Tr("Conn_MultiplePathsFailedFmt", "Connection failed ({0}, {1})", direct, relay);
                 }
 
-                void ReportRelayWait(RelayStartupPhase phase, long deadline, RelayQueueStatus? queue = null)
+                void ReportRelayWait(RelayWait wait)
                 {
-                    string label = phase switch
+                    string label = wait.Phase switch
                     {
                         RelayStartupPhase.Allocating => Tr("Conn_RequestingRelay", "Requesting Cloud Relay…"),
-                        RelayStartupPhase.Queued when queue != null => Tr("Conn_RelayQueue",
+                        RelayStartupPhase.Queued when wait.Queue is { } queue => Tr("Conn_RelayQueue",
                             "Relay full - Position {0} of {1}", queue.Position, queue.Total),
                         RelayStartupPhase.WaitingForPeer => Tr("Conn_WaitingRelayPeer", "Waiting for the relay peer…"),
                         _ => Tr("Conn_ConnectingRelay", "Connecting to Cloud Relay…")
                     };
-                    ReportStage(label, deadline);
+                    ReportStage(label, wait.DeadlineMs);
                 }
 
                 async Task<bool> SwitchToCloudRelayAsync()
@@ -1732,21 +1726,12 @@ public sealed partial class P2PCoordinator : IDisposable
                     if (string.IsNullOrWhiteSpace(rToken))
                     {
                         ReportStage(Tr("Conn_RequestingRelay", "Requesting Cloud Relay…"));
-                        var queueProgress = new object();
-                        bool awaitingAllocation = true;
                         try
                         {
                             if (!relayFallbackTcs.Task.IsCompleted)
                                 await _signaling.SendRelayFallbackAsync(sessionId, ct: ct);
                             var rf = allocation = await _signaling.WaitForRelayAllocationAsync(
-                                relayFallbackTcs.Task, sessionId, "video", ct, (queue, deadline) =>
-                                {
-                                    lock (queueProgress)
-                                    {
-                                        if (awaitingAllocation)
-                                            ReportRelayWait(RelayStartupPhase.Queued, deadline, queue);
-                                    }
-                                }, deadline => ReportRelayWait(RelayStartupPhase.Allocating, deadline));
+                                relayFallbackTcs.Task, sessionId, "video", ct, ReportRelayWait);
                             rToken = rf.RelayToken;
                             if (!string.IsNullOrWhiteSpace(rf.RelayPath)) rPath = rf.RelayPath;
                         }
@@ -1757,10 +1742,6 @@ public sealed partial class P2PCoordinator : IDisposable
                         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                         {
                         }
-                        finally
-                        {
-                            lock (queueProgress) awaitingAllocation = false;
-                        }
                     }
 
                     if (string.IsNullOrWhiteSpace(rToken)) return false;
@@ -1770,7 +1751,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     var relayUri = CloudRelayTransport.BuildRelayUri(sigNorm, rPath, sessionId, "client", rToken);
                     clientRelay = new CloudRelayTransport(transport, "Relay", _log)
                     {
-                        StartupDeadline = ReportRelayWait
+                        StartupProgress = ReportRelayWait
                     };
                     bool relayOk = await clientRelay.ConnectAndBindAsync(relayUri, sessionToken, 1,
                         GetEffectiveRelayConnectTimeoutMs(), ct, _signaling, allocation);
@@ -1823,7 +1804,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
                 if (!connected)
                 {
-                    return (false, relayAttempted ? RelayFailure() : DirectFailure());
+                    return (false, ConnectionFailure());
                 }
 
                 bool effectiveKcp = bridge.KcpEnabled && transportRoute != 4 && GetEffectiveKcpAllowed();
@@ -1884,7 +1865,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     }
                 }
 
-                if (relayAttempted && transportRoute != 4) return (false, RelayFailure());
+                if (relayAttempted && transportRoute != 4) return (false, ConnectionFailure());
                 if (authRes == -1)
                 {
                     return (false, Tr("Conn_InvalidCode", "Incorrect access code"));

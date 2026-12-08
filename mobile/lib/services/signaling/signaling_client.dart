@@ -8,6 +8,19 @@ import 'package:osmium_mobile/core/models/account_models.dart';
 import 'package:osmium_mobile/core/models/device_identity.dart';
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 
+enum RelayWaitPhase { allocating, queued, connecting, peer, timedOut }
+
+typedef RelayWait = ({RelayWaitPhase phase, int? deadlineMs, RelayQueueStatus? queue});
+typedef RelayWaitSink = void Function(RelayWait);
+
+final _relayClock = Stopwatch()..start();
+int get relayNowMs => _relayClock.elapsedMilliseconds;
+
+void reportRelayWait(RelayWaitSink? progress, RelayWaitPhase phase, {
+  int? deadlineMs,
+  RelayQueueStatus? queue,
+}) => progress?.call((phase: phase, deadlineMs: deadlineMs, queue: queue));
+
 enum SignalingConnectionState { disconnected, connecting, connected }
 
 class ConnectChallengeEvent {
@@ -1420,25 +1433,26 @@ class SignalingClient {
     required String sessionId,
     required String channel,
     required bool Function() cancelled,
-    void Function(RelayQueueStatus)? showQueue,
-    void Function(Duration Function())? showDeadline,
+    RelayWaitSink? progress,
   }) {
     final sid = sessionId.toUpperCase();
     final result = Completer<RelayFallbackEvent>();
     var queued = false;
 
-    void finishWaiting() {
-      if (!result.isCompleted) result.completeError(TimeoutException('Relay allocation did not complete'));
+    void finishWaiting({bool timedOut = false}) {
+      if (result.isCompleted) return;
+      if (timedOut) reportRelayWait(progress, RelayWaitPhase.timedOut);
+      result.completeError(TimeoutException('Relay allocation did not complete'));
     }
 
+    var deadlineMs = 0;
     Timer startDeadline(Duration limit) {
-      final clock = Stopwatch()..start();
-      final timer = Timer(limit, finishWaiting);
-      showDeadline?.call(() => limit - clock.elapsed);
-      return timer;
+      deadlineMs = relayNowMs + limit.inMilliseconds;
+      return Timer(limit, () => finishWaiting(timedOut: true));
     }
 
     var deadline = startDeadline(const Duration(seconds: 12));
+    reportRelayWait(progress, RelayWaitPhase.allocating, deadlineMs: deadlineMs);
     void observe(RelayQueueStatus status) {
       if (status.sessionId != sid || status.channel != channel || result.isCompleted) return;
       if (!queued) {
@@ -1446,7 +1460,7 @@ class SignalingClient {
         deadline.cancel();
         deadline = startDeadline(const Duration(seconds: 135));
       }
-      showQueue?.call(status);
+      reportRelayWait(progress, RelayWaitPhase.queued, deadlineMs: deadlineMs, queue: status);
     }
 
     final queue = relayQueueStream.listen(observe);

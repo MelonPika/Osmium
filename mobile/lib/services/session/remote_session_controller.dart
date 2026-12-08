@@ -1098,13 +1098,14 @@ class RemoteSessionController extends ChangeNotifier {
         if (isLanVideo) return false;
         relayTimedOut = false;
         _stopRelayCountdown();
-        var label = text('正在申请云端中继', 'Requesting Cloud Relay…');
-        final visibility = Stopwatch();
-        Duration Function()? deadline;
+        var label = '';
+        int? showAfterMs;
+        int? deadlineMs;
         void updateStatus() {
           if (aborted()) return;
-          final ms = deadline?.call().inMilliseconds ?? 0;
-          final seconds = visibility.elapsedMilliseconds >= 5000 && ms > 0
+          final now = relayNowMs;
+          final ms = (deadlineMs ?? now) - now;
+          final seconds = now >= (showAfterMs ?? now) && ms > 0
               ? (ms + 999) ~/ 1000
               : null;
           if (_phase != SessionPhase.connectingRelay || label != _statusText) {
@@ -1115,22 +1116,32 @@ class RemoteSessionController extends ChangeNotifier {
             notifyListeners();
           }
         }
-        void showDeadline(Duration Function()? next) {
+
+        void reportWait(RelayWait wait) {
           if (aborted()) return;
-          deadline = next;
-          if (next == null) {
-            _stopRelayCountdown();
-          } else {
-            if (!visibility.isRunning) visibility.start();
+          if (wait.phase == RelayWaitPhase.timedOut) {
+            relayTimedOut = true;
+            return;
+          }
+          final queue = wait.queue;
+          label = switch (wait.phase) {
+            RelayWaitPhase.allocating => text('正在申请云端中继', 'Requesting Cloud Relay…'),
+            RelayWaitPhase.queued => OsmiumI18n.current.relayQueue(queue!.position, queue.total),
+            RelayWaitPhase.peer => text('正在等待中继对端', 'Waiting for the relay peer…'),
+            _ => OsmiumI18n.current.connectingToTheCloudRelay,
+          };
+          deadlineMs = wait.deadlineMs;
+          if (deadlineMs != null) {
+            showAfterMs ??= relayNowMs + 5000;
             _relayCountdown ??= Timer.periodic(const Duration(seconds: 1), (_) => updateStatus());
+          } else {
+            _relayCountdown?.cancel();
+            _relayCountdown = null;
           }
           updateStatus();
         }
-        void showQueue(RelayQueueStatus? queue) {
-          label = queue == null ? OsmiumI18n.current.connectingToTheCloudRelay : OsmiumI18n.current.relayQueue(queue.position, queue.total);
-          updateStatus();
-        }
-        updateStatus();
+
+        reportRelayWait(reportWait, RelayWaitPhase.allocating);
         RelayFallbackEvent? allocation;
         var relayToken = bridge.relayToken;
         if (relayToken.trim().isEmpty && !relayFallbackComp.isCompleted) {
@@ -1144,14 +1155,11 @@ class RemoteSessionController extends ChangeNotifier {
               sessionId: sid,
               channel: 'video',
               cancelled: aborted,
-              showDeadline: showDeadline,
-              showQueue: showQueue,
+              progress: reportWait,
             );
             allocation = rf;
             if (rf.relayToken.trim().isNotEmpty) relayToken = rf.relayToken;
             if (rf.relayPath.trim().isNotEmpty) relayPath = rf.relayPath;
-          } on TimeoutException {
-            relayTimedOut = true;
           } catch (_) {}
         }
         if (aborted() || relayToken.trim().isEmpty) {
@@ -1164,8 +1172,6 @@ class RemoteSessionController extends ChangeNotifier {
           return false;
         }
 
-        label = OsmiumI18n.current.connectingToTheCloudRelay;
-        showDeadline(null);
         final route = allocation;
         final bool relayOk;
         if (route != null && route.routeId.isNotEmpty) {
@@ -1173,9 +1179,7 @@ class RemoteSessionController extends ChangeNotifier {
             route,
             sessionToken,
             aborted,
-            showDeadline: showDeadline,
-            showQueue: showQueue,
-            onWaitTimeout: () => relayTimedOut = true,
+            progress: reportWait,
           );
         } else {
           relayOk = await _connectCloudRelay(
@@ -1184,11 +1188,7 @@ class RemoteSessionController extends ChangeNotifier {
             relayToken: relayToken,
             sessionToken: sessionToken,
             aborted: aborted,
-            onWait: (peer, remaining) {
-              label = peer ? text('正在等待中继对端', 'Waiting for the relay peer…') : OsmiumI18n.current.connectingToTheCloudRelay;
-              showDeadline(remaining);
-            },
-            onWaitTimeout: () => relayTimedOut = true,
+            progress: reportWait,
           );
         }
         if (aborted() || !relayOk) {
@@ -1300,8 +1300,7 @@ class RemoteSessionController extends ChangeNotifier {
             authOutcome = await authenticate(relay: true);
           }
         } else {
-          if (!aborted()) _fail(connectionFailure());
-          return;
+          authOutcome = (0, connectionFailure());
         }
       }
       if (aborted()) return;
@@ -1488,9 +1487,7 @@ class RemoteSessionController extends ChangeNotifier {
     bool Function() aborted, {
     bool liveSwitch = false,
     bool Function()? canOpen,
-    RelayDeadline? showDeadline,
-    void Function(RelayQueueStatus?)? showQueue,
-    VoidCallback? onWaitTimeout,
+    RelayWaitSink? progress,
   }) async {
     _videoCommunityRelay?.close();
     var opened = false;
@@ -1530,12 +1527,7 @@ class RemoteSessionController extends ChangeNotifier {
           });
     final bool connected;
     try {
-      connected = await connection.start(
-        route,
-        showDeadline: showDeadline,
-        showQueue: showQueue,
-      );
-      if (connection.startupTimedOut) onWaitTimeout?.call();
+      connected = await connection.start(route, progress: progress);
     } finally {
       admissionCheck?.cancel();
     }
@@ -1670,8 +1662,7 @@ class RemoteSessionController extends ChangeNotifier {
     void Function(String reason)? connectionLost,
     RelayFallbackEvent? allocation,
     CommitRelay? commit,
-    void Function(bool waitingForPeer, Duration Function()? remaining)? onWait,
-    VoidCallback? onWaitTimeout,
+    RelayWaitSink? progress,
     bool requirePeerReady = false,
     bool Function()? canOpen,
   }) async {
@@ -1689,7 +1680,7 @@ class RemoteSessionController extends ChangeNotifier {
       final headers = relayAdmissionHeaders(allocation, relayToken);
       final ws = await openVerifiedRelaySocket(
         relayUri, allocation?.node?.address, () => WebSocket.connect(relayUri.toString(), headers: headers), headers,
-        showDeadline: onWait == null ? null : (remaining) => onWait(false, remaining),
+        progress: progress,
       );
       if (aborted() || canOpen?.call() == false || _transportHandle == null) {
         await ws.close();
@@ -1807,7 +1798,7 @@ class RemoteSessionController extends ChangeNotifier {
         _flushRelayOutgoing(ws, transport);
       });
 
-      if (!peerReady.isCompleted) onWait?.call(true, null);
+      if (!peerReady.isCompleted) reportRelayWait(progress, RelayWaitPhase.peer);
       final ready = await peerReady.future.timeout(
         const Duration(seconds: 12),
         onTimeout: () {
@@ -1873,7 +1864,7 @@ class RemoteSessionController extends ChangeNotifier {
       }
       return true;
     } catch (e) {
-      if (e is TimeoutException && !aborted()) onWaitTimeout?.call();
+      if (e is TimeoutException && !aborted()) reportRelayWait(progress, RelayWaitPhase.timedOut);
       if (opened != null && identical(_relayWs, opened)) {
         _relayPumpTimer?.cancel();
         _relaySilenceTimer?.cancel();

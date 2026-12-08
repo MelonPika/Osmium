@@ -13,21 +13,6 @@ typedef OpenRelayRoute = Future<bool> Function(
   CommitRelay? commit,
 );
 
-typedef RelayDeadline = void Function(Duration Function() remaining);
-
-Future<T> waitForRelay<T>(
-  Future<T> future,
-  Duration timeout,
-  RelayDeadline? showDeadline, {
-  FutureOr<T> Function()? onTimeout,
-}) {
-  if (showDeadline == null) return future.timeout(timeout, onTimeout: onTimeout);
-  final clock = Stopwatch()..start();
-  final result = future.timeout(timeout, onTimeout: onTimeout);
-  showDeadline(() => timeout - clock.elapsed);
-  return result;
-}
-
 /// Follows allocations while keeping the existing native transport and keys.
 class CommunityRelayConnection {
   static const int recoveryTimeoutSeconds = 30;
@@ -49,22 +34,15 @@ class CommunityRelayConnection {
   Object? _activeRoute, _pendingRoute;
   bool _closed = false;
 
-  bool startupTimedOut = false;
-
-  Future<bool> start(
-    RelayFallbackEvent first, {
-    RelayDeadline? showDeadline,
-    void Function(RelayQueueStatus? queue)? showQueue,
-  }) {
+  Future<bool> start(RelayFallbackEvent first, {RelayWaitSink? progress}) {
+    var deadlineMs = 0;
     void armDeadline(Duration limit) {
-      final clock = Stopwatch()..start();
-      Duration remaining() => limit - clock.elapsed;
+      deadlineMs = relayNowMs + limit.inMilliseconds;
       _deadline?.cancel();
       _deadline = Timer(limit, () {
-        startupTimedOut = !_initial.isCompleted;
+        if (!_initial.isCompleted) reportRelayWait(progress, RelayWaitPhase.timedOut);
         close();
       });
-      showDeadline?.call(remaining);
     }
 
     final sid = first.sessionId.toUpperCase();
@@ -72,7 +50,7 @@ class CommunityRelayConnection {
       if (route.sessionId.toUpperCase() == sid && route.channel == first.channel) {
         if (!_initial.isCompleted && !route.unavailable &&
             route.routeId.isNotEmpty && !_seen.contains(route.routeId)) {
-          showQueue?.call(null);
+          reportRelayWait(progress, RelayWaitPhase.connecting, deadlineMs: deadlineMs);
         }
         _switch(route);
       }
@@ -86,9 +64,10 @@ class CommunityRelayConnection {
         _queueDeadlineExtended = true;
         armDeadline(const Duration(seconds: 135));
       }
-      showQueue?.call(queue);
+      reportRelayWait(progress, RelayWaitPhase.queued, deadlineMs: deadlineMs, queue: queue);
     });
     armDeadline(const Duration(seconds: 40));
+    reportRelayWait(progress, RelayWaitPhase.connecting, deadlineMs: deadlineMs);
     _switch(signaling.latestRelayRoute(first));
     return _initial.future;
   }
@@ -221,12 +200,12 @@ Future<WebSocket> openVerifiedRelaySocket(
   String? address,
   Future<WebSocket> Function() legacy,
   Map<String, dynamic>? headers, {
-  RelayDeadline? showDeadline,
+  RelayWaitSink? progress,
 }) async {
-  if (address == null || address.isEmpty) return openRelaySocket(legacy(), showDeadline: showDeadline);
+  if (address == null || address.isEmpty) return openRelaySocket(legacy(), progress: progress);
   final target = InternetAddress.tryParse(address);
   if (target == null || target.type != InternetAddressType.IPv4) {
-    return openRelaySocket(legacy(), showDeadline: showDeadline);
+    return openRelaySocket(legacy(), progress: progress);
   }
   final port = endpoint.hasPort ? endpoint.port : 443;
   final client = HttpClient();
@@ -242,7 +221,7 @@ Future<WebSocket> openVerifiedRelaySocket(
       endpoint.toString(),
       headers: headers,
       customClient: client,
-    ), showDeadline: showDeadline);
+    ), progress: progress);
   } catch (_) {
     // The pinned node address can be unreachable from some mobile networks
     // (CGNAT, IPv6-only APN, TLS through the pinned socket). Fall back to the
@@ -250,23 +229,23 @@ Future<WebSocket> openVerifiedRelaySocket(
   } finally {
     client.close();
   }
-  return openRelaySocket(legacy(), showDeadline: showDeadline);
+  return openRelaySocket(legacy(), progress: progress);
 }
 
 Future<WebSocket> openRelaySocket(
   Future<WebSocket> opening, {
-  RelayDeadline? showDeadline,
+  RelayWaitSink? progress,
 }) async {
+  const timeout = Duration(seconds: 8);
   var expired = false;
   try {
-    return await waitForRelay(
-      opening.then((socket) {
-        if (expired) unawaited(socket.close());
-        return socket;
-      }),
-      const Duration(seconds: 8),
-      showDeadline,
-    );
+    final socket = opening.then((socket) {
+      if (expired) unawaited(socket.close());
+      return socket;
+    }).timeout(timeout);
+    reportRelayWait(progress, RelayWaitPhase.connecting,
+        deadlineMs: relayNowMs + timeout.inMilliseconds);
+    return await socket;
   } finally {
     expired = true;
   }

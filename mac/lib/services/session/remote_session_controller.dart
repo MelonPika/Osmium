@@ -998,13 +998,14 @@ class RemoteSessionController extends ChangeNotifier {
       Future<bool> switchToRelay() async {
         relayTimedOut = false;
         _stopRelayCountdown();
-        var label = '正在申请云端中继';
-        final visibility = Stopwatch();
-        Duration Function()? deadline;
+        var label = '';
+        int? showAfterMs;
+        int? deadlineMs;
         void updateStatus() {
           if (aborted()) return;
-          final ms = deadline?.call().inMilliseconds ?? 0;
-          final seconds = visibility.elapsedMilliseconds >= 5000 && ms > 0
+          final now = relayNowMs;
+          final ms = (deadlineMs ?? now) - now;
+          final seconds = now >= (showAfterMs ?? now) && ms > 0
               ? (ms + 999) ~/ 1000
               : null;
           if (_phase != SessionPhase.connectingRelay || label != _statusText) {
@@ -1015,22 +1016,32 @@ class RemoteSessionController extends ChangeNotifier {
             notifyListeners();
           }
         }
-        void showDeadline(Duration Function()? next) {
+
+        void reportWait(RelayWait wait) {
           if (aborted()) return;
-          deadline = next;
-          if (next == null) {
-            _stopRelayCountdown();
-          } else {
-            if (!visibility.isRunning) visibility.start();
+          if (wait.phase == RelayWaitPhase.timedOut) {
+            relayTimedOut = true;
+            return;
+          }
+          final queue = wait.queue;
+          label = switch (wait.phase) {
+            RelayWaitPhase.allocating => '正在申请云端中继',
+            RelayWaitPhase.queued => '中继满载，排队第 ${queue!.position} 位，共 ${queue.total} 人',
+            RelayWaitPhase.peer => '正在等待中继对端',
+            _ => '正在连接云端中继',
+          };
+          deadlineMs = wait.deadlineMs;
+          if (deadlineMs != null) {
+            showAfterMs ??= relayNowMs + 5000;
             _relayCountdown ??= Timer.periodic(const Duration(seconds: 1), (_) => updateStatus());
+          } else {
+            _relayCountdown?.cancel();
+            _relayCountdown = null;
           }
           updateStatus();
         }
-        void showQueue(RelayQueueStatus? queue) {
-          label = queue == null ? '正在连接云端中继' : '中继满载，排队第 ${queue.position} 位，共 ${queue.total} 人';
-          updateStatus();
-        }
-        updateStatus();
+
+        reportRelayWait(reportWait, RelayWaitPhase.allocating);
         RelayFallbackEvent? allocation;
         var relayToken = bridge.relayToken;
         if (relayToken.trim().isEmpty && !relayFallbackComp.isCompleted) {
@@ -1044,20 +1055,15 @@ class RemoteSessionController extends ChangeNotifier {
               sessionId: sid,
               channel: 'video',
               cancelled: aborted,
-              showDeadline: showDeadline,
-              showQueue: showQueue,
+              progress: reportWait,
             );
             allocation = rf;
             if (rf.relayToken.trim().isNotEmpty) relayToken = rf.relayToken;
             if (rf.relayPath.trim().isNotEmpty) relayPath = rf.relayPath;
-          } on TimeoutException {
-            relayTimedOut = true;
           } catch (_) {}
         }
         if (aborted() || relayToken.trim().isEmpty) return false;
 
-        label = '正在连接云端中继';
-        showDeadline(null);
         final route = allocation;
         final bool relayOk;
         if (route != null && route.routeId.isNotEmpty) {
@@ -1083,8 +1089,7 @@ class RemoteSessionController extends ChangeNotifier {
               closeRelaySocket(socket, defer);
             },
           );
-          relayOk = await connection.start(route, showDeadline: showDeadline, showQueue: showQueue);
-          relayTimedOut = connection.startupTimedOut;
+          relayOk = await connection.start(route, progress: reportWait);
         } else {
           relayOk = await _connectCloudRelay(
             sessionId: sid,
@@ -1092,11 +1097,7 @@ class RemoteSessionController extends ChangeNotifier {
             relayToken: relayToken,
             sessionToken: sessionToken,
             aborted: aborted,
-            onWait: (peer, remaining) {
-              label = peer ? '正在等待中继对端' : '正在连接云端中继';
-              showDeadline(remaining);
-            },
-            onWaitTimeout: () => relayTimedOut = true,
+            progress: reportWait,
           );
         }
         if (aborted() || !relayOk) return false;
@@ -1176,8 +1177,7 @@ class RemoteSessionController extends ChangeNotifier {
             authOutcome = await authenticate(relay: true);
           }
         } else {
-          if (!aborted()) _fail(connectionFailure());
-          return;
+          authOutcome = (0, connectionFailure());
         }
       }
       if (aborted()) return;
@@ -1325,8 +1325,7 @@ class RemoteSessionController extends ChangeNotifier {
     void Function(String reason)? connectionLost,
     RelayFallbackEvent? allocation,
     CommitRelay? commit,
-    void Function(bool waitingForPeer, Duration Function()? remaining)? onWait,
-    VoidCallback? onWaitTimeout,
+    RelayWaitSink? progress,
   }) async {
     Uri? relayUri;
     WebSocket? opened;
@@ -1345,7 +1344,7 @@ class RemoteSessionController extends ChangeNotifier {
         allocation?.node?.address,
         () => signaling.connectSocket(targetUri, headers: headers),
         headers,
-        showDeadline: onWait == null ? null : (remaining) => onWait(false, remaining),
+        progress: progress,
       );
       if (aborted() || _transportHandle == null) {
         await ws.close();
@@ -1450,15 +1449,15 @@ class RemoteSessionController extends ChangeNotifier {
         _flushRelayOutgoing(ws, transport);
       });
 
-      final ready = await waitForRelay(
-        peerReady.future,
-        const Duration(seconds: 12),
-        onWait == null || peerReady.isCompleted ? null : (remaining) => onWait(true, remaining),
-        onTimeout: () {
-          onWaitTimeout?.call();
-          return false;
-        },
-      );
+      const peerTimeout = Duration(seconds: 12);
+      if (!peerReady.isCompleted) {
+        reportRelayWait(progress, RelayWaitPhase.peer,
+            deadlineMs: relayNowMs + peerTimeout.inMilliseconds);
+      }
+      final ready = await peerReady.future.timeout(peerTimeout, onTimeout: () {
+        reportRelayWait(progress, RelayWaitPhase.timedOut);
+        return false;
+      });
       if (!ready || aborted() || !identical(_relayWs, ws)) {
         if (!ready && !aborted()) {
           _logRelayFailure('peer_ready_timeout', relayUri, sessionId, null);
@@ -1497,7 +1496,7 @@ class RemoteSessionController extends ChangeNotifier {
       }
       return true;
     } catch (e) {
-      if (e is TimeoutException && !aborted()) onWaitTimeout?.call();
+      if (e is TimeoutException && !aborted()) reportRelayWait(progress, RelayWaitPhase.timedOut);
       if (opened != null && identical(_relayWs, opened)) {
         _relayPumpTimer?.cancel();
         _relaySilenceTimer?.cancel();

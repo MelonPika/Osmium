@@ -46,8 +46,7 @@ public partial class App
             shown = true;
             var sink = new ClientConnectUiSink
             {
-                Stage = stage => window.ReportConnectionStage(stage, null),
-                TimedStage = window.ReportConnectionStage,
+                Stage = window.ReportConnectionStage,
                 LaunchSessionAsync = args => LaunchRemoteSessionWindowAsync(args, window, token)
             };
             var (success, message) = await connect(sink, token);

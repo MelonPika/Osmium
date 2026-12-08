@@ -1440,20 +1440,27 @@ public sealed partial class SignalingClient : IDisposable
     private const int RelayQueueTimeoutMs = 135_000;
 
     internal async Task<T> WaitForRelayAllocationAsync<T>(Task<T> offer, string sessionId, string channel,
-        CancellationToken ct, Action<RelayQueueStatus, long>? showQueue = null, Action<long>? showDeadline = null)
+        CancellationToken ct, Action<RelayWait>? progress = null)
     {
         long deadline = Environment.TickCount64 + RelayAllocationTimeoutMs;
-        showDeadline?.Invoke(deadline);
+        RelayWait.Report(progress, RelayStartupPhase.Allocating, deadline);
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var queued = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
         string sid = sessionId.ToUpperInvariant();
         var key = (sid, channel);
 
+        var queueGate = new object();
+        bool waiting = true;
+
         void OnQueue(RelayQueueStatus status)
         {
-            if (status.SessionId != sid || status.Channel != channel || offer.IsCompleted) return;
-            queued.TrySetResult(Environment.TickCount64 + RelayQueueTimeoutMs);
-            showQueue?.Invoke(status, queued.Task.Result);
+            if (status.SessionId != sid || status.Channel != channel) return;
+            lock (queueGate)
+            {
+                if (!waiting || offer.IsCompleted) return;
+                queued.TrySetResult(Environment.TickCount64 + RelayQueueTimeoutMs);
+                RelayWait.Report(progress, RelayStartupPhase.Queued, queued.Task.Result, status);
+            }
         }
 
         void OnEnd(string ended, string _, string __)
@@ -1465,7 +1472,7 @@ public sealed partial class SignalingClient : IDisposable
         SessionEnded += OnEnd;
         try
         {
-            if (_relayQueues.TryGetValue(key, out var current) && Environment.TickCount64 - current.Received < 135_000)
+            if (_relayQueues.TryGetValue(key, out var current) && Environment.TickCount64 - current.Received < RelayQueueTimeoutMs)
                 OnQueue(current.Status);
             static TimeSpan Remaining(long until) =>
                 TimeSpan.FromMilliseconds(Math.Max(0, until - Environment.TickCount64));
@@ -1477,6 +1484,7 @@ public sealed partial class SignalingClient : IDisposable
         {
             SessionEnded -= OnEnd;
             RelayQueueUpdated -= OnQueue;
+            lock (queueGate) waiting = false;
         }
     }
 

@@ -18,6 +18,12 @@ public sealed record RelayConnectionInfo(string Endpoint, string Location, strin
 
 internal enum RelayStartupPhase { Allocating, Queued, Connecting, WaitingForPeer }
 
+internal readonly record struct RelayWait(RelayStartupPhase Phase, long DeadlineMs, RelayQueueStatus? Queue)
+{
+    internal static void Report(Action<RelayWait>? progress, RelayStartupPhase phase, long deadlineMs,
+        RelayQueueStatus? queue = null) => progress?.Invoke(new(phase, deadlineMs, queue));
+}
+
 public sealed class CloudRelayTransport : IDisposable
 {
     public const int RecoveryTimeoutSeconds = 30;
@@ -85,7 +91,7 @@ public sealed class CloudRelayTransport : IDisposable
     private Task? _recvTask;
     private Task? _routeTask;
 
-    internal Action<RelayStartupPhase, long, RelayQueueStatus?>? StartupDeadline { get; init; }
+    internal Action<RelayWait>? StartupProgress { get; init; }
     internal bool StartupTimedOut { get; private set; }
 
     private RelayConnectionInfo? _connectionInfo;
@@ -172,7 +178,7 @@ public sealed class CloudRelayTransport : IDisposable
         if (signaling == null || allocation == null || string.IsNullOrEmpty(allocation.RouteId))
         {
             ok = await ConnectPathAsync(relayUri, sessionToken16, localRole, peerReadyTimeoutMs, ct, _cts.Token,
-                canOpen: canOpen, initialProgress: StartupDeadline != null);
+                canOpen: canOpen, progress: StartupProgress);
         }
         else
         {
@@ -235,7 +241,7 @@ public sealed class CloudRelayTransport : IDisposable
                         CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, startup);
                     var opening = ConnectPathAsync(uri, sessionToken, localRole, timeoutMs, initial?.Token ?? lifetime.Token,
                         lifetime.Token, signaling, route, ticket, preparedFlow, wasConnected ? null : canOpen,
-                        initialProgress: !wasConnected && StartupDeadline != null);
+                        progress: wasConnected ? null : StartupProgress);
                     if (await Task.WhenAny(opening, next) == opening && await opening)
                     {
                         wasConnected = true;
@@ -291,9 +297,7 @@ public sealed class CloudRelayTransport : IDisposable
                     {
                         queued = await signaling.WaitForRelayAllocationAsync(
                             NextRouteAsync(updates.Reader, seen, wait.Token), route.SessionId, route.Channel,
-                            wait.Token,
-                            (position, deadline) => StartupDeadline?.Invoke(RelayStartupPhase.Queued, deadline, position),
-                            StartupClock(RelayStartupPhase.Allocating));
+                            wait.Token, StartupProgress);
                     }
                     catch (TimeoutException)
                     {
@@ -391,23 +395,20 @@ public sealed class CloudRelayTransport : IDisposable
         }
     }
 
-    private Action<long>? StartupClock(RelayStartupPhase phase) =>
-        StartupDeadline == null ? null : deadline => StartupDeadline(phase, deadline, null);
-
-    private static void ArmTimeout(CancellationTokenSource timeout, int milliseconds, Action<long>? showDeadline)
+    private static void ArmTimeout(CancellationTokenSource timeout, int milliseconds, Action<RelayWait>? progress,
+        RelayStartupPhase phase = RelayStartupPhase.Connecting)
     {
         long deadline = Environment.TickCount64 + milliseconds;
         timeout.CancelAfter(milliseconds);
-        showDeadline?.Invoke(deadline);
+        RelayWait.Report(progress, phase, deadline);
     }
 
     private async Task<bool> ConnectPathAsync(Uri relayUri, byte[] sessionToken16, int localRole,
         int peerReadyTimeoutMs, CancellationToken ct, CancellationToken connectionLifetime,
         SignalingClient? signaling = null, RelayFallbackEventArgs? allocation = null, string? ticket = null,
-        bool? preparedFlow = null, Func<bool>? canOpen = null, bool initialProgress = false)
+        bool? preparedFlow = null, Func<bool>? canOpen = null, Action<RelayWait>? progress = null)
     {
-        if (initialProgress) StartupTimedOut = false;
-        var connectionClock = initialProgress ? StartupClock(RelayStartupPhase.Connecting) : null;
+        if (progress != null) StartupTimedOut = false;
         try
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _cts.Token);
@@ -415,16 +416,16 @@ public sealed class CloudRelayTransport : IDisposable
             if (preparedFlow == null)
             {
                 if (canOpen?.Invoke() == false) return false;
-                await OpenRelaySocketAsync(_ws, relayUri, allocation, ticket, linked.Token, connectionClock);
+                await OpenRelaySocketAsync(_ws, relayUri, allocation, ticket, linked.Token, progress);
                 if (allocation != null)
                 {
                     using var verification = CancellationTokenSource.CreateLinkedTokenSource(linked.Token);
-                    ArmTimeout(verification, 15_000, connectionClock);
+                    ArmTimeout(verification, 15_000, progress);
                     try
                     {
                         if (!await AuthenticateNodeAsync(_ws, signaling!, allocation, verification.Token)) return false;
                     }
-                    catch (OperationCanceledException) when (initialProgress && verification.IsCancellationRequested &&
+                    catch (OperationCanceledException) when (progress != null && verification.IsCancellationRequested &&
                                                                !linked.IsCancellationRequested)
                     {
                         StartupTimedOut = true;
@@ -474,14 +475,14 @@ public sealed class CloudRelayTransport : IDisposable
 
             using var peerTimeout = new CancellationTokenSource();
             ArmTimeout(peerTimeout, Math.Max(2000, peerReadyTimeoutMs),
-                initialProgress ? StartupClock(RelayStartupPhase.WaitingForPeer) : null);
+                progress, RelayStartupPhase.WaitingForPeer);
             using var waitLinked = CancellationTokenSource.CreateLinkedTokenSource(linked.Token, peerTimeout.Token);
             using var reg = waitLinked.Token.Register(() => _peerReadyTcs.TrySetResult(false));
 
             bool ready = await _peerReadyTcs.Task;
             if (!ready)
             {
-                if (initialProgress) StartupTimedOut = peerTimeout.IsCancellationRequested && !linked.IsCancellationRequested;
+                if (progress != null) StartupTimedOut = peerTimeout.IsCancellationRequested && !linked.IsCancellationRequested;
                 _log.Warn(RelayDiagnostics.FormatFailure(relayUri, localRole, "peer_ready_timeout",
                     _ws.HttpStatusCode, _ws.HttpResponseHeaders, null));
                 return false;
@@ -497,7 +498,7 @@ public sealed class CloudRelayTransport : IDisposable
         }
         catch (Exception ex)
         {
-            if (initialProgress && ex is TimeoutException) StartupTimedOut = true;
+            if (progress != null && ex is TimeoutException) StartupTimedOut = true;
             _log.Warn(RelayDiagnostics.FormatFailure(relayUri, localRole, "connect",
                 _ws.HttpStatusCode, _ws.HttpResponseHeaders, ex));
             return false;
@@ -505,10 +506,10 @@ public sealed class CloudRelayTransport : IDisposable
     }
 
     private static async Task OpenRelaySocketAsync(ClientWebSocket webSocket, Uri relayUri,
-        RelayFallbackEventArgs? allocation, string? ticket, CancellationToken ct, Action<long>? showDeadline = null)
+        RelayFallbackEventArgs? allocation, string? ticket, CancellationToken ct, Action<RelayWait>? progress = null)
     {
         using var connectTimeout = new CancellationTokenSource();
-        ArmTimeout(connectTimeout, 8_000, showDeadline);
+        ArmTimeout(connectTimeout, 8_000, progress);
         using var connectLinked =
             CancellationTokenSource.CreateLinkedTokenSource(ct, connectTimeout.Token);
         var verifiedRelayIp = IPAddress.TryParse(allocation?.Node?.Address, out var address) &&
@@ -598,7 +599,7 @@ public sealed class CloudRelayTransport : IDisposable
         {
             await webSocket.ConnectAsync(relayUri, invoker, connectLinked.Token);
         }
-        catch (Exception ex) when (showDeadline != null && connectTimeout.IsCancellationRequested &&
+        catch (Exception ex) when (progress != null && connectTimeout.IsCancellationRequested &&
                                    !ct.IsCancellationRequested)
         {
             throw new TimeoutException("Opening the relay socket timed out.", ex);
