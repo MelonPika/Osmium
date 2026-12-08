@@ -34,7 +34,9 @@ const double _dockHeight = 52;
 const double _dockBottomGap = 12;
 
 class HomeShell extends ConsumerStatefulWidget {
-  const HomeShell({super.key});
+  const HomeShell({super.key, this.onReady});
+
+  final VoidCallback? onReady;
 
   @override
   ConsumerState<HomeShell> createState() => _HomeShellState();
@@ -91,7 +93,11 @@ class _HomeShellState extends ConsumerState<HomeShell>
     });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      await app.initialize();
+      try {
+        await app.initialize();
+      } finally {
+        if (mounted) widget.onReady?.call();
+      }
       if (!mounted) return;
       unawaited(_checkForUpdate());
       unawaited(_fetchStartupAnnouncements(app.signaling.serverUrl));
@@ -161,21 +167,17 @@ class _HomeShellState extends ConsumerState<HomeShell>
 
     _showingExtDisplayInvite = true;
     try {
-      final spec =
-          await RemoteSessionController.resolveNativeExtendedDisplaySpec(
-            ref.read(platformBridgeProvider),
-          );
-      if (!mounted) return;
-      final accepted = await showExtendedDisplayInviteDialog(
+      final request = await chooseExtendedDisplaySession(
         context,
-        invite,
-        width: spec.width,
-        height: spec.height,
-        refreshRate: spec.refreshRate,
+        app: app,
+        platformBridge: ref.read(platformBridgeProvider),
+        deviceId: invite.hostDeviceId,
+        deviceName: invite.hostDeviceName,
+        invite: invite,
       );
       if (!mounted) return;
 
-      if (!accepted) {
+      if (request == null) {
         app.signaling.sendExtendedDisplayInviteReply(
           inviteId: invite.inviteId,
           hostDeviceId: invite.hostDeviceId,
@@ -190,25 +192,18 @@ class _HomeShellState extends ConsumerState<HomeShell>
         hostDeviceId: invite.hostDeviceId,
         accepted: true,
         displaySpec: {
-          'width': spec.width,
-          'height': spec.height,
-          'refreshRate': spec.refreshRate,
+          'width': request.extendedDisplayWidth,
+          'height': request.extendedDisplayHeight,
+          'refreshRate': request.extendedDisplayRefreshRate,
+          if (request.extendedDisplayPhysicalWidthMm > 0)
+            'physicalWidthMm': request.extendedDisplayPhysicalWidthMm,
+          if (request.extendedDisplayPhysicalHeightMm > 0)
+            'physicalHeightMm': request.extendedDisplayPhysicalHeightMm,
           'inviteId': invite.inviteId,
         },
       );
 
-      await _openSession(
-        SessionConnectRequest(
-          targetDeviceId: invite.hostDeviceId,
-          targetDeviceName: invite.hostDeviceName,
-          sameAccount: true,
-          extendedDisplay: true,
-          extendedDisplayWidth: spec.width,
-          extendedDisplayHeight: spec.height,
-          extendedDisplayRefreshRate: spec.refreshRate,
-          extendedDisplayInviteId: invite.inviteId,
-        ),
-      );
+      await _openSession(request);
     } finally {
       _showingExtDisplayInvite = false;
     }

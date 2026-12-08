@@ -18,6 +18,14 @@ public enum HardwarePreference
     ForceSoftware = 2
 }
 
+public enum HostDisplayBehavior
+{
+    Unchanged = 0,
+    Extend = 1,
+    Primary = 2,
+    Only = 3
+}
+
 public enum StreamWindowMode
 {
     Fullscreen = 0,
@@ -371,6 +379,14 @@ public sealed class OsmiumSettings
         set;
     } = true;
 
+    public const int DefaultLanPort = 47642;
+
+    public bool AllowLanRemoteControl { get; set; }
+
+    public int LanListenPort { get; set; } = DefaultLanPort;
+
+    public bool AutomaticRelayFallback { get; set; } = true;
+
     public bool RequireApprovalDialog
     {
         get;
@@ -404,6 +420,8 @@ public sealed class OsmiumSettings
         get;
         set;
     } = 0;
+
+    public HostDisplayBehavior HostDisplayBehavior { get; set; }
 
     public int HostMaxWidth
     {
@@ -472,6 +490,12 @@ public sealed class OsmiumSettings
     } = true;
 
     public bool HostWakeDisplayOnConnect
+    {
+        get;
+        set;
+    } = true;
+
+    public bool HostDisableEnergySaverDuringSession
     {
         get;
         set;
@@ -709,6 +733,9 @@ public sealed class OsmiumSettings
         set;
     } = CaptureSysKeysMode.Always;
 
+    public uint BossKeyModifiers { get; set; } = 7;
+    public uint BossKeyVirtualKey { get; set; } = 0x42;
+
     public bool MultiController
     {
         get;
@@ -762,6 +789,12 @@ public sealed class OsmiumSettings
         get;
         set;
     } = false;
+
+    public bool ShowLaunchAnimation
+    {
+        get;
+        set;
+    } = true;
 
     public bool HostNotifyOnConnect
     {

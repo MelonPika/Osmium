@@ -135,11 +135,6 @@ public sealed partial class RemoteSessionWindow : Window
         if (GetRawInputData(hRawInput, RidInput, (IntPtr)buf, ref size, hdrSize) != size) return;
 
         uint type = ((RawInputHeader*)buf)->Type;
-        if (type == 1 && IsRawKeyboardTarget && size >= hdrSize + sizeof(RawKeyboard))
-        {
-            ProcessRawKeyboard(in *(RawKeyboard*)(buf + hdrSize));
-            return;
-        }
         if (type != RimTypeMouse || Volatile.Read(ref _rawMouseTarget) != _hwnd ||
             size < Marshal.SizeOf<RawInputMousePacket>()) return;
 
@@ -288,72 +283,17 @@ public sealed partial class RemoteSessionWindow : Window
                GetAncestor(fg, GaRoot) == _hwnd;
     }
 
-    private void ResetLowLevelModifierState()
-    {
-        _llLCtrlDown = false;
-        _llRCtrlDown = false;
-        _llLAltDown = false;
-        _llRAltDown = false;
-        _llLShiftDown = false;
-        _llRShiftDown = false;
-        _llLeftWinDown = false;
-        _llRightWinDown = false;
-        _localShortcutKeys.Clear();
-        _hookKeyboardKeys.Clear();
-        _hookKeyboardEdges.Clear();
-    }
-
-    private void TrackLowLevelModifier(ushort vk, bool down)
-    {
-        switch (vk)
-        {
-            case 0x5B: _llLeftWinDown = down; break;
-            case 0x5C: _llRightWinDown = down; break;
-            case 0xA2: _llLCtrlDown = down; break;
-            case 0xA3: _llRCtrlDown = down; break;
-            case 0x11:
-                _llLCtrlDown = down;
-                if (!down) _llRCtrlDown = false;
-                break;
-            case 0xA4: _llLAltDown = down; break;
-            case 0xA5: _llRAltDown = down; break;
-            case 0x12:
-                _llLAltDown = down;
-                if (!down) _llRAltDown = false;
-                break;
-            case 0xA0: _llLShiftDown = down; break;
-            case 0xA1: _llRShiftDown = down; break;
-            case 0x10:
-                _llLShiftDown = down;
-                if (!down) _llRShiftDown = false;
-                break;
-        }
-    }
-
-    private void SetLowLevelKeyboardHook(bool enable)
-    {
-        if (enable && _llKeyHook == IntPtr.Zero)
-        {
-            ResetLowLevelModifierState();
-            _llKeyProcDel = LowLevelKeyboardHandler;
-            IntPtr hMod = GetModuleHandle(null);
-            _llKeyHook = SetWindowsHookEx(WhKeyboardLl, _llKeyProcDel, hMod, 0);
-        }
-        else if (!enable && _llKeyHook != IntPtr.Zero)
-        {
-            UnhookWindowsHookEx(_llKeyHook);
-            _llKeyHook = IntPtr.Zero;
-            ResetLowLevelModifierState();
-            ReleaseSessionKeyboard();
-        }
-        UpdateSystemKeyboardCapture();
-    }
-
     private void RemoteSessionWindow_Closed(object sender, WindowEventArgs args)
     {
         if (_isClosed) return;
         _isClosed = true;
         _remoteSessionEnded = true;
+        if (!HasAttachedSession)
+        {
+            ClearConnectionProgress();
+            _mousePacerWake.Dispose();
+            return;
+        }
         if (_lastWindowPlacement is { } placement)
         {
             try
@@ -387,6 +327,7 @@ public sealed partial class RemoteSessionWindow : Window
         DisposeAuxTransferChannel();
         VideoInputSurface.CustomCursor = null;
         RootSessionGrid.CustomCursor = null;
+        ClearRemoteCursorImage();
         _winUiBlankCursor?.Dispose();
         _winUiBlankCursor = null;
         foreach (var cur in _remoteInputCursors.Values) cur.Dispose();
@@ -402,6 +343,7 @@ public sealed partial class RemoteSessionWindow : Window
         if (handle != IntPtr.Zero)
         {
             NativeMethods.Osmium_ClientSetCursorShapeCallback(handle, null);
+            NativeMethods.Osmium_ClientSetCursorImageCallback(handle, null);
             _launchArgs.OnClientHandleReady?.Invoke(IntPtr.Zero);
             NativeMethods.Osmium_StopClientEmbedded(handle);
         }
@@ -411,6 +353,7 @@ public sealed partial class RemoteSessionWindow : Window
         _endedDel = null;
         _statusJsonDel = null;
         _cursorShapeDel = null;
+        _cursorImageDel = null;
         _auxDataDel = null;
         _logDel = null;
         _wndProcDel = null;

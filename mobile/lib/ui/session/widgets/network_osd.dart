@@ -88,7 +88,7 @@ class _NetworkOsdState extends State<NetworkOsd> {
     );
     final detailStyle = OsmiumTheme.monoStyle(
       fontSize: fontSize - 1,
-      color: const Color(0xC9DFE9F7),
+      color: const Color(0xFFF1F5F9),
     );
 
     return LayoutBuilder(
@@ -104,8 +104,7 @@ class _NetworkOsdState extends State<NetworkOsd> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
             decoration: BoxDecoration(
-              color: const Color(0xDE111924),
-              border: Border.all(color: const Color(0x407AB4FF)),
+              color: const Color(0xF0131A24),
               borderRadius: BorderRadius.circular(9),
             ),
             child: Column(

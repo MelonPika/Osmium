@@ -141,7 +141,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sessionDebugLogs => 'Remote session logs';
 
   @override
-  String get sessionDebugLogsHint => 'View and share saved session logs';
+  String get sessionDebugLogsHint => 'View, share or delete saved session logs';
 
   @override
   String get sessionDebugLogsEmpty => 'No remote session logs yet';
@@ -154,6 +154,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sessionDebugLogShareFailed => 'Couldn\'t open the system share sheet';
+
+  @override
+  String get sessionDebugLogDelete => 'Delete log';
+
+  @override
+  String get sessionDebugLogDeleteFailed => 'Couldn\'t delete this log';
 
   @override
   String get importDialogTitle => 'Choose a key layout file';
@@ -598,6 +604,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ime => 'IME';
 
   @override
+  String get phoneIme => 'Phone keyboard';
+
+  @override
+  String get floatingKeyboard => 'Floating keyboard';
+
+  @override
+  String get keyboardShortcuts => 'Shortcuts';
+
+  @override
+  String get expandFloatingKeyboard => 'Expand floating keyboard';
+
+  @override
+  String get collapseFloatingKeyboard => 'Collapse floating keyboard';
+
+  @override
+  String get closeKeyboard => 'Close keyboard';
+
+  @override
+  String get sendDraftText => 'Send text';
+
+  @override
   String get pcKeyboard => 'PC keyboard';
 
   @override
@@ -607,10 +634,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get streamResolution => 'Stream resolution';
 
   @override
+  String get followHostDisplay => 'Follow host';
+
+  @override
+  String get followControllerDisplay => 'Follow controller';
+
+  @override
   String get frameRate => 'Frame rate';
 
   @override
   String get autoBitrate => 'Auto bitrate';
+
+  @override
+  String get androidHdrToneMapping => 'The host tone-maps HDR to SDR for Android.';
+
+  @override
+  String get yuv420DecodeFallback =>
+      'YUV 4:4:4 decoding failed. Switching this session to 4:2:0.';
 
   @override
   String get unlock500MbpsCap => 'Unlock 500 Mbps cap';
@@ -1361,6 +1401,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sessionUseRelayHint => 'Switch the current session to a relay.';
 
   @override
+  String get sessionAutomaticRelayFallback => 'Switch to relay during a session';
+
+  @override
+  String get sessionAutomaticRelayFallbackHint => 'Switch automatically if the internet connection remains unusable. Relay can still be used if a new connection fails.';
+
+  @override
+  String get sessionLanDirectOnlyHint => 'Unavailable on LAN';
+
+  @override
   String get sessionRelaySwitching => 'Connecting to a relay';
 
   @override
@@ -1393,6 +1442,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get performanceOverlay => 'Performance overlay';
+
+  @override
+  String get lockOsdPosition => 'Lock OSD position';
 
   @override
   String get networkOsd => 'Network status OSD';
@@ -2673,4 +2725,73 @@ class AppLocalizationsEn extends AppLocalizations {
   String layoutExchangeEngagement(int uses, int shares) {
     return '$uses users - $shares accepted shares';
   }
+
+  @override
+  String get extendedDisplayResolution => 'Extended display resolution';
+
+  @override
+  String get extendedDisplayCustomResolution => 'Custom resolution';
+
+  @override
+  String extendedDisplayConfigureInvite(String device) =>
+      '$device wants to use this phone as a Windows extended display.';
+
+  @override
+  String extendedDisplayNativeResolution(int width, int height) => 'Phone resolution $width×$height';
+
+  @override
+  String get extendedDisplayInvalidResolution => 'Enter even pixel values. Width 320–8192, height 320–4320.';
+
+  @override
+  String get extendedDisplayWidth => 'Width (px)';
+
+  @override
+  String get extendedDisplayHeight => 'Height (px)';
+
+  @override
+  String get extendedDisplayApplyAndReconnect => 'Apply and reconnect';
+
+  @override
+  String get extendedDisplayChange => 'Change';
+
+  @override
+  String get layoutWorkshopCloudQuota => 'Cloud quota';
+
+  @override
+  String layoutWorkshopCloudUsage(int used, int limit, int remaining) => '$used/$limit used - $remaining remaining';
+
+  @override
+  String get layoutWorkshopQuotaSignIn => 'Sign in to see your cloud quota';
+
+  @override
+  String get layoutWorkshopQuotaLoading => 'Checking cloud quota…';
+
+  @override
+  String get layoutWorkshopQuotaUnavailable => 'Cloud quota unavailable';
+
+  @override
+  String get layoutWorkshopBuiltIn => 'Built-in layout';
+
+  @override
+  String get layoutWorkshopOnCloud => 'Saved to cloud';
+
+  @override
+  String get layoutWorkshopLocalOnly => 'Local only';
+
+  @override
+  String get layoutWorkshopCloudStatusUnknown => 'Cloud status unconfirmed';
+
+  @override
+  String get layoutWorkshopUploadToCloud => 'Upload to cloud';
+
+  @override
+  String get layoutWorkshopRemoveFromCloud => 'Remove from cloud';
+
+  @override
+  String get layoutWorkshopRemoveFromCloudHint =>
+      'This device will keep a copy you can use locally.';
+
+  @override
+  String get layoutWorkshopRemovedFromCloud =>
+      'Removed from cloud. A local copy is saved.';
 }

@@ -154,10 +154,12 @@ public sealed partial class SettingsPage : Page
         FixedCodeBox.IsEnabled = !locked && UseFixedCodeSwitch.IsOn;
         FixedCodeBox.AllowReveal = !locked;
         HostFixedFrameRateSwitch.IsEnabled = !locked;
+        HostDisplayBehaviorCombo.IsEnabled = !locked && WindowsCompatibility.SupportsVirtualDisplay;
         HostCaptureAudioSwitch.IsEnabled = !locked;
         HostAllowInputSwitch.IsEnabled = !locked;
         HostCaptureCursorSwitch.IsEnabled = !locked;
         HostWakeDisplayOnConnectSwitch.IsEnabled = !locked;
+        HostDisableEnergySaverSwitch.IsEnabled = !locked;
         HostAllowDriverMgmtSwitch.IsEnabled = !locked;
         HostAllowVirtualKeyboardSwitch.IsEnabled = !locked && HostAllowInputSwitch.IsOn;
         HostRequireDriverConfirmSwitch.IsEnabled = !locked && HostAllowDriverMgmtSwitch.IsOn;
@@ -436,6 +438,9 @@ public sealed partial class SettingsPage : Page
         }
 
         SelectByTag(HostDisplayCombo, s.HostDisplayIndex.ToString());
+        HostDisplayBehaviorCombo.SelectedIndex = Enum.IsDefined(s.HostDisplayBehavior)
+            ? (int)s.HostDisplayBehavior
+            : (int)HostDisplayBehavior.Unchanged;
 
         SelectByTag(HostMaxResCombo, $"{s.HostMaxWidth}x{s.HostMaxHeight}");
         HostLimitVideoRatesSwitch.IsOn = s.HostLimitVideoRates;
@@ -460,6 +465,7 @@ public sealed partial class SettingsPage : Page
         HostAllowInputSwitch.IsOn = s.HostAllowInputControl;
         HostCaptureCursorSwitch.IsOn = s.HostCaptureCursor;
         HostWakeDisplayOnConnectSwitch.IsOn = s.HostWakeDisplayOnConnect;
+        HostDisableEnergySaverSwitch.IsOn = s.HostDisableEnergySaverDuringSession;
         HostAllowPrivacyScreenSwitch.IsOn = s.HostAllowPrivacyScreen;
         HostAllowPrivacyScreenSwitch.IsEnabled = !locked && s.HostAllowInputControl &&
                                                   WindowsCompatibility.SupportsPrivacyScreen;
@@ -490,6 +496,7 @@ public sealed partial class SettingsPage : Page
         PacketSizeBox.Value = Math.Clamp(s.PacketSize, 512, 1460);
         BypassProxySwitch.IsOn = s.BypassLocalProxy;
         SelectByTag(ConnectionModeCombo, ((int)s.ConnectionMode).ToString());
+        AutomaticRelayFallbackSwitch.IsOn = s.AutomaticRelayFallback;
         ConservativeNatPunchSwitch.IsOn = s.ConservativeNatPunch;
         EnableEncryptionSwitch.IsOn = s.EnableEncryption;
 
@@ -509,7 +516,7 @@ public sealed partial class SettingsPage : Page
         App.Engine.RefreshGpus();
         PopulateGpuCombos();
         SelectByTag(AudioChannelsCombo, ((int)s.AudioChannels).ToString());
-        SelectByTag(CaptureSysKeysCombo, ((int)s.CaptureSysKeys).ToString());
+        UpdateBossKeyText();
         SelectByTag(LanguageCombo, s.Language);
         SelectByTag(ThemeCombo, ((int)s.UiTheme).ToString());
         SelectByTag(UiDisplayModeCombo, ((int)s.UiDisplayMode).ToString());
@@ -537,6 +544,7 @@ public sealed partial class SettingsPage : Page
         KeepAwakeSwitch.IsOn = s.KeepAwake;
         CloseToTraySwitch.IsOn = s.CloseToTray;
         HideToTrayOnMinimizeSwitch.IsOn = s.HideToTrayOnMinimize;
+        ShowLaunchAnimationSwitch.IsOn = s.ShowLaunchAnimation;
         SharedClipboardDefaultSwitch.IsOn = s.EnableSharedClipboard;
         SharedClipboardImagesSwitch.IsOn = s.SharedClipboardSyncImages;
         SelectByTag(SharedClipboardMaxSizeCombo, Math.Clamp(s.SharedClipboardMaxSizeMb, 2, 32).ToString());
@@ -582,6 +590,8 @@ public sealed partial class SettingsPage : Page
         RowKeepAwake.Description = LocalizationService.GetString("Set_KeepAwakeDesc");
         RowCloseToTray.Title = LocalizationService.GetString("Set_CloseToTray");
         RowHideToTrayOnMinimize.Title = LocalizationService.GetString("Set_HideToTrayOnMinimize");
+        RowShowLaunchAnimation.Title = LocalizationService.GetString("Set_ShowLaunchAnimation");
+        AutomationProperties.SetName(ShowLaunchAnimationSwitch, RowShowLaunchAnimation.Title);
         RowLaunchOnStartup.Title = LocalizationService.GetString("Set_AutoStart");
         RowLaunchOnStartup.Description = LocalizationService.GetString("Set_AutoStartDesc");
         RowServiceAutoStart.Title = LocalizationService.GetString("Set_ServiceAutoStart");
@@ -628,6 +638,16 @@ public sealed partial class SettingsPage : Page
         SecHostPermissionsTitle.Text = LocalizationService.GetString("Host_SecPermissions");
 
         RowHostDisplay.Title = LocalizationService.GetString("Host_RowDisplay");
+        RowHostDisplayBehavior.Title = LocalizationService.GetString("Host_DisplayBehavior");
+        HostDisplayBehaviorCombo.Items.Clear();
+        HostDisplayBehaviorCombo.Items.Add(LocalizationService.GetString("Host_DisplayBehaviorUnchanged"));
+        HostDisplayBehaviorCombo.Items.Add(LocalizationService.GetString("Host_DisplayBehaviorExtend"));
+        HostDisplayBehaviorCombo.Items.Add(LocalizationService.GetString("Host_DisplayBehaviorPrimary"));
+        HostDisplayBehaviorCombo.Items.Add(LocalizationService.GetString("Host_DisplayBehaviorOnly"));
+        var displayBehavior = App.Engine.SettingsService.Settings.HostDisplayBehavior;
+        HostDisplayBehaviorCombo.SelectedIndex = Enum.IsDefined(displayBehavior)
+            ? (int)displayBehavior
+            : (int)HostDisplayBehavior.Unchanged;
         RowHostMaxRes.Title = LocalizationService.GetString("Host_RowMaxRes");
         RowHostMaxRes.Description = LocalizationService.GetString("Host_RowMaxResDesc");
         RowHostLimitVideoRates.Title = LocalizationService.GetString("Host_LimitVideoRates");
@@ -658,6 +678,8 @@ public sealed partial class SettingsPage : Page
         RowHostCursor.Title = LocalizationService.GetString("Host_RowCursor");
         RowHostWakeDisplayOnConnect.Title = LocalizationService.GetString("Host_RowWakeDisplayOnConnect");
         RowHostWakeDisplayOnConnect.Description = LocalizationService.GetString("Host_RowWakeDisplayOnConnectDesc");
+        RowHostDisableEnergySaver.Title = LocalizationService.GetString("Host_RowDisableEnergySaver");
+        RowHostDisableEnergySaver.Description = LocalizationService.GetString("Host_RowDisableEnergySaverDesc");
         RowHostAllowPrivacyScreen.Title = LocalizationService.GetString("Host_AllowPrivacyScreen");
         RowHostAllowPrivacyScreen.Description = LocalizationService.GetString("Host_PrivacyScreenExitHint");
         RowHostPrivacyWallpaper.Title = LocalizationService.GetString("Host_PrivacyWallpaper");
@@ -780,7 +802,8 @@ public sealed partial class SettingsPage : Page
         RowAudioChannels.Title = LocalizationService.GetString("Set_AudioChannels");
         RowMuteHost.Title = LocalizationService.GetString("Set_MuteHost");
         RowMuteFocus.Title = LocalizationService.GetString("Set_MuteFocus");
-        RowSysKeys.Title = LocalizationService.GetString("Set_SysKeys");
+        RowBossKey.Title = LocalizationService.GetString("Set_BossKey");
+        UpdateBossKeyText();
         RowAbsMouse.Title = LocalizationService.GetString("Set_AbsMouse");
         RowAbsTouch.Title = LocalizationService.GetString("Set_AbsTouch");
         RowSwapMouse.Title = LocalizationService.GetString("Set_SwapMouse");
@@ -792,8 +815,6 @@ public sealed partial class SettingsPage : Page
 
         LocalizationService.SetComboItems(AudioChannelsCombo,
             ("Set_AudioStereo", "0"), ("Set_Audio51", "1"), ("Set_Audio71", "2"));
-        LocalizationService.SetComboItems(CaptureSysKeysCombo,
-            ("Set_SysKeysOff", "0"), ("Set_SysKeysFull", "1"), ("Set_SysKeysAlways", "2"));
 
         RowSignalingServer.Title = LocalizationService.GetString("Set_SignalingServer");
         RowSignalingServer.Description = LocalizationService.GetString("Set_SignalingServerDesc");
@@ -801,6 +822,8 @@ public sealed partial class SettingsPage : Page
         RowBypassProxy.Title = LocalizationService.GetString("Set_BypassProxy");
         RowConnectionMode.Title = LocalizationService.GetString("Set_ConnectionMode");
         RowConnectionMode.Description = LocalizationService.GetString("Set_ConnectionModeDesc");
+        RowAutomaticRelayFallback.Title = LocalizationService.GetString("Session_AutomaticRelayFallback");
+        RowAutomaticRelayFallback.Description = LocalizationService.GetString("Session_AutomaticRelayFallbackDesc");
         LocalizationService.SetComboItems(ConnectionModeCombo,
             ("Set_ConnModeAuto", "0"), ("Set_ConnModePunch", "1"), ("Set_ConnModeDirect", "2"),
             ("Set_ConnModeRelay", "3"));
@@ -830,6 +853,7 @@ public sealed partial class SettingsPage : Page
         AboutPlatformWindowsText.Text = LocalizationService.GetString("About_PlatformWindows");
         AboutPlatformAndroidText.Text = LocalizationService.GetString("About_PlatformAndroid");
         AboutPlatformMacText.Text = LocalizationService.GetString("About_PlatformMac");
+        AboutPlatformIosText.Text = LocalizationService.GetString("About_PlatformIos");
         AboutFooterCopyrightText.Text = LocalizationService.GetString("About_Copyright");
         AboutVersionText.Text = LocalizationService.Format("About_VersionFmt", AppVersionInfo.Current);
         RowAboutVersion.Title = LocalizationService.GetString("About_RowVersion");
@@ -837,7 +861,6 @@ public sealed partial class SettingsPage : Page
         RowAboutCheckUpdate.Title = LocalizationService.GetString("About_RowCheckUpdate");
         BtnAboutCheckUpdate.Content = LocalizationService.GetString("About_CheckUpdateBtn");
         AboutPlatformsSupportedText.Text = LocalizationService.GetString("About_PlatformsSupported");
-        AboutPlatformsUpcomingText.Text = LocalizationService.GetString("About_PlatformsUpcoming");
         AboutPlatformLinuxText.Text = LocalizationService.GetString("About_PlatformLinuxLabel");
         ApplyAdvancedLocalization();
         RenderDeviceManagementPanel();
@@ -890,6 +913,15 @@ public sealed partial class SettingsPage : Page
         bool enabled = HostLimitVideoRatesSwitch.IsOn;
         settings.Settings.HostLimitVideoRates = enabled;
         HostVideoRateLimits.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        settings.SaveSettings();
+    }
+
+    private void HostDisplayBehaviorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || App.Engine.Coordinator.IsHostStreaming || HostDisplayBehaviorCombo.SelectedIndex < 0)
+            return;
+        var settings = App.Engine.SettingsService;
+        settings.Settings.HostDisplayBehavior = (HostDisplayBehavior)HostDisplayBehaviorCombo.SelectedIndex;
         settings.SaveSettings();
     }
 
@@ -946,6 +978,7 @@ public sealed partial class SettingsPage : Page
         s.HostAllowInputControl = HostAllowInputSwitch.IsOn;
         s.HostCaptureCursor = HostCaptureCursorSwitch.IsOn;
         s.HostWakeDisplayOnConnect = HostWakeDisplayOnConnectSwitch.IsOn;
+        s.HostDisableEnergySaverDuringSession = HostDisableEnergySaverSwitch.IsOn;
         s.HostAllowPrivacyScreen = HostAllowPrivacyScreenSwitch.IsOn;
         HostAllowPrivacyScreenSwitch.IsEnabled = s.HostAllowInputControl && WindowsCompatibility.SupportsPrivacyScreen;
         s.HostAllowRemoteDriverMgmt = HostAllowDriverMgmtSwitch.IsOn;

@@ -279,8 +279,6 @@ public sealed partial class SettingsPage : Page
             s.VideoDecoderMode = (HardwarePreference)d;
         if (AudioChannelsCombo.SelectedItem is ComboBoxItem audItem && int.TryParse(audItem.Tag?.ToString(), out int a))
             s.AudioChannels = (AudioChannelConfig)a;
-        if (CaptureSysKeysCombo.SelectedItem is ComboBoxItem skItem && int.TryParse(skItem.Tag?.ToString(), out int sk))
-            s.CaptureSysKeys = (CaptureSysKeysMode)sk;
         if (UiDisplayModeCombo.SelectedItem is ComboBoxItem uiItem && int.TryParse(uiItem.Tag?.ToString(), out int ui))
             s.UiDisplayMode = (UiWindowDisplayMode)ui;
         if (SharedClipboardMaxSizeCombo.SelectedItem is ComboBoxItem clipSizeItem &&
@@ -455,6 +453,12 @@ public sealed partial class SettingsPage : Page
         settings.SaveSettings();
     }
 
+    private void AutomaticRelayFallbackSwitch_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading || AutomaticRelayFallbackSwitch.IsOn == App.Engine.SettingsService.Settings.AutomaticRelayFallback) return;
+        App.Engine.Coordinator.SetAutomaticRelayFallback(AutomaticRelayFallbackSwitch.IsOn);
+    }
+
     private void ConnectionModeCombo_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_loading) return;
@@ -519,6 +523,7 @@ public sealed partial class SettingsPage : Page
                            s.HideToTrayOnMinimize != HideToTrayOnMinimizeSwitch.IsOn;
         s.CloseToTray = CloseToTraySwitch.IsOn;
         s.HideToTrayOnMinimize = HideToTrayOnMinimizeSwitch.IsOn;
+        s.ShowLaunchAnimation = ShowLaunchAnimationSwitch.IsOn;
         s.EnableSharedClipboard = SharedClipboardDefaultSwitch.IsOn;
         s.SharedClipboardSyncImages = SharedClipboardImagesSwitch.IsOn;
         s.EnableFileTransfer = FileTransferDefaultSwitch.IsOn;

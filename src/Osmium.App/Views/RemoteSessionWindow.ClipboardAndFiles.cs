@@ -26,7 +26,8 @@ public sealed partial class RemoteSessionWindow : Window
         ? _launchArgs.HostName
         : _launchArgs.TargetDeviceName;
     internal bool TransferSessionReady => !_isClosed && !_remoteSessionEnded && _clientHandle != IntPtr.Zero;
-    internal PortMappingClient? PortMapping => TransferSessionReady ? _portMapping : null;
+    internal PortMappingClient? PortMapping => TransferSessionReady && !_launchArgs.IsLan ? _portMapping : null;
+    private PortMappingClient? ShellMapping => TransferSessionReady ? _portMapping : null;
     internal bool IsDirectTransferRoute => TransferSessionReady && Volatile.Read(ref _uploadRoute) is >= 1 and <= 3;
     internal bool WorkspaceFileTransferEnabled => _fileTransferEnabled;
     internal FileWorkspace? TransferWorkspace => TransferSessionReady ? _fileWorkspace : null;
@@ -40,6 +41,7 @@ public sealed partial class RemoteSessionWindow : Window
 
     private long _lastClientWrittenClipboardSeq = -1;
     private long _lastProcessedClipboardSeq = -1;
+    private long _clipboardSequenceOnDeactivation = -1;
     private byte[]? _lastSyncedClipboardHash;
     private string _latestTransferStatusText = string.Empty;
     private AuxFeatureConfig? _lastSentFeatureConfig;
@@ -88,6 +90,7 @@ public sealed partial class RemoteSessionWindow : Window
         _hasHostFilePolicy = false;
         _hostAllowsFileTransfer = true;
         _lastSentFeatureConfig = null;
+        RememberClipboardOnDeactivation();
         Volatile.Write(ref _uploadRoute, _launchArgs.TransportRoute);
         _ = Task.Run(() => WindowsClipboardHelper.CleanupOldStagingDirs(TimeSpan.FromHours(6)));
 
@@ -102,6 +105,24 @@ public sealed partial class RemoteSessionWindow : Window
             log: App.Engine.Logging,
             reliableUnderlyingTransport: _launchArgs.TransportRoute == 4 || _launchArgs.KcpEnabled);
 
+        _auxDataDel = (dataPtr, length) =>
+        {
+            if (dataPtr == IntPtr.Zero || length <= 0 || _isClosed || _remoteSessionEnded) return;
+            var ch = Volatile.Read(ref _auxChannel);
+            if (ch == null) return;
+            byte[] copy = new byte[length];
+            Marshal.Copy(dataPtr, copy, 0, length);
+            ch.HandleIncomingPacket(copy);
+        };
+        if (_launchArgs.IsLan)
+        {
+            channel.ValidateIncomingTransfer = (_, _) => AuxTransferRejectReason.Disabled;
+            _portMapping = new PortMappingClient(channel);
+            Volatile.Write(ref _auxChannel, channel);
+            return;
+        }
+
+        channel.GetIncomingClipboardSequence = GetControllerClipboardSequenceForIncoming;
         channel.ValidateIncomingTransfer = (type, totalBytes) =>
         {
             if (type == AuxTransferType.DesktopWallpaper)
@@ -140,21 +161,27 @@ public sealed partial class RemoteSessionWindow : Window
             return totalBytes <= maxBytes ? AuxTransferRejectReason.None : AuxTransferRejectReason.TooLarge;
         };
 
-        channel.ClipboardTextReceived += text =>
+        channel.ClipboardTextReceived += (text, expectedSequence) =>
         {
             if (_isClosed || _remoteSessionEnded || !_sharedClipboardEnabled) return;
-            _lastSyncedClipboardHash = SHA256.HashData(Encoding.UTF8.GetBytes(text));
-            WindowsClipboardHelper.TrySetText(text,
-                seq => Volatile.Write(ref _lastClientWrittenClipboardSeq, seq));
+            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(text));
+            WindowsClipboardHelper.TrySetText(text, seq =>
+            {
+                _lastSyncedClipboardHash = hash;
+                Volatile.Write(ref _lastClientWrittenClipboardSeq, seq);
+            }, expectedSequence);
         };
 
-        channel.ClipboardImageReceived += dibBytes =>
+        channel.ClipboardImageReceived += (dibBytes, expectedSequence) =>
         {
             if (_isClosed || _remoteSessionEnded || !_sharedClipboardEnabled ||
                 !App.Engine.SettingsService.Settings.SharedClipboardSyncImages) return;
-            _lastSyncedClipboardHash = SHA256.HashData(dibBytes);
-            WindowsClipboardHelper.TrySetDib(dibBytes,
-                seq => Volatile.Write(ref _lastClientWrittenClipboardSeq, seq));
+            byte[] hash = SHA256.HashData(dibBytes);
+            WindowsClipboardHelper.TrySetDib(dibBytes, seq =>
+            {
+                _lastSyncedClipboardHash = hash;
+                Volatile.Write(ref _lastClientWrittenClipboardSeq, seq);
+            }, expectedSequence);
         };
 
         channel.DesktopWallpaperReceived += wallpaperBytes =>
@@ -203,16 +230,6 @@ public sealed partial class RemoteSessionWindow : Window
 
         channel.TransferProgressChanged += OnAuxTransferProgressChanged;
 
-        _auxDataDel = (dataPtr, length) =>
-        {
-            if (dataPtr == IntPtr.Zero || length <= 0 || _isClosed || _remoteSessionEnded) return;
-            var ch = Volatile.Read(ref _auxChannel);
-            if (ch == null) return;
-            byte[] copy = new byte[length];
-            Marshal.Copy(dataPtr, copy, 0, length);
-            ch.HandleIncomingPacket(copy);
-        };
-
         if (_launchArgs.Encrypted)
         {
             _portMapping = new PortMappingClient(channel);
@@ -258,7 +275,7 @@ public sealed partial class RemoteSessionWindow : Window
 
     private void OpenShellAssistance_Click(object sender, RoutedEventArgs args)
     {
-        if (PortMapping is not { } mapping) return;
+        if (ShellMapping is not { } mapping) return;
         if (_shellAssistance is { } open)
         {
             open.Activate();
@@ -354,9 +371,23 @@ public sealed partial class RemoteSessionWindow : Window
         TriggerControllerClipboardCheck(forceClipboardSync: false, isActivationTrigger: false);
     }
 
+    private void RememberClipboardOnDeactivation() =>
+        Volatile.Write(ref _clipboardSequenceOnDeactivation, WindowsClipboardHelper.GetSequenceNumber());
+
+    private uint? GetControllerClipboardSequenceForIncoming()
+    {
+        uint sequence = WindowsClipboardHelper.GetSequenceNumber();
+        if (IsSessionWindowForeground(out _) ||
+            sequence == Volatile.Read(ref _clipboardSequenceOnDeactivation) ||
+            sequence == Volatile.Read(ref _lastClientWrittenClipboardSeq))
+            return sequence;
+
+        return null;
+    }
+
     private void OnSessionWindowActivatedForClipboard()
     {
-        if (_isClosed || _remoteSessionEnded) return;
+        if (_isClosed || _remoteSessionEnded || _launchArgs.IsLan) return;
 
         SendAuxFeatureConfig(force: false);
 

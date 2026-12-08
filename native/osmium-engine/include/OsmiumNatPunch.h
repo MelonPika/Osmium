@@ -853,6 +853,29 @@ namespace osmium::natpunch
     
     
     
+    inline PunchPlan PlanBackgroundPunch(const NatInfo& local, NatKind peerKind, int peerDelta,
+                                         uint16_t peerBasePort, uint16_t peerAltPort)
+    {
+        const bool localSymmetric = local.kind == NatKind::SymEasy || local.kind == NatKind::SymHard;
+        const bool peerSymmetric = peerKind == NatKind::SymEasy || peerKind == NatKind::SymHard;
+        if (peerBasePort < 1024 || localSymmetric == peerSymmetric || local.kind == NatKind::Unknown)
+            return {};
+
+        // Sweep only when two mappings agree on a narrow range. The symmetric peer
+        // can instead try several local sockets against the advertised endpoint.
+        if (peerSymmetric && (peerAltPort < 1024 || peerAltPort == peerBasePort ||
+            std::abs(static_cast<int>(peerBasePort) - static_cast<int>(peerAltPort)) > 256))
+            return {};
+
+        PunchPlan plan = PlanPunch(local, peerKind, peerDelta, peerBasePort, peerAltPort,
+                                   PunchBudgetProfile::Conservative);
+        plan.extraSockets = (std::min)(plan.extraSockets, 16);
+        plan.sweepPortsPerSocket = (std::min)(plan.sweepPortsPerSocket, 320);
+        plan.sweepPortsPerSocketRetry = plan.sweepPortsPerSocket;
+        if (plan.peerPorts.size() > 32) plan.peerPorts.resize(32);
+        return plan;
+    }
+
     class PortSweep
     {
     public:
@@ -1287,6 +1310,58 @@ namespace osmium::natpunch
     {
         
         return b && ((b[0] & 0xFE) == 0xFC);
+    }
+
+    struct IPv6OnLinkNetwork
+    {
+        std::array<uint8_t, 16> prefix{};
+        std::array<uint8_t, 16> mask{};
+
+        bool operator==(const IPv6OnLinkNetwork&) const = default;
+
+        bool Contains(const uint8_t address[16]) const
+        {
+            for (size_t i = 0; i < prefix.size(); ++i)
+            {
+                if ((address[i] & mask[i]) != prefix[i]) return false;
+            }
+            return true;
+        }
+    };
+
+    inline void AddIPv6OnLinkNetwork(std::vector<IPv6OnLinkNetwork>& networks, const uint8_t address[16],
+                                    const uint8_t mask[16])
+    {
+        IPv6OnLinkNetwork network;
+        std::copy_n(mask, network.mask.size(), network.mask.begin());
+        if (std::all_of(network.mask.begin(), network.mask.end(), [](uint8_t byte) { return byte == 0; })) return;
+        for (size_t i = 0; i < network.prefix.size(); ++i)
+        {
+            network.prefix[i] = address[i] & network.mask[i];
+        }
+        if (std::find(networks.begin(), networks.end(), network) == networks.end()) networks.push_back(network);
+    }
+
+    inline void AddIPv6OnLinkNetwork(std::vector<IPv6OnLinkNetwork>& networks, const uint8_t address[16],
+                                    unsigned prefixLength)
+    {
+        if (prefixLength == 0 || prefixLength > 128) return;
+        std::array<uint8_t, 16> mask{};
+        const unsigned fullBytes = prefixLength / 8;
+        const unsigned remainingBits = prefixLength % 8;
+        std::fill_n(mask.begin(), fullBytes, uint8_t{0xff});
+        if (remainingBits != 0) mask[fullBytes] = static_cast<uint8_t>(0xffu << (8 - remainingBits));
+        AddIPv6OnLinkNetwork(networks, address, mask.data());
+    }
+
+    inline bool IsIPv6OnLink(const std::vector<IPv6OnLinkNetwork>& networks, const uint8_t address[16])
+    {
+        if (address[0] == 0xfe && (address[1] & 0xc0) == 0x80) return true;
+        if (address[15] == 1 && std::all_of(address, address + 15, [](uint8_t byte) { return byte == 0; })) return true;
+        return std::any_of(networks.begin(), networks.end(), [address](const IPv6OnLinkNetwork& network)
+        {
+            return network.Contains(address);
+        });
     }
 
     inline bool ClassifyLocalIPv6Candidate(const uint8_t b[16], bool isVirtualMesh, const char*& outType, int& outTier)

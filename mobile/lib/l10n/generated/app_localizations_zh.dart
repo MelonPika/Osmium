@@ -139,7 +139,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sessionDebugLogs => '远程调试日志';
 
   @override
-  String get sessionDebugLogsHint => '查看和分享已保存的会话日志';
+  String get sessionDebugLogsHint => '查看、分享或删除已保存的会话日志';
 
   @override
   String get sessionDebugLogsEmpty => '暂无远程调试日志';
@@ -152,6 +152,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sessionDebugLogShareFailed => '无法打开系统分享';
+
+  @override
+  String get sessionDebugLogDelete => '删除日志';
+
+  @override
+  String get sessionDebugLogDeleteFailed => '无法删除这份日志';
 
   @override
   String get importDialogTitle => '选择键位配置文件';
@@ -589,6 +595,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ime => '输入法';
 
   @override
+  String get phoneIme => '手机输入法';
+
+  @override
+  String get floatingKeyboard => '悬浮键盘';
+
+  @override
+  String get keyboardShortcuts => '快捷键';
+
+  @override
+  String get expandFloatingKeyboard => '展开悬浮键盘';
+
+  @override
+  String get collapseFloatingKeyboard => '折叠悬浮键盘';
+
+  @override
+  String get closeKeyboard => '关闭键盘';
+
+  @override
+  String get sendDraftText => '发送文字';
+
+  @override
   String get pcKeyboard => '电脑键盘';
 
   @override
@@ -598,10 +625,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get streamResolution => '串流分辨率';
 
   @override
+  String get followHostDisplay => '跟随被控端';
+
+  @override
+  String get followControllerDisplay => '跟随控制端';
+
+  @override
   String get frameRate => '帧率';
 
   @override
   String get autoBitrate => '自动码率';
+
+  @override
+  String get androidHdrToneMapping => '被控端对HDR画面做色调映射，安卓以SDR显示。';
+
+  @override
+  String get yuv420DecodeFallback => 'YUV 4:4:4解码失败，此会话改用4:2:0。';
 
   @override
   String get unlock500MbpsCap => '解锁 500M 上限';
@@ -1325,6 +1364,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sessionUseRelayHint => '将当前会话切换到中转连接。';
 
   @override
+  String get sessionAutomaticRelayFallback => '会话中自动切换中转';
+
+  @override
+  String get sessionAutomaticRelayFallbackHint => '公网直连持续不可用时自动切换中转。关闭后，建立新连接失败时仍可使用中转。';
+
+  @override
+  String get sessionLanDirectOnlyHint => '局域网不可用';
+
+  @override
   String get sessionRelaySwitching => '正在连接中转';
 
   @override
@@ -1357,6 +1405,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get performanceOverlay => '性能浮窗';
+
+  @override
+  String get lockOsdPosition => '锁定OSD位置';
 
   @override
   String get networkOsd => '网络状态OSD';
@@ -2555,4 +2606,71 @@ class AppLocalizationsZh extends AppLocalizations {
   String layoutExchangeEngagement(int uses, int shares) {
     return '$uses人使用 - $shares人接收分享';
   }
+
+  @override
+  String get extendedDisplayResolution => '副屏分辨率';
+
+  @override
+  String get extendedDisplayCustomResolution => '自定义分辨率';
+
+  @override
+  String extendedDisplayConfigureInvite(String device) =>
+      '$device请求将本设备用作Windows无线扩展显示器。';
+
+  @override
+  String extendedDisplayNativeResolution(int width, int height) => '手机原生分辨率$width×$height';
+
+  @override
+  String get extendedDisplayInvalidResolution => '请输入偶数像素值，宽度320至8192，高度320至4320。';
+
+  @override
+  String get extendedDisplayWidth => '宽度（像素）';
+
+  @override
+  String get extendedDisplayHeight => '高度（像素）';
+
+  @override
+  String get extendedDisplayApplyAndReconnect => '应用并重连';
+
+  @override
+  String get extendedDisplayChange => '更改';
+
+  @override
+  String get layoutWorkshopCloudQuota => '云端配额';
+
+  @override
+  String layoutWorkshopCloudUsage(int used, int limit, int remaining) => '已用$used/$limit套 - 剩余$remaining套';
+
+  @override
+  String get layoutWorkshopQuotaSignIn => '登录后查看云端配额';
+
+  @override
+  String get layoutWorkshopQuotaLoading => '正在读取云端配额…';
+
+  @override
+  String get layoutWorkshopQuotaUnavailable => '暂无法获取云端配额';
+
+  @override
+  String get layoutWorkshopBuiltIn => '系统内置';
+
+  @override
+  String get layoutWorkshopOnCloud => '已上云';
+
+  @override
+  String get layoutWorkshopLocalOnly => '未上云';
+
+  @override
+  String get layoutWorkshopCloudStatusUnknown => '上云状态待确认';
+
+  @override
+  String get layoutWorkshopUploadToCloud => '一键上云';
+
+  @override
+  String get layoutWorkshopRemoveFromCloud => '从云端移除';
+
+  @override
+  String get layoutWorkshopRemoveFromCloudHint => '移除后，这台设备仍可使用本地副本。';
+
+  @override
+  String get layoutWorkshopRemovedFromCloud => '已从云端移除并保留本地副本';
 }

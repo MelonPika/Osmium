@@ -354,6 +354,10 @@ abstract class AppLocalizations {
 
   String get sessionDebugLogShareFailed;
 
+  String get sessionDebugLogDelete;
+
+  String get sessionDebugLogDeleteFailed;
+
   /// No description provided for @importDialogTitle.
   ///
   /// In en, this message translates to:
@@ -1175,6 +1179,14 @@ abstract class AppLocalizations {
   /// **'IME'**
   String get ime;
 
+  String get phoneIme;
+  String get floatingKeyboard;
+  String get keyboardShortcuts;
+  String get expandFloatingKeyboard;
+  String get collapseFloatingKeyboard;
+  String get closeKeyboard;
+  String get sendDraftText;
+
   /// No description provided for @pcKeyboard.
   ///
   /// In en, this message translates to:
@@ -1193,6 +1205,9 @@ abstract class AppLocalizations {
   /// **'Stream resolution'**
   String get streamResolution;
 
+  String get followHostDisplay;
+  String get followControllerDisplay;
+
   /// No description provided for @frameRate.
   ///
   /// In en, this message translates to:
@@ -1204,6 +1219,9 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Auto bitrate'**
   String get autoBitrate;
+
+  String get androidHdrToneMapping;
+  String get yuv420DecodeFallback;
 
   /// No description provided for @unlock500MbpsCap.
   ///
@@ -2571,6 +2589,12 @@ abstract class AppLocalizations {
 
   String get sessionUseRelayHint;
 
+  String get sessionAutomaticRelayFallback;
+
+  String get sessionAutomaticRelayFallbackHint;
+
+  String get sessionLanDirectOnlyHint;
+
   String get sessionRelaySwitching;
 
   String get sessionRelaySwitched;
@@ -2624,6 +2648,8 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Performance overlay'**
   String get performanceOverlay;
+
+  String get lockOsdPosition;
 
   String get networkOsd;
 
@@ -4688,6 +4714,46 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{uses} users - {shares} accepted shares'**
   String layoutExchangeEngagement(int uses, int shares);
+
+  String get extendedDisplayResolution;
+
+  String get extendedDisplayCustomResolution;
+
+  String extendedDisplayConfigureInvite(String device);
+
+  String extendedDisplayNativeResolution(int width, int height);
+
+  String get extendedDisplayInvalidResolution;
+
+  String get extendedDisplayWidth;
+
+  String get extendedDisplayHeight;
+
+  String get extendedDisplayApplyAndReconnect;
+
+  String get extendedDisplayChange;
+
+  String get layoutWorkshopCloudQuota;
+
+  String layoutWorkshopCloudUsage(int used, int limit, int remaining);
+
+  String get layoutWorkshopQuotaSignIn;
+
+  String get layoutWorkshopQuotaLoading;
+
+  String get layoutWorkshopQuotaUnavailable;
+
+  String get layoutWorkshopBuiltIn;
+
+  String get layoutWorkshopOnCloud;
+
+  String get layoutWorkshopLocalOnly;
+
+  String get layoutWorkshopCloudStatusUnknown;
+  String get layoutWorkshopUploadToCloud;
+  String get layoutWorkshopRemoveFromCloud;
+  String get layoutWorkshopRemoveFromCloudHint;
+  String get layoutWorkshopRemovedFromCloud;
 }
 
 class _AppLocalizationsDelegate

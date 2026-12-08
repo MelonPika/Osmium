@@ -15,6 +15,8 @@ enum CursorSizeMode { host, controller }
 enum OsdLevel { off, compact, standard, detailed }
 enum NetworkOsdSize { small, medium, large }
 
+enum StreamDisplaySource { fixed, host, controller }
+
 /// Picture placement inside the session surface (#9).
 enum DisplayMode {
   /// Keep the host aspect ratio and letterbox the extra space.
@@ -89,6 +91,8 @@ class OsmiumSettings {
     this.desiredWidth = 1920,
     this.desiredHeight = 1080,
     this.desiredFps = 60,
+    this.resolutionSource = StreamDisplaySource.fixed,
+    this.frameRateSource = StreamDisplaySource.fixed,
     this.desiredBitrateKbps = 12000,
     this.autoBitrate = true,
     this.unlockBitrate = false,
@@ -99,10 +103,12 @@ class OsmiumSettings {
     this.enableEncryption = true,
     this.sessionDebugLogging = false,
     this.connectionMode = RemoteConnectionMode.auto,
+    this.automaticRelayFallback = true,
     this.conservativeNatPunch = false,
     this.signalingServerOverride = '',
     this.osdLevel = OsdLevel.compact,
     this.showNetworkOsd = false,
+    this.osdPositionLocked = false,
     this.networkOsdSize = NetworkOsdSize.medium,
     this.themePreference = ThemePreference.system,
     this.languagePreference = AppLanguage.system,
@@ -133,6 +139,8 @@ class OsmiumSettings {
   final int desiredWidth;
   final int desiredHeight;
   final int desiredFps;
+  final StreamDisplaySource resolutionSource;
+  final StreamDisplaySource frameRateSource;
   final int desiredBitrateKbps;
   final bool autoBitrate;
   final bool unlockBitrate;
@@ -204,6 +212,7 @@ class OsmiumSettings {
   final bool enableEncryption;
   final bool sessionDebugLogging;
   final RemoteConnectionMode connectionMode;
+  final bool automaticRelayFallback;
 
   /// Legacy view used by the connection pipeline.
   bool get relayOnly => connectionMode == RemoteConnectionMode.relayOnly;
@@ -211,6 +220,7 @@ class OsmiumSettings {
   final String signalingServerOverride;
   final OsdLevel osdLevel;
   final bool showNetworkOsd;
+  final bool osdPositionLocked;
   final NetworkOsdSize networkOsdSize;
 
   String get signalingServerUrl => signalingServerOverride.trim().isEmpty
@@ -244,6 +254,8 @@ class OsmiumSettings {
     int? desiredWidth,
     int? desiredHeight,
     int? desiredFps,
+    StreamDisplaySource? resolutionSource,
+    StreamDisplaySource? frameRateSource,
     int? desiredBitrateKbps,
     bool? autoBitrate,
     bool? unlockBitrate,
@@ -254,10 +266,12 @@ class OsmiumSettings {
     bool? enableEncryption,
     bool? sessionDebugLogging,
     RemoteConnectionMode? connectionMode,
+    bool? automaticRelayFallback,
     bool? conservativeNatPunch,
     String? signalingServerOverride,
     OsdLevel? osdLevel,
     bool? showNetworkOsd,
+    bool? osdPositionLocked,
     NetworkOsdSize? networkOsdSize,
     ThemePreference? themePreference,
     AppLanguage? languagePreference,
@@ -285,6 +299,8 @@ class OsmiumSettings {
       desiredWidth: desiredWidth ?? this.desiredWidth,
       desiredHeight: desiredHeight ?? this.desiredHeight,
       desiredFps: desiredFps ?? this.desiredFps,
+      resolutionSource: resolutionSource ?? this.resolutionSource,
+      frameRateSource: frameRateSource ?? this.frameRateSource,
       desiredBitrateKbps: desiredBitrateKbps ?? this.desiredBitrateKbps,
       autoBitrate: autoBitrate ?? this.autoBitrate,
       unlockBitrate: unlockBitrate ?? this.unlockBitrate,
@@ -295,11 +311,13 @@ class OsmiumSettings {
       enableEncryption: enableEncryption ?? this.enableEncryption,
       sessionDebugLogging: sessionDebugLogging ?? this.sessionDebugLogging,
       connectionMode: connectionMode ?? this.connectionMode,
+      automaticRelayFallback: automaticRelayFallback ?? this.automaticRelayFallback,
       conservativeNatPunch: conservativeNatPunch ?? this.conservativeNatPunch,
       signalingServerOverride:
           signalingServerOverride ?? this.signalingServerOverride,
       osdLevel: osdLevel ?? this.osdLevel,
       showNetworkOsd: showNetworkOsd ?? this.showNetworkOsd,
+      osdPositionLocked: osdPositionLocked ?? this.osdPositionLocked,
       networkOsdSize: networkOsdSize ?? this.networkOsdSize,
       themePreference: themePreference ?? this.themePreference,
       languagePreference: languagePreference ?? this.languagePreference,
@@ -328,6 +346,8 @@ class OsmiumSettings {
     'desiredWidth': desiredWidth,
     'desiredHeight': desiredHeight,
     'desiredFps': desiredFps,
+    'resolutionSource': resolutionSource.name,
+    'frameRateSource': frameRateSource.name,
     'desiredBitrateKbps': desiredBitrateKbps,
     'autoBitrate': autoBitrate,
     'unlockBitrate': unlockBitrate,
@@ -337,12 +357,14 @@ class OsmiumSettings {
     'enableAudio': enableAudio,
     'enableEncryption': enableEncryption,
     'sessionDebugLogging': sessionDebugLogging,
+    'automaticRelayFallback': automaticRelayFallback,
     'relayOnly': relayOnly,
     'connectionMode': connectionMode.name,
     'conservativeNatPunch': conservativeNatPunch,
     'signalingServerOverride': signalingServerOverride,
     'osdLevel': osdLevel.index,
     'showNetworkOsd': showNetworkOsd,
+    'osdPositionLocked': osdPositionLocked,
     'networkOsdSize': networkOsdSize.index,
     'themePreference': themePreference.index,
     'languagePreference': languagePreference.name,
@@ -379,6 +401,12 @@ class OsmiumSettings {
       return values[i];
     }
 
+    StreamDisplaySource displaySource(Object? name) =>
+        StreamDisplaySource.values.firstWhere(
+          (source) => source.name == name,
+          orElse: () => StreamDisplaySource.fixed,
+        );
+
     return OsmiumSettings(
       controlMode: enumAt(
         ControlMode.values,
@@ -414,6 +442,8 @@ class OsmiumSettings {
         OsmiumConstants.minStreamFps,
         OsmiumConstants.maxStreamFps,
       ),
+      resolutionSource: displaySource(json['resolutionSource']),
+      frameRateSource: displaySource(json['frameRateSource']),
       desiredBitrateKbps:
           (json['desiredBitrateKbps'] as num?)?.toInt() ?? 12000,
       autoBitrate: json['autoBitrate'] != false,
@@ -429,11 +459,13 @@ class OsmiumSettings {
       enableEncryption: json['enableEncryption'] != false,
       sessionDebugLogging: json['sessionDebugLogging'] == true,
       connectionMode: _connectionModeFromJson(json),
+      automaticRelayFallback: json['automaticRelayFallback'] != false,
       conservativeNatPunch: json['conservativeNatPunch'] == true,
       signalingServerOverride:
           (json['signalingServerOverride'] ?? '').toString().trim(),
       osdLevel: enumAt(OsdLevel.values, json['osdLevel'], OsdLevel.compact),
       showNetworkOsd: json['showNetworkOsd'] == true,
+      osdPositionLocked: json['osdPositionLocked'] == true,
       networkOsdSize: enumAt(
         NetworkOsdSize.values, json['networkOsdSize'], NetworkOsdSize.medium,
       ),

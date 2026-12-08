@@ -12,6 +12,7 @@ import 'package:osmium_mobile/core/constants/osmium_strings.dart';
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 import 'package:osmium_mobile/core/models/host_status.dart';
 import 'package:osmium_mobile/core/models/osmium_settings.dart';
+import 'package:osmium_mobile/core/models/stream_display_options.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
 import 'package:osmium_mobile/services/permissions/file_permission_service.dart';
@@ -38,6 +39,7 @@ class ControlPanelSheet extends StatefulWidget {
     required this.signals,
     required this.settings,
     required this.onSettingsChanged,
+    this.onChangeExtendedDisplayResolution,
     required this.onOpenKeyboard,
     required this.onClose,
     required this.onDisconnect,
@@ -57,6 +59,7 @@ class ControlPanelSheet extends StatefulWidget {
   final bool visible;
   final OsmiumSettings settings;
   final ValueChanged<OsmiumSettings> onSettingsChanged;
+  final VoidCallback? onChangeExtendedDisplayResolution;
   final ValueChanged<KeyboardOverlayMode> onOpenKeyboard;
   final VoidCallback onClose;
   final VoidCallback onDisconnect;
@@ -359,6 +362,15 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
             _buildVolumeGroup(),
           ],
           SessionSectionTitle(context.l10n.controls),
+          if (Platform.isAndroid) ...[
+            SessionGroupButton(
+              icon: Icons.keyboard_alt_outlined,
+              label: context.l10n.floatingKeyboard,
+              onTap: () =>
+                  widget.onOpenKeyboard(KeyboardOverlayMode.floatingIme),
+            ),
+            const SizedBox(height: 12),
+          ],
           _buildKeyMappingCard(isZh),
           const SizedBox(height: 12),
           _buildControlModeCard(isZh),
@@ -823,6 +835,27 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
     );
   }
 
+  Widget _streamDisplayRow<T extends Object>({
+    required String label,
+    required StreamDisplayOptions<T> options,
+    required String Function(T) fixedLabel,
+    required ValueChanged<StreamDisplayOption<T>> onSelect,
+  }) => _LabeledRow(
+    label: label,
+    child: MobileOptionDropdown<StreamDisplayOption<T>>(
+      options: options.choices,
+      value: options.selected,
+      labelFor: (option) => streamDisplayOptionLabel(context, option, fixedLabel),
+      onSelected: onSelect,
+      darkPopup: true,
+      anchorBuilder: (open) => SessionGroupButton(
+        icon: Icons.expand_more_rounded,
+        label: streamDisplayOptionLabel(context, options.selected, fixedLabel),
+        onTap: open,
+      ),
+    ),
+  );
+
   Widget _buildDisplayGroup() {
     final s = widget.settings;
     final ctrl = widget.controller;
@@ -837,10 +870,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
     ];
     const fps = OsmiumConstants.fpsPresets;
 
-    void applyVideo(OsmiumSettings next) {
-      widget.onSettingsChanged(next);
-      ctrl.applySettings(next, updateVideo: true);
-    }
+    final applyVideo = widget.onSettingsChanged;
 
     return SessionGroup(
       children: [
@@ -865,31 +895,62 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
             ),
           ),
         ),
-        _LabeledRow(
-          label: context.l10n.streamResolution,
-          child: SessionSegmented(
-            mono: true,
-            labels: [for (final r in resolutions) r.$3],
-            selected: resolutions.indexWhere(
-              (r) => s.desiredWidth == r.$1 && s.desiredHeight == r.$2,
+        if (Platform.isAndroid) ...[
+          if (widget.onChangeExtendedDisplayResolution case final change?)
+            _LabeledRow(
+              label: context.l10n.extendedDisplayResolution,
+              child: TextButton(
+                onPressed: ctrl.phase == SessionPhase.streaming ? change : null,
+                child: Text(
+                  ctrl.phase == SessionPhase.streaming
+                      ? '${ctrl.hostStatus.nativeWidth}×${ctrl.hostStatus.nativeHeight}'
+                      : context.l10n.extendedDisplayChange,
+                ),
+              ),
+            )
+          else ...[
+            _streamDisplayRow(
+              label: context.l10n.streamResolution,
+              options: s.streamResolutionOptions,
+              fixedLabel: streamResolutionLabel,
+              onSelect: (option) =>
+                  applyVideo(widget.settings.withStreamResolution(option)),
             ),
-            onSelect: (i) => applyVideo(
-              s.copyWith(
-                desiredWidth: resolutions[i].$1,
-                desiredHeight: resolutions[i].$2,
+            _streamDisplayRow(
+              label: context.l10n.frameRate,
+              options: s.streamFrameRateOptions,
+              fixedLabel: streamFrameRateLabel,
+              onSelect: (option) =>
+                  applyVideo(widget.settings.withStreamFrameRate(option)),
+            ),
+          ],
+        ] else ...[
+          _LabeledRow(
+            label: context.l10n.streamResolution,
+            child: SessionSegmented(
+              mono: true,
+              labels: [for (final r in resolutions) r.$3],
+              selected: resolutions.indexWhere(
+                (r) => s.desiredWidth == r.$1 && s.desiredHeight == r.$2,
+              ),
+              onSelect: (i) => applyVideo(
+                s.copyWith(
+                  desiredWidth: resolutions[i].$1,
+                  desiredHeight: resolutions[i].$2,
+                ),
               ),
             ),
           ),
-        ),
-        _LabeledRow(
-          label: context.l10n.frameRate,
-          child: SessionSegmented(
-            mono: true,
-            labels: [for (final f in fps) '$f'],
-            selected: fps.indexOf(s.desiredFps),
-            onSelect: (i) => applyVideo(s.copyWith(desiredFps: fps[i])),
+          _LabeledRow(
+            label: context.l10n.frameRate,
+            child: SessionSegmented(
+              mono: true,
+              labels: [for (final f in fps) '$f'],
+              selected: fps.indexOf(s.desiredFps),
+              onSelect: (i) => applyVideo(s.copyWith(desiredFps: fps[i])),
+            ),
           ),
-        ),
+        ],
         _panelDivider(),
         SessionToggleRow(
           label: context.l10n.autoBitrate,
@@ -899,7 +960,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
               autoBitrate: v,
               desiredBitrateKbps: v
                   ? null
-                  : s.streamBitrateKbps.clamp(2000, s.maxBitrateKbps),
+                  : ctrl.videoBitrateKbps.clamp(2000, s.maxBitrateKbps),
             ),
           ),
         ),
@@ -929,13 +990,29 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
             onChanged: (v) =>
                 applyVideo(s.copyWith(desiredBitrateKbps: v.round() * 1000)),
           ),
-        SessionToggleRow(
-          label: 'HDR',
-          value: s.enableHdr,
-          onChanged: (v) => applyVideo(s.copyWith(enableHdr: v)),
-        ),
+        if (Platform.isAndroid)
+          _LabeledRow(
+            label: 'HDR',
+            child: Text(
+              context.l10n.androidHdrToneMapping,
+              style: TextStyle(
+                fontFamily: OsmiumTheme.fontFamily,
+                fontSize: 12,
+                color: Colors.white.withValues(alpha: 0.68),
+              ),
+            ),
+          )
+        else
+          SessionToggleRow(
+            label: 'HDR',
+            value: s.enableHdr,
+            onChanged: (v) => applyVideo(s.copyWith(enableHdr: v)),
+          ),
         SessionToggleRow(
           label: 'YUV 4:4:4',
+          subtitle: s.enableYuv444 && ctrl.stats.yuv420FallbackActive
+              ? context.l10n.yuv420DecodeFallback
+              : null,
           value: s.enableYuv444,
           onChanged: (v) => applyVideo(s.copyWith(enableYuv444: v)),
         ),
@@ -959,6 +1036,13 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
           value: s.showNetworkOsd,
           onChanged: (value) => widget.onSettingsChanged(
             s.copyWith(showNetworkOsd: value),
+          ),
+        ),
+        SessionToggleRow(
+          label: context.l10n.lockOsdPosition,
+          value: s.osdPositionLocked,
+          onChanged: (locked) => widget.onSettingsChanged(
+            widget.settings.copyWith(osdPositionLocked: locked),
           ),
         ),
         if (s.showNetworkOsd)
@@ -1058,16 +1142,38 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
             builder: (context, _) => _MoreSwitchCard(
               icon: Icons.swap_horizontal_circle_outlined,
               title: context.l10n.sessionUseRelay,
-              subtitle: ctrl.relaySwitchPending
-                  ? context.l10n.sessionRelaySwitching
-                  : context.l10n.sessionUseRelayHint,
+              subtitle: ctrl.isLanVideo
+                  ? context.l10n.sessionLanDirectOnlyHint
+                  : ctrl.relaySwitchPending
+                      ? context.l10n.sessionRelaySwitching
+                      : context.l10n.sessionUseRelayHint,
               value: ctrl.relayToggleIsOn,
-              onChanged: ctrl.relaySwitchPending
+              onChanged: ctrl.relaySwitchPending || ctrl.isLanVideo
                   ? null
                   : (value) => unawaited(ctrl.setRelayPreferred(value)),
             ),
           ),
           const SizedBox(height: 10),
+          if (Platform.isAndroid && ctrl.settings.connectionMode == RemoteConnectionMode.auto)
+            ListenableBuilder(
+              listenable: ctrl,
+              builder: (context, _) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _MoreSwitchCard(
+                  icon: Icons.alt_route_rounded,
+                  title: context.l10n.sessionAutomaticRelayFallback,
+                  subtitle: ctrl.isLanVideo
+                      ? context.l10n.sessionLanDirectOnlyHint
+                      : context.l10n.sessionAutomaticRelayFallbackHint,
+                  value: !ctrl.isLanVideo && ctrl.settings.automaticRelayFallback,
+                  onChanged: ctrl.isLanVideo
+                      ? null
+                      : (value) => widget.onSettingsChanged(
+                            ctrl.settings.copyWith(automaticRelayFallback: value),
+                          ),
+                ),
+              ),
+            ),
 
           // Card 4: Port Mapping (Image 7 card slot)
           _MoreActionCard(

@@ -37,6 +37,19 @@ internal static unsafe class Utf8FixedHelper
     }
 }
 
+[StructLayout(LayoutKind.Sequential)]
+public struct OsmiumDesktopPairView
+{
+    public float SourceX;
+    public float SourceY;
+    public float SourceWidth;
+    public float SourceHeight;
+    public float DestinationX;
+    public float DestinationY;
+    public float DestinationWidth;
+    public float DestinationHeight;
+}
+
 [StructLayout(LayoutKind.Sequential, Pack = 8)]
 public unsafe struct OsmiumDisplayInfo
 {
@@ -90,6 +103,9 @@ public unsafe struct OsmiumVirtualDisplayInfo
         }
     }
 }
+
+[StructLayout(LayoutKind.Sequential, Pack = 8)]
+public readonly record struct OsmiumVirtualDisplayPlacement(int Left, int Top, int Width, int Height);
 
 [StructLayout(LayoutKind.Sequential, Pack = 8)]
 public unsafe struct OsmiumAudioDeviceInfo
@@ -360,6 +376,10 @@ public delegate void OsmiumClientStatusJsonDelegate([MarshalAs(UnmanagedType.LPU
 public delegate void OsmiumClientCursorShapeDelegate(int shapeId);
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+public delegate void OsmiumClientCursorImageDelegate(int shapeId, int width, int height, int hotX, int hotY,
+    int hasColor, IntPtr pixels, int length);
+
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 public delegate void OsmiumHostStatsDelegate(in OsmiumHostStats stats);
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -487,6 +507,23 @@ public static partial class NativeMethods
 
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int Osmium_GetVirtualDisplayPlacement(uint slotId, out OsmiumVirtualDisplayPlacement placement);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int Osmium_RestoreVirtualDisplayPlacement(uint slotId, in OsmiumVirtualDisplayPlacement placement);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int Osmium_BeginHostDisplayBehavior(
+        int behavior, int width, int height, int refreshHz, out OsmiumVirtualDisplayInfo outInfo);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int Osmium_EndHostDisplayBehavior(uint slotId);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial int Osmium_RunSystemService();
 
     [LibraryImport(DllName)]
@@ -535,6 +572,20 @@ public static partial class NativeMethods
 
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial int Osmium_CreateLanTransport(uint localAddress, out IntPtr transport, out ushort port);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial int Osmium_ConnectLanTransport(IntPtr transport, uint peerAddress, ushort peerPort,
+        int localRole, byte[] key32);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial int Osmium_ResolveRelayProbeIpv4Route(
+        uint destination, out uint interfaceIndex, out uint source);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial void Osmium_SetNatPunchConservative(int enabled);
 
     [LibraryImport(DllName)]
@@ -557,7 +608,15 @@ public static partial class NativeMethods
 
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial int Osmium_GetTransportLossSample(IntPtr transport);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial void Osmium_EnableVideoRecovery(IntPtr transport);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial void Osmium_SetAutomaticRelayFallback(IntPtr transport, int enabled);
 
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
@@ -744,6 +803,19 @@ public static partial class NativeMethods
 
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void Osmium_ClientRequestDesktopPair(IntPtr clientHandle, uint requestId, int enabled);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void Osmium_ClientSetDesktopPairViews(IntPtr clientHandle, int enabled,
+        in OsmiumDesktopPairView first, in OsmiumDesktopPairView second);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int Osmium_ClientIsDesktopPairDisplayed(IntPtr clientHandle);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial void Osmium_ClientSetSessionVirtualDisplay(
         IntPtr clientHandle, uint requestId, int width, int height, int refreshRate);
 
@@ -774,6 +846,10 @@ public static partial class NativeMethods
     public static void Osmium_ClientSetCursorShapeCallback(IntPtr clientHandle,
         OsmiumClientCursorShapeDelegate? callback) =>
         ClientSetCursorShapeCallbackBinding.Value(clientHandle, callback);
+
+    public static void Osmium_ClientSetCursorImageCallback(IntPtr clientHandle,
+        OsmiumClientCursorImageDelegate? callback) =>
+        ClientSetCursorImageCallbackBinding.Value?.Invoke(clientHandle, callback);
 
     [LibraryImport(DllName, StringMarshalling = StringMarshalling.Utf8)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
@@ -996,6 +1072,15 @@ public static partial class NativeMethods
 
     private static readonly Lazy<ClientSetCursorShapeCallbackExport> ClientSetCursorShapeCallbackBinding =
         new(() => GetEngineExport<ClientSetCursorShapeCallbackExport>(nameof(Osmium_ClientSetCursorShapeCallback)));
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void ClientSetCursorImageCallbackExport(IntPtr clientHandle,
+        OsmiumClientCursorImageDelegate? callback);
+
+    private static readonly Lazy<ClientSetCursorImageCallbackExport?> ClientSetCursorImageCallbackBinding =
+        new(() => NativeLibrary.TryGetExport(EngineModule.Value, nameof(Osmium_ClientSetCursorImageCallback), out var address)
+            ? Marshal.GetDelegateForFunctionPointer<ClientSetCursorImageCallbackExport>(address)
+            : null);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int RunClientSessionExport(

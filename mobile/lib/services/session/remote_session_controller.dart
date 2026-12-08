@@ -55,6 +55,8 @@ class SessionConnectRequest {
     this.extendedDisplayHeight = 0,
     this.extendedDisplayRefreshRate = 0,
     this.extendedDisplayInviteId = '',
+    this.extendedDisplayPhysicalWidthMm = 0,
+    this.extendedDisplayPhysicalHeightMm = 0,
   });
 
   final String targetDeviceId;
@@ -67,6 +69,8 @@ class SessionConnectRequest {
   final int extendedDisplayHeight;
   final int extendedDisplayRefreshRate;
   final String extendedDisplayInviteId;
+  final int extendedDisplayPhysicalWidthMm;
+  final int extendedDisplayPhysicalHeightMm;
 }
 
 /// Runs one FFI call that owns a native transport. Production defers it to a
@@ -78,6 +82,15 @@ typedef TransportOpRunner = Future<T> Function<T>(
 
 /// Runs a transport-independent FFI call (STUN gather / socket bind).
 typedef EngineOpRunner = Future<T> Function<T>(FutureOr<T> Function() op);
+
+typedef _VideoParams = ({
+  int width,
+  int height,
+  int fps,
+  int bitrateKbps,
+  bool hdr,
+  bool yuv444,
+});
 
 Future<T> _defaultTransportOpRunner<T>(
   int transportAddr,
@@ -245,6 +258,15 @@ class RemoteSessionController extends ChangeNotifier {
 
   OsmiumSettings _settings;
   OsmiumSettings get settings => _settings;
+  ({int width, int height, int refreshRate}) _controllerDisplay = (
+    width: 1920,
+    height: 1080,
+    refreshRate: 60,
+  );
+  ({int width, int height, int refreshRate})? _extendedDisplaySpec;
+  _VideoParams? _lastVideoParams;
+
+  int get videoBitrateKbps => _resolveVideoSettings().streamBitrateKbps;
 
   /// Choices from earlier sessions with this host; updated as the user changes them.
   final RemoteSessionProfile profile;
@@ -252,6 +274,17 @@ class RemoteSessionController extends ChangeNotifier {
   bool _profileRestored = false;
 
   void _saveProfile() => onProfileChanged?.call(profile);
+
+  void saveOsdPosition(OsdPosition position, {required bool network}) {
+    if (network) {
+      if (profile.networkOsdPosition == position) return;
+      profile.networkOsdPosition = position;
+    } else {
+      if (profile.performanceOsdPosition == position) return;
+      profile.performanceOsdPosition = position;
+    }
+    _saveProfile();
+  }
 
   SessionPhase _phase = SessionPhase.idle;
   SessionPhase get phase => _phase;
@@ -392,11 +425,11 @@ class RemoteSessionController extends ChangeNotifier {
       ? _stats.transportRoute == 4
       : _relayPreferred || _relaySwitchPending;
   bool get relaySwitchPending => _relaySwitchPending;
+  bool get isLanVideo => engine.getTransportRoute(_transportHandle) == 1;
   final _relayBound = <int>{};
   WebSocket? _relayWs;
   Timer? _relayPumpTimer;
   Timer? _relaySilenceTimer;
-  Timer? _automaticRelayHoldTimer;
   Timer? _videoRouteTimer;
   bool get _isVideoOnRelay => engine.getTransportRoute(_transportHandle) == 4;
   String _videoRelayLocation = '';
@@ -519,7 +552,8 @@ class RemoteSessionController extends ChangeNotifier {
           'requestedBitrateKbps': _settings.streamBitrateKbps,
           'codecPreference': _settings.codecPref.name,
           'extendedDisplay': req.extendedDisplay,
-          'hdrRequested': _settings.enableHdr,
+          'hdrRequested': !Platform.isAndroid && _settings.enableHdr,
+          'yuv444Requested': _settings.enableYuv444,
         });
     }
     var relayOnly = connectionMode == RemoteConnectionMode.relayOnly;
@@ -536,7 +570,11 @@ class RemoteSessionController extends ChangeNotifier {
     _errorMessage = null;
     _pendingCaptcha = null;
     _hasReceivedFirstFrame = false;
+    _stats = const SessionStatsSnapshot();
     _profileRestored = false;
+    _hostStatus = const HostSessionStatusDto();
+    _extendedDisplaySpec = null;
+    _lastVideoParams = null;
     _requestSubmitted = false;
     _signalingEndSent = false;
     _sessionConfirmed = false;
@@ -709,6 +747,11 @@ class RemoteSessionController extends ChangeNotifier {
           ? await resolveNativeExtendedDisplaySpec(platformBridge)
           : null;
       if (aborted()) return;
+      if (Platform.isAndroid && !req.extendedDisplay) {
+        final display = await resolveNativeExtendedDisplaySpec(platformBridge);
+        if (aborted()) return;
+        _controllerDisplay = display;
+      }
       final extWidth = req.extendedDisplay
           ? ((req.extendedDisplayWidth > 0
                     ? req.extendedDisplayWidth
@@ -729,13 +772,46 @@ class RemoteSessionController extends ChangeNotifier {
                   : nativeExtSpec!.refreshRate)
               .clamp(30, OsmiumConstants.maxStreamFps)
           : 0;
+      var extPhysicalWidthMm = 0;
+      var extPhysicalHeightMm = 0;
+      if (req.extendedDisplay) {
+        if (req.extendedDisplayPhysicalWidthMm > 0 &&
+            req.extendedDisplayPhysicalHeightMm > 0) {
+          extPhysicalWidthMm =
+              req.extendedDisplayPhysicalWidthMm.clamp(0, 1500);
+          extPhysicalHeightMm =
+              req.extendedDisplayPhysicalHeightMm.clamp(0, 1000);
+        } else {
+          final metrics = await platformBridge.getDisplayMetrics();
+          if (aborted()) return;
+          if (metrics != null) {
+            var physW = metrics.physicalWidthMm.round();
+            var physH = metrics.physicalHeightMm.round();
+            if (metrics.isPortrait != (extHeight > extWidth) &&
+                physW > 0 &&
+                physH > 0) {
+              final swap = physW;
+              physW = physH;
+              physH = swap;
+            }
+            extPhysicalWidthMm = physW.clamp(0, 1500);
+            extPhysicalHeightMm = physH.clamp(0, 1000);
+          }
+        }
+        _extendedDisplaySpec = (
+          width: extWidth,
+          height: extHeight,
+          refreshRate: extRefreshHz,
+        );
+      }
       final effectiveSettings = req.extendedDisplay
           ? _settings.copyWith(
               desiredWidth: extWidth,
               desiredHeight: extHeight,
               desiredFps: extRefreshHz,
+              enableHdr: !Platform.isAndroid && _settings.enableHdr,
             )
-          : _settings;
+          : _resolveVideoSettings();
 
       preTransportFuture = _engineOpRunner<(int, String)?>(
         _createTransportOp(engineFactory, preStunHost, preStunPort),
@@ -757,6 +833,10 @@ class RemoteSessionController extends ChangeNotifier {
                 'width': extWidth,
                 'height': extHeight,
                 'refreshRate': extRefreshHz,
+                if (extPhysicalWidthMm > 0)
+                  'physicalWidthMm': extPhysicalWidthMm,
+                if (extPhysicalHeightMm > 0)
+                  'physicalHeightMm': extPhysicalHeightMm,
                 if (req.extendedDisplayInviteId.isNotEmpty)
                   'inviteId': req.extendedDisplayInviteId,
               }
@@ -994,6 +1074,7 @@ class RemoteSessionController extends ChangeNotifier {
       );
 
       Future<bool> switchToRelay() async {
+        if (isLanVideo) return false;
         _setPhase(
           SessionPhase.connectingRelay,
           OsmiumI18n.current.connectingToTheCloudRelay,
@@ -1062,6 +1143,10 @@ class RemoteSessionController extends ChangeNotifier {
       if (automaticVideoRecovery && !relayOnly) {
         engine.enableIpv4Standby(_transportHandle!);
       }
+      engine.setAutomaticRelayFallback(
+        _transportHandle,
+        automaticVideoRecovery && _settings.automaticRelayFallback,
+      );
       engine.configureTransportP2pUpgrade(
         transport: _transportHandle!,
         enabled: !relayOnly,
@@ -1108,8 +1193,12 @@ class RemoteSessionController extends ChangeNotifier {
       _setPhase(SessionPhase.startingStream, OsmiumI18n.current.startingHardwareLowLatencyDecoding);
       // Create the native texture in parallel with authentication.
       preSurfaceFuture = platformBridge.createSurface(
-        width: effectiveSettings.desiredWidth,
-        height: effectiveSettings.desiredHeight,
+        width: effectiveSettings.desiredWidth > 0
+            ? effectiveSettings.desiredWidth
+            : 1920,
+        height: effectiveSettings.desiredHeight > 0
+            ? effectiveSettings.desiredHeight
+            : 1080,
       );
 
       engine.setTransportKcpEnabled(
@@ -1187,12 +1276,11 @@ class RemoteSessionController extends ChangeNotifier {
       }
       _sessionRelayToken = sessionToken;
       _relayPreferred = relayOnly;
-      unawaited(
-        platformBridge.setVideoFrameRate(
-          textureId: surface.textureId,
-          fps: effectiveSettings.desiredFps,
-        ),
-      );
+      _lastVideoParams = _videoParams(effectiveSettings);
+      _applyDisplayFrameRate(surface.textureId, effectiveSettings.desiredFps);
+      if (Platform.isAndroid && effectiveSettings.enableYuv444) {
+        _sendVideoParams(onRelay: usedRelay, keepSizeAndFps: true);
+      }
       if (usedRelay) _watchVideoRoute(epoch, _transportHandle!);
 
 
@@ -1204,7 +1292,9 @@ class RemoteSessionController extends ChangeNotifier {
       );
 
       unawaited(
-        _applyStreamOrientation(req.extendedDisplay ? 2 : _orientationMode),
+        _applyStreamOrientation(
+          req.extendedDisplay ? (extHeight > extWidth ? 1 : 2) : _orientationMode,
+        ),
       );
       _setPhase(
         SessionPhase.streaming,
@@ -1331,21 +1421,29 @@ class RemoteSessionController extends ChangeNotifier {
     Uint8List sessionToken,
     bool Function() aborted, {
     bool liveSwitch = false,
+    bool Function()? canOpen,
   }) async {
     _videoCommunityRelay?.close();
+    var opened = false;
     final connection = _videoCommunityRelay = CommunityRelayConnection(
       signaling,
-      (offer, cancelled, lost) => _connectCloudRelay(
-        sessionId: route.sessionId,
-        relayPath: offer.relayPath,
-        relayToken: offer.relayToken,
-        sessionToken: sessionToken,
-        aborted: () => aborted() || cancelled(),
-        connectionLost: lost,
-        allocation: offer,
-        requirePeerReady: liveSwitch,
-      ),
-      () {
+      (offer, cancelled, lost, commit) async {
+        final connected = await _connectCloudRelay(
+          sessionId: route.sessionId,
+          relayPath: offer.relayPath,
+          relayToken: offer.relayToken,
+          sessionToken: sessionToken,
+          aborted: () => aborted() || cancelled(),
+          connectionLost: lost,
+          allocation: offer,
+          commit: commit,
+          requirePeerReady: liveSwitch,
+          canOpen: opened ? null : canOpen,
+        );
+        if (connected) opened = true;
+        return connected;
+      },
+      (defer) {
         _relayPumpTimer?.cancel();
         _relayPumpTimer = null;
         _relaySilenceTimer?.cancel();
@@ -1353,10 +1451,20 @@ class RemoteSessionController extends ChangeNotifier {
         _videoRelayLocation = '';
         final socket = _relayWs;
         _relayWs = null;
-        unawaited(socket?.close());
+        closeRelaySocket(socket, defer);
       },
     );
-    final connected = await connection.start(route);
+    final admissionCheck = canOpen == null
+        ? null
+        : Timer.periodic(const Duration(milliseconds: 250), (_) {
+            if (!_isVideoOnRelay && !canOpen()) connection.close();
+          });
+    final bool connected;
+    try {
+      connected = await connection.start(route);
+    } finally {
+      admissionCheck?.cancel();
+    }
     if (!connected && identical(_videoCommunityRelay, connection)) {
       _videoCommunityRelay = null;
       connection.close();
@@ -1368,12 +1476,12 @@ class RemoteSessionController extends ChangeNotifier {
 
   Future<void> _switchVideoRelay(
     bool enabled, {
-    ({String reason, bool holdRelay, bool Function() stillNeeded})? recovery,
+    ({String reason, bool Function() stillNeeded})? recovery,
   }) async {
     final transport = _transportHandle;
     final token = _sessionRelayToken;
     final sid = _sessionId.toUpperCase();
-    if (_relaySwitchPending || _phase != SessionPhase.streaming ||
+    if (_relaySwitchPending || isLanVideo || _phase != SessionPhase.streaming ||
         _sessionHandle == null || transport == null || token == null || sid.isEmpty) {
       return;
     }
@@ -1382,13 +1490,9 @@ class RemoteSessionController extends ChangeNotifier {
     final automatic = recovery != null;
     bool aborted() =>
         _isStale(epoch) || _transportHandle != transport || _sessionHandle == null;
-    bool recoveryObsolete() => aborted() || recovery?.stillNeeded() == false;
+    bool recoveryObsolete() => aborted() || isLanVideo || recovery?.stillNeeded() == false;
 
     if (automatic && (wasOnRelay || recoveryObsolete())) return;
-    if (!automatic) {
-      _automaticRelayHoldTimer?.cancel();
-      _automaticRelayHoldTimer = null;
-    }
     _relaySwitchPending = true;
     if (automatic) {
       _sessionDebugLog?.record('video_relay_recovery_started', {
@@ -1403,7 +1507,11 @@ class RemoteSessionController extends ChangeNotifier {
     var switched = false;
     StreamSubscription<RelayFallbackEvent>? subscription;
     try {
-      final state = engine.setTransportRelayPreference(transport, enabled);
+      final state = engine.setTransportRelayPreference(
+        transport,
+        enabled,
+        automaticFallback: automatic,
+      );
       switched = enabled ? state == 4 : state != 0;
       if (enabled && !switched && (state == 1 || _relayWs != null)) {
         if (!automatic) _emitToast(OsmiumI18n.current.sessionRelaySwitching);
@@ -1412,7 +1520,11 @@ class RemoteSessionController extends ChangeNotifier {
           for (var attempt = 0; attempt < 12 && !recoveryObsolete() && !switched; ++attempt) {
             await Future<void>.delayed(const Duration(milliseconds: 250));
             if (!recoveryObsolete()) {
-              switched = engine.setTransportRelayPreference(transport, true) == 4;
+              switched = engine.setTransportRelayPreference(
+                transport,
+                true,
+                automaticFallback: automatic,
+              ) == 4;
             }
           }
         }
@@ -1431,7 +1543,13 @@ class RemoteSessionController extends ChangeNotifier {
           signaling.sendRelayFallback(sessionId: sid);
           final route = await pendingRoute;
           if (!recoveryObsolete() && !route.unavailable && route.routeId.isNotEmpty && route.relayToken.isNotEmpty) {
-            switched = await _openCommunityVideoRelay(route, token, aborted, liveSwitch: true);
+            switched = await _openCommunityVideoRelay(
+              route,
+              token,
+              aborted,
+              liveSwitch: true,
+              canOpen: automatic ? () => !recoveryObsolete() : null,
+            );
           }
         }
       }
@@ -1443,15 +1561,7 @@ class RemoteSessionController extends ChangeNotifier {
         if (enabled && !switched) {
           switched = _isVideoOnRelay;
         }
-        if (switched && recovery?.holdRelay == true) {
-          _automaticRelayHoldTimer?.cancel();
-          _automaticRelayHoldTimer = Timer(const Duration(seconds: 20), () {
-            _automaticRelayHoldTimer = null;
-            if (!aborted()) {
-              engine.setTransportRelayPreference(transport, _relayPreferred);
-            }
-          });
-        } else if (automatic || (enabled && !switched)) {
+        if (automatic || (enabled && !switched)) {
           engine.setTransportRelayPreference(transport, automatic && _relayPreferred);
         }
         if (switched) {
@@ -1485,11 +1595,14 @@ class RemoteSessionController extends ChangeNotifier {
     required bool Function() aborted,
     void Function(String reason)? connectionLost,
     RelayFallbackEvent? allocation,
+    CommitRelay? commit,
     bool requirePeerReady = false,
+    bool Function()? canOpen,
   }) async {
     Uri? relayUri;
     WebSocket? opened;
     try {
+      if (aborted() || canOpen?.call() == false) return false;
       relayUri = _buildRelayUri(
         relayPath: relayPath,
         sessionId: sessionId,
@@ -1501,22 +1614,22 @@ class RemoteSessionController extends ChangeNotifier {
       final ws = await openVerifiedRelaySocket(
         relayUri, allocation?.node?.address, () => WebSocket.connect(relayUri.toString(), headers: headers), headers,
       );
-      if (aborted() || _transportHandle == null) {
+      if (aborted() || canOpen?.call() == false || _transportHandle == null) {
         await ws.close();
         return false;
       }
       opened = ws;
       final transport = _transportHandle!;
       final transportAddr = transport.address;
-      _relayWs = ws;
-      final inbound = await authenticateRelayNode(signaling, ws, allocation);
-      if (aborted() || !identical(_relayWs, ws)) {
-        await ws.close();
-        return false;
-      }
+      if (commit == null) _relayWs = ws;
 
+      var socketBound = false;
       bool bindNative() {
-        if ((!_relayBound.contains(transportAddr) || (requirePeerReady && !_isVideoOnRelay)) &&
+        if (socketBound) return true;
+        if (aborted() || canOpen?.call() == false) return false;
+        if ((!_relayBound.contains(transportAddr) ||
+                (commit == null && requirePeerReady) ||
+                _isVideoOnRelay) &&
             !engine.enableRelay(
               transport: transport,
               sessionToken16: sessionToken,
@@ -1526,11 +1639,26 @@ class RemoteSessionController extends ChangeNotifier {
         }
 
         _relayBound.add(transportAddr);
+        socketBound = true;
         return true;
       }
 
+      final inbound = await openRelayInbound(
+        signaling, ws, allocation,
+        commit: commit == null ? null : () => commit(
+          () => !aborted() && ws.readyState == WebSocket.open && bindNative(),
+        ),
+      );
+      if (inbound == null || aborted() ||
+          (commit == null && !identical(_relayWs, ws))) {
+        await ws.close();
+        return false;
+      }
+      _relayWs = ws;
+
       final peerReady = Completer<bool>();
-      var mediaAllowed = allocation == null;
+      if (commit != null) peerReady.complete(true);
+      var mediaAllowed = allocation == null || commit != null;
       void ended(String reason) {
         if (!peerReady.isCompleted) {
           peerReady.complete(false);
@@ -1539,7 +1667,7 @@ class RemoteSessionController extends ChangeNotifier {
         }
       }
 
-      var flowControl = false;
+      var flowControl = inbound.flowControl ?? false;
       var receivedBytes = 0;
       var lastAckBytes = 0;
       var lastAckMs = 0;
@@ -1550,7 +1678,7 @@ class RemoteSessionController extends ChangeNotifier {
       // readiness instead of dropping it, otherwise the route only ever fails
       // on the 12 s peer-ready timeout.
       var mediaStarted = false;
-      inbound.listen(
+      inbound.stream.listen(
         (dynamic data) {
           if (aborted() || !identical(_relayWs, ws)) return;
           lastRxMs = ackClock.elapsedMilliseconds;
@@ -1571,7 +1699,7 @@ class RemoteSessionController extends ChangeNotifier {
             }
             if (!mediaAllowed) return;
             mediaStarted = true;
-            if (_relayBound.contains(transportAddr) &&
+            if (socketBound &&
                 !aborted() && _transportHandle?.address == transportAddr) {
               final bytes = data is Uint8List ? data : Uint8List.fromList(data);
               engine.pushRelayBatch(transport, bytes);
@@ -1635,6 +1763,9 @@ class RemoteSessionController extends ChangeNotifier {
         return false;
       }
       _videoRelayLocation = allocation?.node?.location ?? '';
+      if (commit == null && _isVideoOnRelay) {
+        _sendVideoParams(onRelay: true, keepSizeAndFps: true);
+      }
       if (allocation != null) {
         _relaySilenceTimer?.cancel();
         _relaySilenceTimer = Timer.periodic(
@@ -1763,10 +1894,17 @@ class RemoteSessionController extends ChangeNotifier {
       'width': stats.videoWidth,
       'height': stats.videoHeight,
       'codecId': stats.codecId,
+      'hdr': stats.isHdr,
+      'yuv444': stats.isYuv444,
+      'yuv420Fallback': stats.yuv420FallbackActive,
       'receivedFrames': stats.receivedFrames,
       'droppedFrames': stats.droppedFrames,
       'firstFrameRendered': stats.firstFrameRendered,
       'sessionActive': stats.sessionActive,
+      if (stats.transportRoute == 4) ...{
+        'relayNode': _videoRelayLocation,
+        'relayQuotaKbps': signaling.relayBitrateQuotaKbps(_sessionId),
+      },
       'native': engine.getSessionDiagnostics(_sessionHandle),
     });
   }
@@ -1774,30 +1912,11 @@ class RemoteSessionController extends ChangeNotifier {
   bool _canRecoverDirectVideo(SessionStatsSnapshot stats) =>
       _phase == SessionPhase.streaming &&
       !_relayPreferred &&
+      _settings.automaticRelayFallback &&
       _settings.connectionMode == RemoteConnectionMode.auto &&
       stats.sessionActive &&
-      stats.transportRoute >= 1 &&
+      stats.transportRoute >= 2 &&
       stats.transportRoute <= 3;
-
-  bool _hasDirectVideoStall(SessionStatsSnapshot stats, bool trafficSilent) {
-    final minimumLoss = stats.transportRoute == 2 ? 12.0 : 25.0;
-    return stats.fps == 0 &&
-        (trafficSilent ||
-            (stats.packetLossPercent >= minimumLoss &&
-                engine.getStalledVideoRoute(_sessionHandle) == stats.transportRoute));
-  }
-
-  bool _hasLowFrameRate(SessionStatsSnapshot stats) =>
-      stats.firstFrameRendered && stats.fps < 20 && stats.bitrateKbps < 10000;
-
-  bool _hasLowFrameRateWithLoss(SessionStatsSnapshot stats) {
-    final minimumLoss = stats.transportRoute == 2 ? 12.0 : 25.0;
-    return stats.firstFrameRendered &&
-        stats.fps <= 12 &&
-        stats.bitrateKbps > 0 &&
-        stats.bitrateKbps <= 2000 &&
-        stats.packetLossPercent >= minimumLoss;
-  }
 
   void _setupRuntimePipelines({required bool allowAutomaticVideoRecovery}) {
     _auxChannel?.dispose();
@@ -1895,13 +2014,26 @@ class RemoteSessionController extends ChangeNotifier {
               final sizeChanged =
                   next.streamWidth != prev.streamWidth ||
                   next.streamHeight != prev.streamHeight;
+              final bitrateChanged =
+                  next.bitrateCeilingKbps != prev.bitrateCeilingKbps ||
+                  next.encoderBitrateKbps != prev.encoderBitrateKbps;
               _hostStatus = next;
-              if (sizeChanged || next.transportRoute != prev.transportRoute) {
+              if (Platform.isAndroid &&
+                  !isExtendedDisplay &&
+                  (_settings.resolutionSource != StreamDisplaySource.fixed ||
+                   _settings.frameRateSource != StreamDisplaySource.fixed)) {
+                _sendVideoParams(onRelay: _isVideoOnRelay);
+              }
+              if (sizeChanged ||
+                  bitrateChanged ||
+                  next.transportRoute != prev.transportRoute) {
                 _sessionDebugLog?.record('host_video_status', {
                   'transportRoute': next.transportRoute,
                   'width': next.streamWidth,
                   'height': next.streamHeight,
                   'fps': next.fps,
+                  'bitrateCeilingKbps': next.bitrateCeilingKbps,
+                  'encoderBitrateKbps': next.encoderBitrateKbps,
                 });
               }
               _virtualSpeaker = next.virtualSpeakerActive;
@@ -1989,14 +2121,9 @@ class RemoteSessionController extends ChangeNotifier {
     _weakNetwork = false;
     final networkClock = Stopwatch()..start();
     int? networkChangeSince;
-    int? directVideoStallSince;
+    int? severeLossSince;
     int? ipv4SwitchRequestedAt;
     int? ipv4RecoveryProbeRound;
-    int? lowFrameRateSince;
-    int? previousLowFps;
-    var largeFpsChanges = 0;
-    var lossyLowFpsEvidenceMs = 0;
-    var sustainedLowFpsWithLoss = false;
     var nextRelayRecoveryAt = 0;
     var lastNetworkSampleAt = 0;
     var lastNetworkRoute = 0;
@@ -2011,6 +2138,8 @@ class RemoteSessionController extends ChangeNotifier {
     _statsTimer = Timer.periodic(const Duration(milliseconds: 300), (_) {
       if (_sessionHandle == null || _disposed) return;
       final next = engine.getStats(_sessionHandle);
+      final yuvFallbackStarted =
+          next.yuv420FallbackActive && !_stats.yuv420FallbackActive;
       final debugLog = _sessionDebugLog;
       if (debugLog != null) {
         final routeChanged = next.transportRoute != _stats.transportRoute;
@@ -2020,12 +2149,17 @@ class RemoteSessionController extends ChangeNotifier {
             'current': next.transportRoute,
           });
         }
-        _recordDebugSample(debugLog, next, force: routeChanged);
+        _recordDebugSample(
+          debugLog,
+          next,
+          force: routeChanged || next.colorFlags != _stats.colorFlags,
+        );
       }
       final relaySession = _sessionId;
       if (relaySession.isNotEmpty && next.transportRoute == 4 &&
-          next.sessionActive && next.bitrateKbps > 0) {
-        signaling.reportRelayLoss(relaySession, next.packetLossPercent);
+          next.sessionActive) {
+        final loss = engine.getTransportLossSample(_transportHandle);
+        if (loss != null) signaling.reportRelayLoss(relaySession, loss);
       }
       if (next.firstFrameRendered && !_hasReceivedFirstFrame) {
         _onFirstFrameRendered();
@@ -2033,6 +2167,7 @@ class RemoteSessionController extends ChangeNotifier {
       _stats = next.transportRoute == 4 && _videoRelayLocation.isNotEmpty
           ? next.withRelayLocation(_videoRelayLocation)
           : next;
+      if (yuvFallbackStarted) _emitToast(OsmiumI18n.current.yuv420DecodeFallback);
       final now = networkClock.elapsedMilliseconds;
       final hasNetworkData = _phase == SessionPhase.streaming &&
           _hasReceivedFirstFrame && next.sessionActive &&
@@ -2048,55 +2183,19 @@ class RemoteSessionController extends ChangeNotifier {
       lastNetworkSampleAt = now;
       if (allowAutomaticVideoRecovery) {
         final canRecover = _canRecoverDirectVideo(next);
-        final lowFrameRate = canRecover && _hasLowFrameRate(next);
-        if (routeChanged || missedStats || !lowFrameRate) {
-          lowFrameRateSince = null;
-          previousLowFps = null;
-          largeFpsChanges = 0;
-        }
-        if (lowFrameRate) {
-          lowFrameRateSince ??= now;
-          final previous = previousLowFps;
-          if (previous != null && (next.fps - previous).abs() > 6) {
-            largeFpsChanges++;
-          }
-          previousLowFps = next.fps;
-        }
-
-        if (routeChanged || missedStats || !canRecover) {
-          lossyLowFpsEvidenceMs = 0;
-          sustainedLowFpsWithLoss = false;
-        } else {
-          final requiredEvidenceMs = next.transportRoute == 2 ? 6000 : 8000;
-          lossyLowFpsEvidenceMs = _hasLowFrameRateWithLoss(next)
-              ? min(requiredEvidenceMs, lossyLowFpsEvidenceMs + sampleIntervalMs)
-              : max(0, lossyLowFpsEvidenceMs - sampleIntervalMs);
-          if (lossyLowFpsEvidenceMs >= requiredEvidenceMs) {
-            sustainedLowFpsWithLoss = true;
-          } else if (lossyLowFpsEvidenceMs <= requiredEvidenceMs ~/ 2) {
-            sustainedLowFpsWithLoss = false;
-          }
-        }
-
         final standby = engine.getDirectStandbyStatus(
           canRecover ? _transportHandle : null,
         );
-        final videoStalled =
-            canRecover && _hasDirectVideoStall(next, standby.trafficSilent);
-        if (routeChanged || missedStats || !videoStalled) {
-          directVideoStallSince = null;
+        if (routeChanged || missedStats || !standby.severeLoss) {
+          severeLossSince = null;
         }
-        if (videoStalled) directVideoStallSince ??= now;
-        final stalledSince = directVideoStallSince;
-        final holdMs = next.transportRoute == 2 ? 4100 : 6100;
-        final sustainedStall = stalledSince != null && now - stalledSince >= holdMs;
-        final lowSince = lowFrameRateSince;
-        final oscillatingFps = lowSince != null &&
-            now - lowSince >= 10000 && largeFpsChanges >= 3;
-        final recoveryReason = switch ((sustainedLowFpsWithLoss, oscillatingFps, sustainedStall)) {
-          (true, _, _) => 'sustained_low_fps_high_loss',
-          (_, true, _) => 'sustained_low_fps',
-          (_, _, true) => 'direct_video_stall',
+        if (standby.severeLoss) severeLossSince ??= now;
+        final started = severeLossSince;
+        final holdMs = next.transportRoute == 2 ? 8000 : 10000;
+        final sustainedLoss = started != null && now - started >= holdMs;
+        final recoveryReason = switch ((standby.trafficSilent, sustainedLoss)) {
+          (true, _) => 'direct_transport_silent',
+          (false, true) => 'sustained_direct_packet_loss',
           _ => null,
         };
         if (routeChanged || missedStats || recoveryReason == null || !standby.canProbeIpv4) {
@@ -2130,13 +2229,13 @@ class RemoteSessionController extends ChangeNotifier {
                 true,
                 recovery: (
                   reason: recoveryReason,
-                  holdRelay: recoveryReason != 'direct_video_stall',
                   stillNeeded: () {
                     if (_stats.transportRoute != route || !_canRecoverDirectVideo(_stats)) return false;
-                    if (sustainedLowFpsWithLoss) return true;
-                    if (oscillatingFps) return _hasLowFrameRate(_stats);
                     final status = engine.getDirectStandbyStatus(_transportHandle);
-                    return _hasDirectVideoStall(_stats, status.trafficSilent);
+                    if (status.trafficSilent) return true;
+                    final lossSince = severeLossSince;
+                    return status.severeLoss && lossSince != null &&
+                        networkClock.elapsedMilliseconds - lossSince >= holdMs;
                   },
                 ),
               ).whenComplete(() {
@@ -2519,48 +2618,126 @@ class RemoteSessionController extends ChangeNotifier {
     engine.sendUnicodeText(_sessionHandle, text);
   }
 
-  void applySettings(OsmiumSettings next, {bool updateVideo = false}) {
+  OsmiumSettings _resolveVideoSettings() {
+    final settings = _settings;
+    if (!Platform.isAndroid) return settings;
+    final extended = _extendedDisplaySpec;
+    if (extended != null) {
+      return settings.copyWith(
+        desiredWidth: extended.width,
+        desiredHeight: extended.height,
+        desiredFps: extended.refreshRate,
+        enableHdr: false,
+      );
+    }
+    final local = _controllerDisplay;
+    final (width, height) = switch (settings.resolutionSource) {
+      StreamDisplaySource.host => (0, 0),
+      StreamDisplaySource.controller => (local.width, local.height),
+      StreamDisplaySource.fixed => (
+        settings.desiredWidth,
+        settings.desiredHeight,
+      ),
+    };
+    final hostHz =
+        _hostStatus.displays
+            .where((display) => display.index == _hostStatus.activeDisplayIndex)
+            .firstOrNull
+            ?.refreshRate ??
+        0;
+    final fps = switch (settings.frameRateSource) {
+      StreamDisplaySource.host => hostHz > 0 ? hostHz : 60,
+      StreamDisplaySource.controller =>
+        hostHz > 0 ? min(local.refreshRate, hostHz) : local.refreshRate,
+      StreamDisplaySource.fixed => settings.desiredFps,
+    }.clamp(OsmiumConstants.minStreamFps, OsmiumConstants.maxStreamFps);
+    final resolved = settings.copyWith(
+      desiredWidth: width,
+      desiredHeight: height,
+      desiredFps: fps,
+      enableHdr: false,
+    );
+    if (!settings.autoBitrate ||
+        settings.resolutionSource != StreamDisplaySource.host) {
+      return resolved;
+    }
+    return resolved.copyWith(
+      autoBitrate: false,
+      desiredBitrateKbps: OsmiumSettings.recommendedBitrateKbps(
+        _hostStatus.nativeWidth,
+        _hostStatus.nativeHeight,
+        fps,
+        yuv444: settings.enableYuv444,
+      ),
+    );
+  }
+
+  _VideoParams _videoParams(OsmiumSettings settings) => (
+    width: settings.desiredWidth,
+    height: settings.desiredHeight,
+    fps: settings.desiredFps,
+    bitrateKbps: settings.streamBitrateKbps,
+    hdr: settings.enableHdr,
+    yuv444: settings.enableYuv444,
+  );
+
+  void _applyDisplayFrameRate(int textureId, int fps) {
+    unawaited(platformBridge.setVideoFrameRate(textureId: textureId, fps: fps));
+    if (Platform.isAndroid) unawaited(platformBridge.setSessionFrameRate(fps));
+  }
+
+  void applySettings(OsmiumSettings next) {
     final previous = _settings;
     _settings = next;
+    if (previous.automaticRelayFallback != next.automaticRelayFallback ||
+        previous.connectionMode != next.connectionMode) {
+      engine.setAutomaticRelayFallback(
+        _transportHandle,
+        next.automaticRelayFallback &&
+            next.connectionMode == RemoteConnectionMode.auto,
+      );
+    }
     final precisionMouse = next.controlMode == ControlMode.precisionMouse;
     if (Platform.isAndroid &&
         (previous.controlMode != next.controlMode ||
-            (precisionMouse && previous.cursorSizeMode != next.cursorSizeMode))) {
+            (precisionMouse &&
+                previous.cursorSizeMode != next.cursorSizeMode))) {
       _syncMouseMode(restoreDirectTouch: !precisionMouse);
     }
-    if (updateVideo) _sendVideoParams(onRelay: _isVideoOnRelay);
+    _sendVideoParams(onRelay: _isVideoOnRelay);
     notifyListeners();
   }
 
   void _sendVideoParams({required bool onRelay, bool keepSizeAndFps = false}) {
     final session = _sessionHandle;
     if (session == null) return;
-    final settings = _settings;
+    final params = _videoParams(_resolveVideoSettings());
+    final previous = _lastVideoParams;
+    if (!keepSizeAndFps) {
+      if (params == previous) return;
+      _lastVideoParams = params;
+    }
     engine.updateVideoParams(
       session,
-      width: keepSizeAndFps ? -1 : settings.desiredWidth,
-      height: keepSizeAndFps ? -1 : settings.desiredHeight,
-      fps: keepSizeAndFps ? 0 : settings.desiredFps,
+      width: keepSizeAndFps ? -1 : params.width,
+      height: keepSizeAndFps ? -1 : params.height,
+      fps: keepSizeAndFps ? 0 : params.fps,
       bitrateKbps: onRelay
-          ? settings.streamBitrateKbps.clamp(
+          ? params.bitrateKbps.clamp(
               1,
               signaling.relayBitrateLimitKbps(_sessionId),
             )
-          : settings.streamBitrateKbps,
-      hdr: settings.enableHdr,
-      yuv444: settings.enableYuv444,
+          : params.bitrateKbps,
+      hdr: params.hdr,
+      yuv444: params.yuv444,
     );
     final textureId = _textureId;
     if (!keepSizeAndFps &&
+        params.fps != previous?.fps &&
         _phase == SessionPhase.streaming &&
         !_cancelling &&
         textureId != null) {
-      unawaited(
-        platformBridge.setVideoFrameRate(
-          textureId: textureId,
-          fps: settings.desiredFps,
-        ),
-      );
+      _applyDisplayFrameRate(textureId, params.fps);
     }
   }
 
@@ -2860,6 +3037,9 @@ class RemoteSessionController extends ChangeNotifier {
       unawaited(platformBridge.setVideoFrameRate(textureId: textureId, fps: 0));
     }
     final restoreOrientation = platformBridge.setOrientationLock(0);
+    final clearFrameRate = Platform.isAndroid
+        ? platformBridge.clearSessionFrameRate()
+        : null;
     _eventPollTimer?.cancel();
     _eventPollTimer = null;
     _textFocusTimer?.cancel();
@@ -2880,8 +3060,6 @@ class RemoteSessionController extends ChangeNotifier {
     _relayPumpTimer = null;
     _relaySilenceTimer?.cancel();
     _relaySilenceTimer = null;
-    _automaticRelayHoldTimer?.cancel();
-    _automaticRelayHoldTimer = null;
     _videoRouteTimer?.cancel();
     _videoRouteTimer = null;
     _videoRelayLocation = '';
@@ -2950,6 +3128,7 @@ class RemoteSessionController extends ChangeNotifier {
     }
 
     await restoreOrientation;
+    await clearFrameRate;
     await platformBridge.setImmersiveMode(false);
     try {
       await WakelockPlus.disable();

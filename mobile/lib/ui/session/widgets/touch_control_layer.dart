@@ -74,6 +74,8 @@ class TouchControlLayer extends StatefulWidget {
     required this.enableHaptics,
     required this.onUserInteraction,
     this.keyboardBar,
+    this.gesturesEnabled = true,
+    this.inputOverlay,
   });
 
   final RemoteSessionController controller;
@@ -97,6 +99,8 @@ class TouchControlLayer extends StatefulWidget {
   final double devicePixelRatio;
   final bool enableHaptics;
   final VoidCallback onUserInteraction;
+  final bool gesturesEnabled;
+  final Widget? inputOverlay;
 
   /// Visible height of the keyboard bar above the system IME; with the IME
   /// it is what the picture lifts the host caret clear of.
@@ -1482,40 +1486,41 @@ class TouchControlLayerState extends State<TouchControlLayer>
             ),
 
             // Gesture surface
-            ValueListenableBuilder<int>(
-              valueListenable: widget.signals.cursorShape,
-              builder: (_, shape, child) => MouseRegion(
-                cursor: androidPrecisionMouse
-                    ? SystemMouseCursors.none
-                    : switch (shape) {
-                      0 => SystemMouseCursors.none,
-                      32513 => SystemMouseCursors.text,
-                      32514 => SystemMouseCursors.wait,
-                      32515 => SystemMouseCursors.precise,
-                      32642 => SystemMouseCursors.resizeUpLeftDownRight,
-                      32643 => SystemMouseCursors.resizeUpRightDownLeft,
-                      32644 => SystemMouseCursors.resizeLeftRight,
-                      32645 => SystemMouseCursors.resizeUpDown,
-                      32646 => SystemMouseCursors.move,
-                      32648 => SystemMouseCursors.forbidden,
-                      32649 => SystemMouseCursors.click,
-                      32650 => SystemMouseCursors.progress,
-                      32651 => SystemMouseCursors.help,
-                      _ => SystemMouseCursors.basic,
-                    },
-                child: child!,
+            if (widget.gesturesEnabled)
+              ValueListenableBuilder<int>(
+                valueListenable: widget.signals.cursorShape,
+                builder: (_, shape, child) => MouseRegion(
+                  cursor: androidPrecisionMouse
+                      ? SystemMouseCursors.none
+                      : switch (shape) {
+                          0 => SystemMouseCursors.none,
+                          32513 => SystemMouseCursors.text,
+                          32514 => SystemMouseCursors.wait,
+                          32515 => SystemMouseCursors.precise,
+                          32642 => SystemMouseCursors.resizeUpLeftDownRight,
+                          32643 => SystemMouseCursors.resizeUpRightDownLeft,
+                          32644 => SystemMouseCursors.resizeLeftRight,
+                          32645 => SystemMouseCursors.resizeUpDown,
+                          32646 => SystemMouseCursors.move,
+                          32648 => SystemMouseCursors.forbidden,
+                          32649 => SystemMouseCursors.click,
+                          32650 => SystemMouseCursors.progress,
+                          32651 => SystemMouseCursors.help,
+                          _ => SystemMouseCursors.basic,
+                        },
+                  child: child!,
+                ),
+                child: Listener(
+                  behavior: HitTestBehavior.opaque,
+                  onPointerDown: (e) => _onPointerDown(e, viewport),
+                  onPointerMove: (e) => _onPointerMove(e, viewport),
+                  onPointerUp: (e) => _onPointerUp(e, viewport),
+                  onPointerCancel: (e) => _onPointerCancel(e, viewport),
+                  onPointerHover: (e) => _onPointerHover(e, viewport),
+                  onPointerSignal: (e) => _onPointerSignal(e, viewport),
+                  child: const SizedBox.expand(),
+                ),
               ),
-              child: Listener(
-                behavior: HitTestBehavior.opaque,
-                onPointerDown: (e) => _onPointerDown(e, viewport),
-                onPointerMove: (e) => _onPointerMove(e, viewport),
-                onPointerUp: (e) => _onPointerUp(e, viewport),
-                onPointerCancel: (e) => _onPointerCancel(e, viewport),
-                onPointerHover: (e) => _onPointerHover(e, viewport),
-                onPointerSignal: (e) => _onPointerSignal(e, viewport),
-                child: const SizedBox.expand(),
-              ),
-            ),
 
             // Precision virtual cursor & optional fine-control crosshair loupe
             if (widget.controlMode == ControlMode.precisionMouse)
@@ -1621,8 +1626,10 @@ class TouchControlLayerState extends State<TouchControlLayer>
               ),
             ),
 
+            ?widget.inputOverlay,
             // Floating draggable virtual mouse overlay (Image 5)
-            if (widget.controlMode == ControlMode.precisionMouse &&
+            if (widget.gesturesEnabled &&
+                widget.controlMode == ControlMode.precisionMouse &&
                 widget.showPrecisionDock)
               _buildFloatingVirtualMouse(context, viewport),
           ],
@@ -1659,16 +1666,9 @@ class TouchControlLayerState extends State<TouchControlLayer>
       key: TouchControlLayer.precisionDockKey,
       left: left,
       top: top,
-      child: _FloatingVirtualMouse(
-        key: widget.precisionDockBoundsKey,
-        dragging: _precisionDragging,
-        onLeftClick: () => _click(viewport, right: false, at: Offset.zero),
-        onToggleDrag: _togglePrecisionDrag,
-        onRightClick: () => _click(viewport, right: true, at: Offset.zero),
-        onWheelUp: () => widget.controller.sendMouseWheel(dy: 120),
-        onWheelDown: () => widget.controller.sendMouseWheel(dy: -120),
-        onClose: widget.onClosePrecisionDock,
-        onDragBody: (delta) {
+      child: GestureDetector(
+        onPanUpdate: (details) {
+          final delta = details.delta;
           setState(() {
             _virtualMouseAlign = Alignment(
               freeW > 0
@@ -1682,6 +1682,16 @@ class TouchControlLayerState extends State<TouchControlLayer>
             );
           });
         },
+        child: _FloatingVirtualMouse(
+          key: widget.precisionDockBoundsKey,
+          dragging: _precisionDragging,
+          onLeftClick: () => _click(viewport, right: false, at: Offset.zero),
+          onToggleDrag: _togglePrecisionDrag,
+          onRightClick: () => _click(viewport, right: true, at: Offset.zero),
+          onWheelUp: () => widget.controller.sendMouseWheel(dy: 120),
+          onWheelDown: () => widget.controller.sendMouseWheel(dy: -120),
+          onClose: widget.onClosePrecisionDock,
+        ),
       ),
     );
   }
@@ -1706,7 +1716,6 @@ class _FloatingVirtualMouse extends StatefulWidget {
     required this.onRightClick,
     required this.onWheelUp,
     required this.onWheelDown,
-    required this.onDragBody,
     this.onClose,
   });
 
@@ -1723,7 +1732,6 @@ class _FloatingVirtualMouse extends StatefulWidget {
   final VoidCallback onRightClick;
   final VoidCallback onWheelUp;
   final VoidCallback onWheelDown;
-  final ValueChanged<Offset> onDragBody;
   final VoidCallback? onClose;
 
   @override
@@ -1811,17 +1819,19 @@ class _FloatingVirtualMouseState extends State<_FloatingVirtualMouse> {
                       child: Container(height: 1.4, color: stroke),
                     ),
 
-                    // Lower palm area — drag to move the floating mouse
                     Positioned(
-                      top: 77.4,
+                      bottom: 17,
                       left: 0,
                       right: 0,
-                      bottom: 0,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onPanUpdate: (details) =>
-                            widget.onDragBody(details.delta),
-                        child: const SizedBox.expand(),
+                      child: Semantics(
+                        label: context.l10n.drag,
+                        child: const Center(
+                          child: Icon(
+                            Icons.drag_handle_rounded,
+                            color: stroke,
+                            size: 22,
+                          ),
+                        ),
                       ),
                     ),
 

@@ -42,6 +42,8 @@ class HostSessionStatusDto {
     this.streamHeight = 1080,
     this.fps = 60,
     this.transportRoute = 0,
+    this.bitrateCeilingKbps,
+    this.encoderBitrateKbps,
     this.hostHdrEnabled = false,
     this.hdr = false,
     this.yuv444 = false,
@@ -68,6 +70,8 @@ class HostSessionStatusDto {
   final int streamHeight;
   final int fps;
   final int transportRoute;
+  final int? bitrateCeilingKbps;
+  final int? encoderBitrateKbps;
   final bool hostHdrEnabled;
   final bool hdr;
   final bool yuv444;
@@ -108,6 +112,8 @@ class HostSessionStatusDto {
       streamHeight: (json['streamHeight'] as num?)?.toInt() ?? 1080,
       fps: (json['fps'] as num?)?.toInt() ?? 60,
       transportRoute: (json['transportRoute'] as num?)?.toInt() ?? 0,
+      bitrateCeilingKbps: (json['bitrateKbps'] as num?)?.toInt(),
+      encoderBitrateKbps: (json['encoderBitrateKbps'] as num?)?.toInt(),
       hostHdrEnabled: json['hostHdrEnabled'] == true,
       hdr: json['hdr'] == true,
       yuv444: json['yuv444'] == true,
@@ -267,4 +273,5 @@ class SessionStatsSnapshot {
 
   bool get isHdr => (colorFlags & 0x01) != 0;
   bool get isYuv444 => (colorFlags & 0x02) != 0;
+  bool get yuv420FallbackActive => (colorFlags & 0x100) != 0;
 }
