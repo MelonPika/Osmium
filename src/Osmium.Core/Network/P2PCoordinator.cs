@@ -539,7 +539,13 @@ public sealed partial class P2PCoordinator : IDisposable
     // One entry per outbound (controller) session. A device may control several hosts at the same
     // time, and may also be a host while it does so (issue #28), so no single "active" slot exists.
     private readonly Dictionary<string, ClientSessionState> _clientSessions = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, (string PeerId, bool ExtendedDisplay, CancellationTokenSource Lifetime)> _pendingIncomingPeers =
+    private sealed record PendingIncomingPeer(string PeerId, bool ExtendedDisplay, CancellationTokenSource Lifetime)
+    {
+        public TaskCompletionSource Released { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public volatile bool HandshakeStarted;
+    }
+
+    private readonly Dictionary<string, PendingIncomingPeer> _pendingIncomingPeers =
         new(StringComparer.Ordinal);
     private long _connectCooldownUntilTickMs;
     private readonly ReaderWriterLockSlim _hostNativeHandleLock = new(LockRecursionPolicy.NoRecursion);
@@ -686,13 +692,17 @@ public sealed partial class P2PCoordinator : IDisposable
         }
     }
 
-    public void ReportClientSessionFailure(string sessionId, string reason)
+    public void ReportClientSessionFailure(string sessionId, string reason) =>
+        ReportClientSessionFailure(sessionId, reason, pendingOnly: false);
+
+    private void ReportClientSessionFailure(string sessionId, string reason, bool pendingOnly)
     {
         string target;
         CancellationTokenSource? lanLifetime;
         lock (_clientLock)
         {
-            if (!_clientSessions.TryGetValue(sessionId, out var state) || state.PeerEnded || state.LocalEnded) return;
+            if (!_clientSessions.TryGetValue(sessionId, out var state) || state.PeerEnded || state.LocalEnded ||
+                (pendingOnly && state.Established)) return;
             state.LocalEnded = true;
             target = state.TargetDeviceId;
             lanLifetime = state.LanReady != null ? state.Lifetime : null;
@@ -1242,6 +1252,7 @@ public sealed partial class P2PCoordinator : IDisposable
         ct = lifetime.Token;
         bool requestSent = false;
         bool launchedSessionHandledEnd = false;
+        CancellationTokenRegistration pendingCancellation = default;
 
         bool firstClientSession;
         lock (_clientLock)
@@ -1326,6 +1337,7 @@ public sealed partial class P2PCoordinator : IDisposable
                 var (stunHost, stunPort) = relayOnly ? (null, (ushort)0) : GetStunEndpoint();
                 preTransportTask = Task.Run(() => CreateSessionTransport(stunHost, stunPort));
 
+                ct.ThrowIfCancellationRequested();
                 requestSent = true;
                 await _signaling.SendConnectRequestAsync(
                     sessionId,
@@ -1337,6 +1349,8 @@ public sealed partial class P2PCoordinator : IDisposable
                     sameAccountConnect,
                     viewOnly,
                     relayOnly);
+                pendingCancellation = ct.Register(() =>
+                    ReportClientSessionFailure(sessionId, "Client canceled connection", pendingOnly: true));
 
                 (bool rejected, string rejectMsg) FormatReject(ConnectRejectEventArgs rej)
                 {
@@ -2080,6 +2094,7 @@ public sealed partial class P2PCoordinator : IDisposable
         }
         finally
         {
+            pendingCancellation.Dispose();
             if (requestSent && !launchedSessionHandledEnd)
             {
                 ReportClientSessionFailure(sessionId, "Client connection failed before session established");
