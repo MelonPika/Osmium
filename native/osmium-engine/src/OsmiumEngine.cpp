@@ -361,6 +361,9 @@ namespace
         std::mutex cfgMutex;
         int32_t activeDisplayIndex = 0;
         std::atomic<int32_t> captureDisplayIndex{-1};
+        uint32_t desktopPairRequestId = 0;
+        bool desktopPairRequested = false;
+        std::atomic<bool> desktopPairActive{false};
         HostVideoSettings requestedVideoSettings;
         HostVideoSettings videoSettings;
         struct SessionVirtualDisplay
@@ -856,6 +859,8 @@ namespace
         bool sessionVirtualStreamFailed = false;
         uint32_t sessionVirtualRequest = 0;
         int32_t sessionVirtualResult = 0;
+        uint32_t desktopPairRequestId = 0;
+        bool desktopPairAllowed = false;
 
         {
             std::lock_guard<std::mutex> lock(ctx->cfgMutex);
@@ -867,6 +872,9 @@ namespace
             smartMouseSequence = ctx->smartMouseSequence;
             locked = ctx->sessionLocked;
             secureDesktop = ctx->secureDesktopActive;
+            desktopPairRequestId = ctx->desktopPairRequestId;
+            desktopPairAllowed = !ctx->isExtendedDisplay && !locked && !secureDesktop &&
+                !IsSessionVirtualDisplaySelected(ctx) && !ctx->privacyScreen.IsActive();
             lastAct = ctx->lastActionMsg;
             lastActSeq = ctx->lastActionSeq;
             allowSessionVirtual = ctx->allowSessionVirtualDisplay;
@@ -925,6 +933,16 @@ namespace
             << ",\"lastAction\":\"" << EscapeJson(lastAct.c_str()) << "\""
             << ",\"lastActionSeq\":" << lastActSeq;
 
+        RECT pairBounds{};
+        const bool desktopPairActive = ctx->desktopPairActive.load(std::memory_order_relaxed);
+        const bool desktopPairAvailable = desktopPairAllowed && HostCapture::GetDesktopPairBounds(displays, pairBounds);
+        if (desktopPairAvailable || desktopPairActive || desktopPairRequestId != 0)
+        {
+            oss << ",\"desktopPair\":{\"available\":" << (desktopPairAvailable ? "true" : "false")
+                << ",\"active\":" << (desktopPairActive ? "true" : "false")
+                << ",\"requestId\":" << desktopPairRequestId << '}';
+        }
+
         if (allowSessionVirtual)
         {
             oss << ",\"sessionVirtualDisplay\":{\"ready\":"
@@ -970,8 +988,7 @@ namespace
             reportedDisplays = displays;
         }
 
-        size_t maxDisp = std::min<size_t>(reportedDisplays.size(), 8);
-        for (size_t i = 0; i < maxDisp; ++i)
+        const auto displayStatus = [&](size_t i, bool includeNames)
         {
             const auto& d = reportedDisplays[i];
             std::ostringstream item;
@@ -980,14 +997,23 @@ namespace
                 << ",\"width\":" << d.width
                 << ",\"height\":" << d.height
                 << ",\"refreshRate\":" << d.refreshRate
-                << ",\"isPrimary\":" << (d.isPrimary ? "true" : "false")
-                << ",\"name\":\"" << EscapeJson(d.name) << "\""
-                << ",\"deviceName\":\"" << EscapeJson(d.deviceName) << "\"}";
-            std::string itemStr = item.str();
-            if (oss.str().size() + itemStr.size() + 4 > proto::kMaxVideoChunkPayload)
-            {
-                break;
-            }
+                << ",\"isPrimary\":" << (d.isPrimary ? "true" : "false");
+            if (includeNames)
+                item << ",\"name\":\"" << EscapeJson(d.name) << "\",\"deviceName\":\"" << EscapeJson(d.deviceName) << '"';
+            if (desktopPairAvailable || desktopPairActive)
+                item << ",\"left\":" << d.left << ",\"top\":" << d.top;
+            item << '}';
+            return item.str();
+        };
+        const size_t maxDisp = std::min<size_t>(reportedDisplays.size(), 8);
+        for (size_t i = 0; i < maxDisp; ++i)
+        {
+            auto itemStr = displayStatus(i, true);
+            const size_t reserved = i == 0 && maxDisp == 2 && desktopPairAvailable ? displayStatus(1, false).size() : 0;
+            const size_t used = oss.str().size();
+            if (reserved + used + itemStr.size() + 4 > proto::kMaxVideoChunkPayload && desktopPairAvailable)
+                itemStr = displayStatus(i, false);
+            if (reserved + used + itemStr.size() + 4 > proto::kMaxVideoChunkPayload) break;
             oss << itemStr;
         }
         oss << "]}";
@@ -1440,6 +1466,7 @@ namespace
     bool ShouldCaptureHostCursor(const HostSessionContext* ctx)
     {
         if (ctx->isExtendedDisplay) return ctx->config.captureCursor != 0;
+        if (ctx->desktopPairActive.load(std::memory_order_relaxed)) return false;
         return ctx->sessionLocked || ctx->secureDesktopActive || ctx->mouseMode == 1 ||
             !ctx->hideHostCursorInHostMode || (ctx->mouseMode == 2 &&
                 ctx->smartMouseDisplayIndex == ctx->activeDisplayIndex && ctx->smartMouse.mode == SmartMouseMode::Confined);
@@ -1449,6 +1476,7 @@ namespace
     {
         const bool engageVirtual = ctx->config.allowInputControl && !ctx->isExtendedDisplay &&
             !ctx->sessionLocked && !ctx->secureDesktopActive &&
+            !ctx->desktopPairActive.load(std::memory_order_relaxed) &&
             (ctx->mouseMode == 1 || (ctx->mouseMode == 2 && ctx->virtualUsb.IsVirtualMouseActive()));
         ctx->virtualMouseRequested = engageVirtual;
         ctx->injector.SetVirtualMousePreferred(engageVirtual);
@@ -1768,6 +1796,7 @@ namespace
 
         std::wstring captureTargetName;
         std::wstring attemptedVirtualName;
+        bool attemptedDesktopPair = false;
         auto reconfigurePipeline = [&](bool forceInitCapture, int32_t bitrateOverrideKbps = 0,
                                        bool allowProfileIncrease = false) -> bool
         {
@@ -1775,6 +1804,8 @@ namespace
             int dispIdx = 0;
             bool capCursor = false;
             bool sessionVirtualSelected = false;
+            bool desktopPairRequested = false;
+            uint32_t desktopPairRequestId = 0;
             std::wstring targetDeviceName;
             HostVideoSettings settings;
             {
@@ -1782,17 +1813,22 @@ namespace
                 dispIdx = ctx->activeDisplayIndex;
                 settings = ctx->videoSettings;
                 sessionVirtualSelected = IsSessionVirtualDisplaySelected(ctx);
+                desktopPairRequested = ctx->desktopPairRequested && !sessionVirtualSelected;
+                desktopPairRequestId = ctx->desktopPairRequestId;
                 targetDeviceName = ctx->isExtendedDisplay ? ctx->targetDisplayDeviceName : ctx->sessionDisplayName;
                 ApplyHostMouseModeLocked(ctx);
                 capCursor = ShouldCaptureHostCursor(ctx);
             }
             attemptedVirtualName = sessionVirtualSelected ? targetDeviceName : std::wstring{};
+            attemptedDesktopPair = false;
 
-            if (forceInitCapture || dispIdx != ctx->capture.GetDisplayIndex() || targetDeviceName != captureTargetName)
+            if (forceInitCapture || dispIdx != ctx->capture.GetDisplayIndex() || targetDeviceName != captureTargetName ||
+                desktopPairRequested != ctx->capture.IsDesktopPair())
             {
                 const auto requestedDeviceName = targetDeviceName;
                 ctx->captureDisplayIndex.store(-1);
-                if (!ctx->capture.Initialize(dispIdx, capCursor, targetDeviceName))
+                const bool paired = desktopPairRequested && ctx->capture.InitializeDesktopPair(dispIdx);
+                if (!paired && !ctx->capture.Initialize(dispIdx, capCursor, targetDeviceName))
                 {
                     if (!sessionVirtualSelected && !ctx->isExtendedDisplay &&
                         (ctx->targetDisplayDeviceName.empty() || targetDeviceName != ctx->targetDisplayDeviceName) &&
@@ -1809,6 +1845,10 @@ namespace
                 captureTargetName = std::move(targetDeviceName);
                 {
                     std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+                    if (!paired && ctx->desktopPairRequestId == desktopPairRequestId)
+                        ctx->desktopPairRequested = false;
+                    ctx->desktopPairActive.store(paired, std::memory_order_relaxed);
+                    ApplyHostMouseModeLocked(ctx);
                     if (ctx->activeDisplayIndex == dispIdx &&
                         (ctx->isExtendedDisplay || ctx->sessionDisplayName == requestedDeviceName))
                     {
@@ -1818,8 +1858,9 @@ namespace
                 }
                 ctx->injector.SetTargetDisplayRect(ctx->capture.GetDesktopRect());
                 ctx->textFocus.SetDisplayRect(ctx->capture.GetDesktopRect());
-                ctx->captureDisplayIndex.store(ctx->capture.GetDisplayIndex());
+                if (!paired) ctx->captureDisplayIndex.store(ctx->capture.GetDisplayIndex());
             }
+            attemptedDesktopPair = ctx->capture.IsDesktopPair();
 
             ctx->injector.SetEnabled(ctx->config.allowInputControl != 0);
             ctx->capture.RefreshOutputHdrState();
@@ -1890,6 +1931,16 @@ namespace
                 return current > 0 ? std::min(current, limit) : limit;
             };
             orientBox(maxW, maxH);
+            if (attemptedDesktopPair)
+            {
+                int referenceW = 0, referenceH = 0;
+                ctx->capture.GetDesktopPairReferenceSize(referenceW, referenceH);
+                const double perDisplayScale = std::min({1.0,
+                    maxW > 0 ? static_cast<double>(maxW) / referenceW : 1.0,
+                    maxH > 0 ? static_cast<double>(maxH) / referenceH : 1.0});
+                maxW = std::max(2, static_cast<int>(capW * perDisplayScale));
+                maxH = std::max(2, static_cast<int>(capH * perDisplayScale));
+            }
             int hostMaxW = ctx->config.maxWidth;
             int hostMaxH = ctx->config.maxHeight;
             orientBox(hostMaxW, hostMaxH);
@@ -2299,7 +2350,21 @@ namespace
 
             if (ctx->reconfigNeeded.exchange(false))
             {
-                if (!reconfigurePipeline(false) && !attemptedVirtualName.empty())
+                bool configured = reconfigurePipeline(false);
+                if (!configured && attemptedDesktopPair)
+                {
+                    {
+                        std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+                        ctx->desktopPairRequested = false;
+                    }
+                    configured = reconfigurePipeline(true);
+                    if (!configured)
+                    {
+                        endForPipelineFailure();
+                        return;
+                    }
+                }
+                if (!configured && !attemptedVirtualName.empty())
                 {
                     std::vector<std::wstring> names;
                     HostCapture::EnumerateDisplays(&names);
@@ -2885,6 +2950,13 @@ namespace
             const uint64_t captureStartUs = NowMicros();
             const bool captured = ctx->capture.CaptureNextFrame(capFrame, initialCaptureWaitMs, wantPqCapture,
                                                                 &ctx->privacyScreen.ActiveFlag(), cachedFrameWaitMs);
+            if (ctx->capture.IsDesktopPair() && !ctx->capture.IsDesktopPairValid())
+            {
+                std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+                ctx->desktopPairRequested = false;
+                ctx->reconfigNeeded.store(true);
+                continue;
+            }
             captureTiming.Record(NowMicros() - captureStartUs);
             if (captured && capFrame.updated) ++freshCaptureCount;
             ctx->captureUsesDuplication.store(ctx->capture.HasDesktopDuplication());
@@ -3019,6 +3091,7 @@ namespace
                         uint8_t cFlags = 0;
                         if (ctx->encoder.IsPqHdrActive() && capFrame.isHdr10Pq) cFlags |= proto::kVideoFlagHdr;
                         if (ctx->encoder.IsYuv444Active()) cFlags |= proto::kVideoFlagYuv444;
+                        if (ctx->capture.IsDesktopPair()) cFlags |= proto::kVideoFlagDesktopPair;
 
                         const auto canSendOnPath = [&]()
                         {
@@ -3706,6 +3779,29 @@ namespace
                         }
                     }
                     NotifyHostStatusDirty(ctx, changed, false);
+                }
+                else if (type == proto::AppPacketType::ControlDesktopPair &&
+                         plain.size() == sizeof(proto::ControlDesktopPairPayload))
+                {
+                    const auto& request = *reinterpret_cast<const proto::ControlDesktopPairPayload*>(plain.data());
+                    if (request.enabled > 1 || request.requestId == 0 || ctx->isExtendedDisplay) continue;
+                    {
+                        std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+                        if (request.requestId != ctx->desktopPairRequestId &&
+                            static_cast<int32_t>(request.requestId - ctx->desktopPairRequestId) > 0)
+                        {
+                            ctx->desktopPairRequestId = request.requestId;
+                            const bool allowed = !ctx->sessionLocked && !ctx->secureDesktopActive &&
+                                !IsSessionVirtualDisplaySelected(ctx) && !ctx->privacyScreen.IsActive();
+                            const bool enabled = request.enabled && allowed;
+                            if (enabled != ctx->desktopPairRequested)
+                            {
+                                ctx->desktopPairRequested = enabled;
+                                ctx->reconfigNeeded.store(true);
+                            }
+                        }
+                    }
+                    NotifyHostStatusDirty(ctx, true);
                 }
                 else if (type == proto::AppPacketType::ControlSessionVirtualDisplay &&
                          plain.size() == sizeof(proto::ControlSessionVirtualDisplayPayload))
@@ -7354,6 +7450,31 @@ OSMIUM_API void Osmium_ClientSwitchDisplay(void* clientHandle, int32_t displayIn
     proto::ControlSwitchDisplayPayload pkt{};
     pkt.displayIndex = displayIndex;
     SendMustExecuteAction(ctx, proto::AppPacketType::ControlSwitchDisplay, &pkt, sizeof(pkt));
+}
+
+OSMIUM_API void Osmium_ClientRequestDesktopPair(void* clientHandle, uint32_t requestId, int32_t enabled)
+{
+    if (!clientHandle || requestId == 0) return;
+    auto* ctx = static_cast<EmbeddedClientContext*>(clientHandle);
+    if (!ctx->transport) return;
+    proto::ControlDesktopPairPayload packet{};
+    packet.requestId = requestId;
+    packet.enabled = enabled != 0 ? 1 : 0;
+    SendMustExecuteAction(ctx, proto::AppPacketType::ControlDesktopPair, &packet, sizeof(packet));
+}
+
+OSMIUM_API void Osmium_ClientSetDesktopPairViews(void* clientHandle, int32_t enabled,
+                                               const OsmiumDesktopPairView* first, const OsmiumDesktopPairView* second)
+{
+    if (!clientHandle) return;
+    auto* ctx = static_cast<EmbeddedClientContext*>(clientHandle);
+    ctx->decoder.SetDesktopPairViews(enabled ? first : nullptr, enabled ? second : nullptr);
+    ctx->queueCv.notify_all();
+}
+
+OSMIUM_API int32_t Osmium_ClientIsDesktopPairDisplayed(void* clientHandle)
+{
+    return clientHandle && static_cast<EmbeddedClientContext*>(clientHandle)->decoder.IsDesktopPairDisplayed() ? 1 : 0;
 }
 
 OSMIUM_API void Osmium_ClientSetSessionVirtualDisplay(

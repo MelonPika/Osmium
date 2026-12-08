@@ -161,13 +161,14 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private Task<bool> ConfirmShellOnUiAsync(string peer, CancellationToken cancellation) =>
-        ConfirmPortMappingOnUiAsync(peer, "127.0.0.1", 22, cancellation, shell: true);
+    private Task<bool> ConfirmShellOnUiAsync(string peer, bool direct, CancellationToken cancellation) =>
+        ConfirmPortMappingOnUiAsync(peer, "127.0.0.1", 22, cancellation, shell: true, directShell: direct);
 
     private Task<bool> ConfirmPortMappingOnUiAsync(string peer, string address, int port, CancellationToken cancellation) =>
         ConfirmPortMappingOnUiAsync(peer, address, port, cancellation, shell: false);
 
-    private Task<bool> ConfirmPortMappingOnUiAsync(string peer, string address, int port, CancellationToken cancellation, bool shell)
+    private Task<bool> ConfirmPortMappingOnUiAsync(string peer, string address, int port, CancellationToken cancellation,
+        bool shell, bool directShell = false)
     {
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!DispatcherQueue.TryEnqueue(async () =>
@@ -183,7 +184,7 @@ public sealed partial class MainWindow : Window
                     string target = address.Contains(':') ? $"[{address}]:{port}" : $"{address}:{port}";
                     string title = LocalizationService.GetString(shell ? "Shell_ApprovalTitle" : "PortMapping_ApprovalTitle");
                     string message = shell
-                        ? LocalizationService.Format("Shell_ApprovalMessageFmt", peer)
+                        ? LocalizationService.Format(directShell ? "Shell_DirectApprovalMessageFmt" : "Shell_ApprovalMessageFmt", peer)
                         : LocalizationService.Format("PortMapping_ApprovalMessageFmt", peer, target);
                     var dialog = new ContentDialog
                     {

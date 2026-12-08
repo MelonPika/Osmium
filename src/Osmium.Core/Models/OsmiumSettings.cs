@@ -733,6 +733,9 @@ public sealed class OsmiumSettings
         set;
     } = CaptureSysKeysMode.Always;
 
+    public uint BossKeyModifiers { get; set; } = 7;
+    public uint BossKeyVirtualKey { get; set; } = 0x42;
+
     public bool MultiController
     {
         get;

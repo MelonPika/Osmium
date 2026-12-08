@@ -498,6 +498,16 @@
   <data name="Session_ToggleFullscreenTooltip" xml:space="preserve"><value>Toggle Fullscreen</value></data>
   <data name="Session_FullscreenEnter" xml:space="preserve"><value>Fullscreen</value></data>
   <data name="Session_FullscreenExit" xml:space="preserve"><value>Exit Fullscreen</value></data>
+  <data name="Session_ImmersiveFullscreen" xml:space="preserve"><value>Immersive fullscreen</value></data>
+  <data name="Session_ImmersiveFullscreenShortcut" xml:space="preserve"><value>Ctrl+Alt+Shift+I</value></data>
+  <data name="Set_BossKey" xml:space="preserve"><value>Quick hide shortcut</value></data>
+  <data name="Set_BossKeyPrompt" xml:space="preserve"><value>Hold a modifier and press a letter, number, or function key</value></data>
+  <data name="Set_BossKeyInvalid" xml:space="preserve"><value>Choose a key combination that is available for this shortcut.</value></data>
+  <data name="Set_BossKeyUnavailable" xml:space="preserve"><value>Windows or another application has reserved this shortcut.</value></data>
+  <data name="Set_BossKeyCtrl" xml:space="preserve"><value>Ctrl</value></data>
+  <data name="Set_BossKeyAlt" xml:space="preserve"><value>Alt</value></data>
+  <data name="Set_BossKeyShift" xml:space="preserve"><value>Shift</value></data>
+  <data name="Set_BossKeyWin" xml:space="preserve"><value>Win</value></data>
   <data name="Session_DisconnectBtn" xml:space="preserve"><value>Disconnect Remote</value></data>
   <data name="Session_DisconnectTooltip" xml:space="preserve"><value>Exit remote control</value></data>
   <data name="Session_DebugInfoTitle" xml:space="preserve"><value>Live Connection &amp; Network Diagnostics</value></data>
@@ -1441,6 +1451,7 @@
   <data name="About_VersionFmt" xml:space="preserve"><value>Version {0}</value></data>
   <data name="Shell_MenuAction" xml:space="preserve"><value>Shell assistance</value></data>
   <data name="Shell_ApprovalTitle" xml:space="preserve"><value>Allow remote shell assistance?</value></data>
+  <data name="Shell_DirectApprovalMessageFmt" xml:space="preserve"><value>Device {0} is requesting a local terminal. If allowed, it can run commands with the current Windows user’s permissions. Ending the remote session closes the terminal.</value></data>
   <data name="PortMapping_ApprovalTitle" xml:space="preserve"><value>Allow port mapping?</value></data>
   <data name="Shell_ApprovalMessageFmt" xml:space="preserve"><value>{0} requests a shell on this computer. This grants command access after local SSH authentication.</value></data>
   <data name="PortMapping_ApprovalMessageFmt" xml:space="preserve"><value>{0} is requesting access to {1} through this computer.</value></data>

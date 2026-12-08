@@ -3,6 +3,7 @@
 #include "AdvancedTuning.h"
 #include "HostSystemAgent.h"
 #include "DriverSetupHelper.h"
+#include "VideoStreamLimits.h"
 
 #include <d3dcompiler.h>
 #include <algorithm>
@@ -461,6 +462,139 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         return true;
     }
 
+    bool HostCapture::GetDesktopPairBounds(const std::vector<OsmiumDisplayInfo>& displays, RECT& bounds)
+    {
+        if (displays.size() != 2) return false;
+        const auto rect = [](const OsmiumDisplayInfo& d)
+        {
+            return RECT{d.left, d.top, d.left + d.width, d.top + d.height};
+        };
+        const RECT first = rect(displays[0]), second = rect(displays[1]);
+        RECT overlap{};
+        if (IntersectRect(&overlap, &first, &second) || !UnionRect(&bounds, &first, &second) ||
+            IsRectEmpty(&first) || IsRectEmpty(&second)) return false;
+        const LONG width = bounds.right - bounds.left;
+        const LONG height = bounds.bottom - bounds.top;
+        return width <= video::kMaxStreamWidth && height <= video::kMaxStreamWidth &&
+            static_cast<int64_t>(width) * height <=
+                static_cast<int64_t>(video::kMaxStreamWidth) * video::kMaxStreamHeight;
+    }
+
+    bool HostCapture::InitializeDesktopPair(int displayIndex)
+    {
+        std::vector<std::wstring> names;
+        const auto displays = EnumerateDisplays(&names);
+        RECT bounds{};
+        if (!GetDesktopPairBounds(displays, bounds)) return false;
+        Shutdown();
+
+        std::array<std::unique_ptr<HostCapture>, 2> captures;
+        for (size_t i = 0; i < captures.size(); ++i)
+        {
+            const auto& d = displays[i];
+            captures[i] = std::make_unique<HostCapture>();
+            m_DesktopPairRects[i] = {d.left, d.top, d.left + d.width, d.top + d.height};
+            if (!captures[i]->Initialize(d.index, false, names[i])) return false;
+        }
+        m_DesktopPair = std::move(captures);
+        m_DesktopPairValid = true;
+        m_DesktopPairDirty = true;
+        m_LastCompleteDesktopPairMs = NowMillis();
+        m_DisplayIndex = displayIndex;
+        m_OutputIsHdr = false;
+        m_DesktopRect = bounds;
+        m_Width = bounds.right - bounds.left;
+        m_Height = bounds.bottom - bounds.top;
+        m_RefreshRateHz = std::max(displays[0].refreshRate, displays[1].refreshRate);
+        return true;
+    }
+
+    bool HostCapture::CaptureDesktopPair(CapturedFrame& outFrame, int waitMs,
+                                         const std::atomic<bool>* privacyScreenActive)
+    {
+        if (!m_DesktopPairValid) return false;
+        if (privacyScreenActive && privacyScreenActive->load(std::memory_order_relaxed))
+        {
+            m_DesktopPairValid = false;
+            return false;
+        }
+        const uint64_t nowMs = NowMillis();
+        if (nowMs - m_LastDisplayModeCheckMs >= 1000)
+        {
+            m_LastDisplayModeCheckMs = nowMs;
+            const auto displays = EnumerateDisplays();
+            RECT bounds{};
+            m_DesktopPairValid = GetDesktopPairBounds(displays, bounds);
+            for (size_t i = 0; m_DesktopPairValid && i < m_DesktopPairRects.size(); ++i)
+            {
+                const auto& d = displays[i];
+                RECT rect{d.left, d.top, d.left + d.width, d.top + d.height};
+                m_DesktopPairValid = EqualRect(&rect, &m_DesktopPairRects[i]) != FALSE;
+            }
+            if (!m_DesktopPairValid) return false;
+        }
+
+        bool complete = true;
+        uint64_t captureTimeUs = 0;
+        for (size_t i = 0; i < m_DesktopPair.size(); ++i)
+        {
+            auto& capture = *m_DesktopPair[i];
+            auto& frame = m_DesktopPairFrames[i];
+            const bool captured = capture.CaptureNextFrame(frame, std::min(waitMs / 2, 5), false, privacyScreenActive);
+            if (capture.OnSecureDesktop())
+            {
+                m_DesktopPairValid = false;
+                return false;
+            }
+            complete = complete && captured;
+            m_DesktopPairDirty = m_DesktopPairDirty || (captured && frame.updated);
+            captureTimeUs = std::max(captureTimeUs, frame.captureTimeUs);
+        }
+        if (!complete)
+        {
+            if (nowMs - m_LastCompleteDesktopPairMs >= 3000) m_DesktopPairValid = false;
+            return false;
+        }
+        m_LastCompleteDesktopPairMs = nowMs;
+
+        outFrame.width = m_Width;
+        outFrame.height = m_Height;
+        outFrame.stride = m_Width * 4;
+        outFrame.captureTimeUs = captureTimeUs;
+        outFrame.isHdr10Pq = false;
+        outFrame.isNv12 = false;
+        outFrame.nv12Texture.Reset();
+        outFrame.updated = m_DesktopPairDirty || outFrame.pixelRevision != m_LastFrameRevision || !m_HasLastFrame;
+        if (!outFrame.updated)
+            return !(privacyScreenActive && privacyScreenActive->load(std::memory_order_relaxed));
+
+        const size_t bytes = static_cast<size_t>(outFrame.stride) * m_Height;
+        if (!m_HasLastFrame || outFrame.pixels.size() != bytes) outFrame.pixels.assign(bytes, 0);
+        for (size_t i = 0; i < m_DesktopPairFrames.size(); ++i)
+        {
+            const auto& rect = m_DesktopPairRects[i];
+            const auto& frame = m_DesktopPairFrames[i];
+            const int width = rect.right - rect.left, height = rect.bottom - rect.top;
+            if (frame.width != width || frame.height != height || frame.isHdr10Pq || frame.isNv12 ||
+                frame.stride < width * 4 || frame.pixels.size() < static_cast<size_t>(frame.stride) * height)
+            {
+                m_DesktopPairValid = false;
+                return false;
+            }
+            const int x = rect.left - m_DesktopRect.left, y = rect.top - m_DesktopRect.top;
+            for (int row = 0; row < height; ++row)
+            {
+                auto* target = outFrame.pixels.data() + static_cast<size_t>(y + row) * outFrame.stride + x * 4;
+                const auto* source = frame.pixels.data() + static_cast<size_t>(row) * frame.stride;
+                memcpy(target, source, static_cast<size_t>(width) * 4);
+            }
+        }
+        m_HasLastFrame = true;
+        m_DesktopPairDirty = false;
+        outFrame.pixelRevision = ++m_LastFrameRevision;
+        return !(privacyScreenActive && privacyScreenActive->load(std::memory_order_relaxed));
+    }
+
     void HostCapture::ReleaseD3DResources()
     {
         m_SrcCopySrv.Reset();
@@ -516,6 +650,10 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
 
     void HostCapture::Shutdown()
     {
+        m_DesktopPair = {};
+        m_DesktopPairFrames = {};
+        m_DesktopPairValid = false;
+        m_DesktopPairDirty = false;
         ReleaseD3DResources();
         ReleaseCursorScratch();
         m_OnSecureDesktop = false;
@@ -942,6 +1080,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
 
     void HostCapture::RefreshOutputHdrState()
     {
+        if (IsDesktopPair()) return;
         uint64_t nowMs = NowMillis();
         if (m_LastWhiteQueryMs != 0 && (nowMs - m_LastWhiteQueryMs) < 2000)
         {
@@ -956,6 +1095,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
 
     bool HostCapture::RefreshOutputRefreshRate()
     {
+        if (IsDesktopPair()) return false;
         const wchar_t* devName = !m_DeviceName.empty()
                                      ? m_DeviceName.c_str()
                                      : (!m_TargetDeviceName.empty() ? m_TargetDeviceName.c_str() : nullptr);
@@ -2082,6 +2222,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
     bool HostCapture::CaptureNextFrame(CapturedFrame& outFrame, int initialWaitMs, bool preferPqHdr,
                                        const std::atomic<bool>* privacyScreenActive, int cachedFrameWaitMs)
     {
+        if (IsDesktopPair()) return CaptureDesktopPair(outFrame, initialWaitMs, privacyScreenActive);
         // [PATCH] 诊断：每 2 秒汇总一次 duplication 的真实行为
         {
             const uint64_t diagNow = NowMillis();

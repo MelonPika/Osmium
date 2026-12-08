@@ -516,7 +516,7 @@ public sealed partial class SettingsPage : Page
         App.Engine.RefreshGpus();
         PopulateGpuCombos();
         SelectByTag(AudioChannelsCombo, ((int)s.AudioChannels).ToString());
-        SelectByTag(CaptureSysKeysCombo, ((int)s.CaptureSysKeys).ToString());
+        UpdateBossKeyText();
         SelectByTag(LanguageCombo, s.Language);
         SelectByTag(ThemeCombo, ((int)s.UiTheme).ToString());
         SelectByTag(UiDisplayModeCombo, ((int)s.UiDisplayMode).ToString());
@@ -799,7 +799,8 @@ public sealed partial class SettingsPage : Page
         RowAudioChannels.Title = LocalizationService.GetString("Set_AudioChannels");
         RowMuteHost.Title = LocalizationService.GetString("Set_MuteHost");
         RowMuteFocus.Title = LocalizationService.GetString("Set_MuteFocus");
-        RowSysKeys.Title = LocalizationService.GetString("Set_SysKeys");
+        RowBossKey.Title = LocalizationService.GetString("Set_BossKey");
+        UpdateBossKeyText();
         RowAbsMouse.Title = LocalizationService.GetString("Set_AbsMouse");
         RowAbsTouch.Title = LocalizationService.GetString("Set_AbsTouch");
         RowSwapMouse.Title = LocalizationService.GetString("Set_SwapMouse");
@@ -811,8 +812,6 @@ public sealed partial class SettingsPage : Page
 
         LocalizationService.SetComboItems(AudioChannelsCombo,
             ("Set_AudioStereo", "0"), ("Set_Audio51", "1"), ("Set_Audio71", "2"));
-        LocalizationService.SetComboItems(CaptureSysKeysCombo,
-            ("Set_SysKeysOff", "0"), ("Set_SysKeysFull", "1"), ("Set_SysKeysAlways", "2"));
 
         RowSignalingServer.Title = LocalizationService.GetString("Set_SignalingServer");
         RowSignalingServer.Description = LocalizationService.GetString("Set_SignalingServerDesc");

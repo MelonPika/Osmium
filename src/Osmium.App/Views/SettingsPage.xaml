@@ -849,10 +849,8 @@
 
                         <Border Style="{StaticResource OsmiumGroupedCardContainerStyle}">
                             <StackPanel>
-                                <controls:SettingsRowCard x:Name="RowSysKeys" IsGrouped="True" Glyph="&#xE496;">
-                                    <ComboBox x:Name="CaptureSysKeysCombo"
-                                              Style="{StaticResource OsmiumRowComboBoxStyle}"
-                                              SelectionChanged="ClientCombo_Changed" />
+                                <controls:SettingsRowCard x:Name="RowBossKey" IsGrouped="True" Glyph="&#xE496;">
+                                    <Button x:Name="BossKeyButton" Click="BossKey_Click" />
                                 </controls:SettingsRowCard>
 
                                 <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />

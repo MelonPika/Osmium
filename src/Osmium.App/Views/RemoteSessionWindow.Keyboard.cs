@@ -43,13 +43,6 @@ public sealed partial class RemoteSessionWindow
     private bool CanForwardKeyboard => _keyboardForwarding && _clientHandle != IntPtr.Zero && !_isClosed && !_remoteSessionEnded &&
         !_linkInterrupted && _openFlyoutCount == 0 && GetForegroundWindow() == _hwnd;
 
-    private bool CaptureSystemKeys => App.Engine.SettingsService.Settings.CaptureSysKeys switch
-    {
-        CaptureSysKeysMode.Always => true,
-        CaptureSysKeysMode.FullscreenOnly => _isFullscreen,
-        _ => false
-    };
-
     private static ushort GetKeyboardKeyId(ushort scan, ushort vk) => scan == 0 ? (ushort)(0x300 + vk) : scan;
 
     private static ushort NormalizeKeyboardScan(ushort vk, ushort scan) => vk switch
@@ -111,7 +104,7 @@ public sealed partial class RemoteSessionWindow
 
     private void UpdateSystemKeyboardCapture()
     {
-        bool capture = _llKeyHook != IntPtr.Zero && CaptureSystemKeys;
+        bool capture = _llKeyHook != IntPtr.Zero;
         if (_captureKeyboardWithHook == capture) return;
         _captureKeyboardWithHook = capture;
         ReleaseSessionKeyboard();
@@ -132,7 +125,7 @@ public sealed partial class RemoteSessionWindow
     }
 
     private bool IsLocalSessionShortcut(ushort vk) =>
-        (VirtualKey)vk is VirtualKey.M or VirtualKey.Q or VirtualKey.F or VirtualKey.O &&
+        (VirtualKey)vk is VirtualKey.M or VirtualKey.Q or VirtualKey.F or VirtualKey.O or VirtualKey.I &&
         AreTripleShortcutModifiersDown() && !IsWindowsKeyDown();
 
     private void RunKeyboardShortcut(ushort vk)
@@ -188,7 +181,20 @@ public sealed partial class RemoteSessionWindow
             _hookKeyboardEdges[(id, down)] = input.Time;
             return new IntPtr(1);
         }
-        if (down && !owned && (canForward || _isCursorCaptured) && !_pressedKeyboardKeys.ContainsKey(id) &&
+        bool foreground = GetForegroundWindow() == _hwnd && !IsWindowMinimizedOrHidden();
+        uint modifiers = BossHotkey.ReadModifiers();
+        if (_llLAltDown || _llRAltDown) modifiers |= 1;
+        if (_llLCtrlDown || _llRCtrlDown) modifiers |= 2;
+        if (_llLShiftDown || _llRShiftDown) modifiers |= 4;
+        if (_llLeftWinDown || _llRightWinDown) modifiers |= 8;
+        if (down && foreground && !owned && App.CurrentApp is { } app && app.MatchesBossKey(vk, modifiers))
+        {
+            _localShortcutKeys.Add(id);
+            DispatcherQueue.TryEnqueue(app.ToggleBossKey);
+            return new IntPtr(1);
+        }
+        if (down && !owned && (canForward || _isCursorCaptured || (foreground && (VirtualKey)vk == VirtualKey.I)) &&
+            !_pressedKeyboardKeys.ContainsKey(id) &&
             IsLocalSessionShortcut(vk))
         {
             _hookKeyboardEdges[(id, true)] = input.Time;
@@ -271,6 +277,9 @@ public sealed partial class RemoteSessionWindow
     private void ApplyKeyboardMenuText()
     {
         FullscreenMenuItem.KeyboardAcceleratorTextOverride = LocalizationService.GetString("Session_FullscreenShortcut");
+        ImmersiveFullscreenMenuItem.Text = LocalizationService.GetString("Session_ImmersiveFullscreen");
+        ImmersiveFullscreenMenuItem.KeyboardAcceleratorTextOverride =
+            LocalizationService.GetString("Session_ImmersiveFullscreenShortcut");
         MenuSubKeyboard.Text = LocalizationService.GetString("Session_MenuKeyboard");
         KeyboardPhysicalMenuItem.Text = LocalizationService.GetString("Session_KeyboardPhysical");
         KeyboardLayoutMenuItem.Text = LocalizationService.GetString("Session_KeyboardLayout");

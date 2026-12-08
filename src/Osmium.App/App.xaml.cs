@@ -133,6 +133,7 @@ public partial class App : Application
     {
         Helpers.StartupHelper.SyncExecutablePathIfEnabled();
         MainWindowInstance = new MainWindow();
+        InitializeBossKey(MainWindowInstance);
         Engine.Coordinator.LaunchRemoteSessionAsync = LaunchRemoteSessionWindowAsync;
         Engine.Coordinator.SolveRemoteCaptchaAsync = SolveRemoteCaptchaOnUiAsync;
         Engine.AccountService.SolveReadCaptchaAsync = SolveRemoteCaptchaOnUiAsync;

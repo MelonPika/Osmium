@@ -279,8 +279,6 @@ public sealed partial class SettingsPage : Page
             s.VideoDecoderMode = (HardwarePreference)d;
         if (AudioChannelsCombo.SelectedItem is ComboBoxItem audItem && int.TryParse(audItem.Tag?.ToString(), out int a))
             s.AudioChannels = (AudioChannelConfig)a;
-        if (CaptureSysKeysCombo.SelectedItem is ComboBoxItem skItem && int.TryParse(skItem.Tag?.ToString(), out int sk))
-            s.CaptureSysKeys = (CaptureSysKeysMode)sk;
         if (UiDisplayModeCombo.SelectedItem is ComboBoxItem uiItem && int.TryParse(uiItem.Tag?.ToString(), out int ui))
             s.UiDisplayMode = (UiWindowDisplayMode)ui;
         if (SharedClipboardMaxSizeCombo.SelectedItem is ComboBoxItem clipSizeItem &&

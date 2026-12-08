@@ -596,6 +596,7 @@
                                     <FontIcon FontFamily="{StaticResource FluentIconsFont}" Glyph="&#xF66F;" />
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
+                            <MenuFlyoutItem x:Name="ImmersiveFullscreenMenuItem" Click="ImmersiveFullscreen_Click" />
 
                             <MenuFlyoutSeparator />
 

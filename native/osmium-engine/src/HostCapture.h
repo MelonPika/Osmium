@@ -5,7 +5,10 @@
 #include <d3d11_1.h>
 #include <dxgi1_6.h>
 #include <wrl/client.h>
+#include <algorithm>
 #include <atomic>
+#include <array>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -41,9 +44,13 @@ namespace osmium
         ~HostCapture();
 
         static std::vector<OsmiumDisplayInfo> EnumerateDisplays(std::vector<std::wstring>* gdiNames = nullptr);
+        static bool GetDesktopPairBounds(const std::vector<OsmiumDisplayInfo>& displays, RECT& bounds);
 
         bool Initialize(int displayIndex, bool captureCursor, const std::wstring& targetDeviceName = L"");
+        bool InitializeDesktopPair(int displayIndex);
         void Shutdown();
+        bool IsDesktopPair() const { return m_DesktopPair[0] != nullptr; }
+        bool IsDesktopPairValid() const { return IsDesktopPair() && m_DesktopPairValid; }
 
         void SetCaptureCursor(bool captureCursor) { m_CaptureCursor.store(captureCursor, std::memory_order_relaxed); }
 
@@ -59,7 +66,11 @@ namespace osmium
                               const std::atomic<bool>* privacyScreenActive = nullptr, int cachedFrameWaitMs = -1);
         CapturedCursorShape GetCursorShape(HCURSOR cursor) const;
         bool OnSecureDesktop() const { return m_OnSecureDesktop.load(std::memory_order_relaxed); }
-        bool HasDesktopDuplication() const { return m_Duplication != nullptr; }
+        bool HasDesktopDuplication() const
+        {
+            return m_Duplication != nullptr || (IsDesktopPair() &&
+                m_DesktopPair[0]->HasDesktopDuplication() && m_DesktopPair[1]->HasDesktopDuplication());
+        }
         void RefreshOutputHdrState();
         bool RefreshOutputRefreshRate();
 
@@ -67,6 +78,17 @@ namespace osmium
         int GetWidth() const { return m_Width; }
         int GetHeight() const { return m_Height; }
         int GetRefreshRate() const { return m_RefreshRateHz; }
+        void GetDesktopPairReferenceSize(int& width, int& height) const
+        {
+            if (!IsDesktopPair())
+            {
+                width = m_Width;
+                height = m_Height;
+                return;
+            }
+            width = std::max(m_DesktopPair[0]->GetWidth(), m_DesktopPair[1]->GetWidth());
+            height = std::max(m_DesktopPair[0]->GetHeight(), m_DesktopPair[1]->GetHeight());
+        }
         RECT GetDesktopRect() const { return m_DesktopRect; }
         bool IsOutputHdr() const { return m_OutputIsHdr && !m_OnSecureDesktop.load(std::memory_order_relaxed); }
         float GetSdrWhiteScale() const { return m_SdrWhiteScale; }
@@ -103,8 +125,15 @@ namespace osmium
         HRESULT MapStagingPixels(ID3D11Texture2D* texture, size_t rowBytes, size_t rows, UINT flags);
         void QueryOutputHdrStateAndWhite(const wchar_t* gdiDeviceName, DXGI_COLOR_SPACE_TYPE dxgiColorSpace,
                                          bool& outIsHdr, float& outSdrScale) const;
+        bool CaptureDesktopPair(CapturedFrame& outFrame, int waitMs, const std::atomic<bool>* privacyScreenActive);
 
         int m_DisplayIndex = 0;
+        std::array<std::unique_ptr<HostCapture>, 2> m_DesktopPair;
+        std::array<RECT, 2> m_DesktopPairRects{};
+        std::array<CapturedFrame, 2> m_DesktopPairFrames{};
+        bool m_DesktopPairValid = false;
+        bool m_DesktopPairDirty = false;
+        uint64_t m_LastCompleteDesktopPairMs = 0;
         std::wstring m_TargetDeviceName;
         std::atomic<bool> m_CaptureCursor{true};
         int m_Width = 1920;
