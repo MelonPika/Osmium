@@ -374,7 +374,7 @@ public sealed partial class SettingsService
     {
         lock (_lock)
         {
-            string normalized = DeviceIdentity.NormalizeDeviceId(targetDeviceId);
+            string normalized = NormalizeSessionTargetId(targetDeviceId);
             return Settings.RemoteSessionProfiles.TryGetValue(normalized, out var profile) ? profile : null;
         }
     }
@@ -383,7 +383,7 @@ public sealed partial class SettingsService
     {
         lock (_lock)
         {
-            string normalized = DeviceIdentity.NormalizeDeviceId(targetDeviceId);
+            string normalized = NormalizeSessionTargetId(targetDeviceId);
             if (string.IsNullOrEmpty(normalized)) return;
             Settings.RemoteSessionProfiles[normalized] = profile;
             SaveSettings();
@@ -394,13 +394,13 @@ public sealed partial class SettingsService
     {
         lock (_lock)
         {
-            return Settings.RemoteSessionWindowSizes?.GetValueOrDefault(DeviceIdentity.NormalizeDeviceId(targetDeviceId));
+            return Settings.RemoteSessionWindowSizes?.GetValueOrDefault(NormalizeSessionTargetId(targetDeviceId));
         }
     }
 
     public void SaveSessionWindowSize(string targetDeviceId, RemoteSessionWindowSize size)
     {
-        string deviceId = DeviceIdentity.NormalizeDeviceId(targetDeviceId);
+        string deviceId = NormalizeSessionTargetId(targetDeviceId);
         if (string.IsNullOrEmpty(deviceId)) return;
         lock (_lock)
         {
@@ -409,6 +409,17 @@ public sealed partial class SettingsService
             sizes[deviceId] = size;
             SaveSettings();
         }
+    }
+
+    private static string NormalizeSessionTargetId(string? targetDeviceId)
+    {
+        const string prefix = "lan:";
+        if (targetDeviceId == null || !targetDeviceId.StartsWith(prefix, StringComparison.Ordinal))
+            return DeviceIdentity.NormalizeDeviceId(targetDeviceId);
+
+        return targetDeviceId.Length == prefix.Length + 64 && targetDeviceId[prefix.Length..].All(char.IsAsciiHexDigitUpper)
+            ? targetDeviceId
+            : string.Empty;
     }
 
     public void RemoveRecentSession(string targetDeviceId)

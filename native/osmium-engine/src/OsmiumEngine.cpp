@@ -6419,6 +6419,24 @@ OSMIUM_API int32_t Osmium_CreateLocalTransport(void** outTransport, char* outLoc
     return 1;
 }
 
+OSMIUM_API int32_t Osmium_CreateLanTransport(uint32_t localAddress, void** outTransport, uint16_t* outPort)
+{
+    if (!outTransport || !outPort) return 0;
+    *outTransport = nullptr;
+    auto transport = std::make_unique<OsmiumTransport>();
+    if (!transport->InitializeLan(localAddress, *outPort)) return 0;
+    *outTransport = transport.release();
+    return 1;
+}
+
+OSMIUM_API int32_t Osmium_ConnectLanTransport(
+    void* transport, uint32_t peerAddress, uint16_t peerPort, int32_t localRole, const uint8_t* key32)
+{
+    if (!transport || !key32 || (localRole != 1 && localRole != 2)) return 0;
+    auto role = localRole == 2 ? proto::PeerRole::Host : proto::PeerRole::Client;
+    return static_cast<OsmiumTransport*>(transport)->ConnectLanPeer(peerAddress, peerPort, role, key32) ? 1 : 0;
+}
+
 OSMIUM_API int32_t Osmium_ResolveRelayProbeIpv4Route(
     uint32_t destination, uint32_t* outInterfaceIndex, uint32_t* outSource)
 {

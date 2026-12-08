@@ -1243,6 +1243,49 @@
   <data name="Acc_ClientUpdateRequiredTitle" xml:space="preserve"><value>登录前需要更新Osmium</value></data>
   <data name="Acc_OpenReleasesBtn" xml:space="preserve"><value>打开下载页</value></data>
   <data name="Nav_PortMapping" xml:space="preserve"><value>端口映射</value></data>
+  <data name="Lan_Title" xml:space="preserve"><value>局域网设备</value></data>
+  <data name="Lan_Manage" xml:space="preserve"><value>添加与管理</value></data>
+  <data name="Lan_AllowHosting" xml:space="preserve"><value>允许局域网设备控制本机</value></data>
+  <data name="Lan_HostEnabled" xml:space="preserve"><value>已开启</value></data>
+  <data name="Lan_HostDisabled" xml:space="preserve"><value>已关闭</value></data>
+  <data name="Lan_ListenPort" xml:space="preserve"><value>本机接入端口</value></data>
+  <data name="Lan_ApplyPort" xml:space="preserve"><value>应用端口</value></data>
+  <data name="Lan_OpenPairing" xml:space="preserve"><value>允许新设备配对</value></data>
+  <data name="Lan_PairingWindowOpen" xml:space="preserve"><value>等待新设备配对，90秒内有效</value></data>
+  <data name="Lan_HostControlDisabled" xml:space="preserve"><value>本机远程控制总开关已关闭</value></data>
+  <data name="Lan_ManualTitle" xml:space="preserve"><value>手动探测</value></data>
+  <data name="Lan_HostAddress" xml:space="preserve"><value>主机局域网IPv4地址</value></data>
+  <data name="Lan_Port" xml:space="preserve"><value>端口</value></data>
+  <data name="Lan_Probe" xml:space="preserve"><value>探测</value></data>
+  <data name="Lan_AuthorizedTitle" xml:space="preserve"><value>允许控制本机的设备</value></data>
+  <data name="Lan_NoAuthorizedControllers" xml:space="preserve"><value>暂无已授权的设备</value></data>
+  <data name="Lan_Paired" xml:space="preserve"><value>已配对</value></data>
+  <data name="Lan_Unpaired" xml:space="preserve"><value>未配对</value></data>
+  <data name="Lan_Connect" xml:space="preserve"><value>连接</value></data>
+  <data name="Lan_ConnectHint" xml:space="preserve"><value>连接时会验证已保存的设备身份</value></data>
+  <data name="Lan_Pair" xml:space="preserve"><value>配对</value></data>
+  <data name="Lan_PairHint" xml:space="preserve"><value>在被控电脑上开启局域网接入并允许新设备配对，然后在两台电脑上核对配对码</value></data>
+  <data name="Lan_Forget" xml:space="preserve"><value>取消配对</value></data>
+  <data name="Lan_Revoke" xml:space="preserve"><value>撤销授权</value></data>
+  <data name="Lan_ForgetPromptFmt" xml:space="preserve"><value>确定删除与{0}的配对？下次连接需要重新配对。</value></data>
+  <data name="Lan_PairTitle" xml:space="preserve"><value>局域网设备配对</value></data>
+  <data name="Lan_MatchingCodes" xml:space="preserve"><value>配对码一致</value></data>
+  <data name="Lan_PairIncomingFmt" xml:space="preserve"><value>{0}（{1}）请求控制这台电脑。确认前，请在两台电脑上核对配对码。&#10;&#10;配对码 {2}</value></data>
+  <data name="Lan_PairOutgoingFmt" xml:space="preserve"><value>正在与{0}（{1}）配对。确认前，请在两台电脑上核对配对码。&#10;&#10;配对码 {2}</value></data>
+  <data name="Lan_AccessPromptFmt" xml:space="preserve"><value>允许已配对的设备{0}（{1}）通过局域网控制本机？</value></data>
+  <data name="Lan_ErrorAddress" xml:space="preserve"><value>请输入本机所在局域网内的IPv4地址和有效端口</value></data>
+  <data name="Lan_ErrorBusy" xml:space="preserve"><value>当前有会话或配对请求正在处理，请稍后重试</value></data>
+  <data name="Lan_ErrorIdentityChanged" xml:space="preserve"><value>设备身份与已保存或探测到的身份不一致，请在被控电脑上核实后重新配对</value></data>
+  <data name="Lan_ErrorListen" xml:space="preserve"><value>无法启动局域网接入，请检查本机监听端口</value></data>
+  <data name="Lan_ErrorListenPort" xml:space="preserve"><value>监听端口应在1024至65535之间</value></data>
+  <data name="Lan_ErrorMedia" xml:space="preserve"><value>无法建立加密的局域网串流</value></data>
+  <data name="Lan_ErrorNotPaired" xml:space="preserve"><value>设备尚未配对或授权已撤销，请重新配对</value></data>
+  <data name="Lan_ErrorPairDeclined" xml:space="preserve"><value>配对未获双方确认</value></data>
+  <data name="Lan_ErrorPairingClosed" xml:space="preserve"><value>请先在被控电脑上允许新设备配对</value></data>
+  <data name="Lan_ErrorStorage" xml:space="preserve"><value>无法读取或保存本机的配对记录</value></data>
+  <data name="Lan_ErrorTimeout" xml:space="preserve"><value>局域网请求超时</value></data>
+  <data name="Lan_ErrorTrustFull" xml:space="preserve"><value>配对名额已满，请先移除不再使用的设备</value></data>
+  <data name="Lan_ErrorUnavailable" xml:space="preserve"><value>连接失败，请确认两台电脑在同一局域网，且被控电脑已开启局域网接入</value></data>
   <data name="Peer_UploadFilesAction" xml:space="preserve"><value>上传文件</value></data>
   <data name="FileTransfer_Title" xml:space="preserve"><value>文件传输</value></data>
   <data name="FileTransfer_LocalComputer" xml:space="preserve"><value>本机</value></data>

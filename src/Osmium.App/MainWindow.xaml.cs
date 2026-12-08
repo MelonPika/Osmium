@@ -105,6 +105,7 @@ public sealed partial class MainWindow : Window
         });
         Closed += (_, _) =>
         {
+            StopLanNavigation();
             _remoteLockTimer?.Stop();
             _remoteLockTimer = null;
             ImmersiveWindowHelper.SetCloseAndMinimizeBlocked(this, false);
@@ -115,6 +116,7 @@ public sealed partial class MainWindow : Window
         };
 
         NavView.SelectedItem = GetDefaultDeviceNavItem();
+        InitializeLanNavigation();
     }
 
     private NavigationViewItem GetDefaultDeviceNavItem()
@@ -167,6 +169,9 @@ public sealed partial class MainWindow : Window
         NavQuickLaunchText.Text = LocalizationService.GetString("Nav_QuickLaunch");
         NavGamepadText.Text = LocalizationService.GetString("Nav_GamepadMapper");
         NavPortMappingText.Text = LocalizationService.GetString("Nav_PortMapping");
+        NavHeaderLan.Content = LocalizationService.GetString("Lan_Title");
+        NavLanText.Text = LocalizationService.GetString("Lan_Manage");
+        SyncLanNavigation();
 
         string accountLabel = App.Engine.AccountService.IsLoggedIn &&
                               !string.IsNullOrWhiteSpace(App.Engine.AccountService.CurrentUsername)

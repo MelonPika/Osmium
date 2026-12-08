@@ -312,6 +312,11 @@ OSMIUM_API int32_t Osmium_CreateTransport(
 OSMIUM_API int32_t Osmium_CreateLocalTransport(
     void** outTransport, char* outLocalCandidatesJson, int32_t jsonBufLen);
 
+OSMIUM_API int32_t Osmium_CreateLanTransport(uint32_t localAddress, void** outTransport, uint16_t* outPort);
+
+OSMIUM_API int32_t Osmium_ConnectLanTransport(
+    void* transport, uint32_t peerAddress, uint16_t peerPort, int32_t localRole, const uint8_t* key32);
+
 OSMIUM_API int32_t Osmium_ResolveRelayProbeIpv4Route(
     uint32_t destination, uint32_t* outInterfaceIndex, uint32_t* outSource);
 

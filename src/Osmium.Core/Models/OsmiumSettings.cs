@@ -379,6 +379,12 @@ public sealed class OsmiumSettings
         set;
     } = true;
 
+    public const int DefaultLanPort = 47642;
+
+    public bool AllowLanRemoteControl { get; set; }
+
+    public int LanListenPort { get; set; } = DefaultLanPort;
+
     public bool RequireApprovalDialog
     {
         get;

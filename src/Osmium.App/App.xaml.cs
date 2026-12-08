@@ -404,7 +404,7 @@ public partial class App : Application
             return tcs.Task;
         }
 
-        queue.TryEnqueue(() =>
+        if (!queue.TryEnqueue(() =>
         {
             try
             {
@@ -465,7 +465,10 @@ public partial class App : Application
             {
                 tcs.TrySetException(ex);
             }
-        });
+        }))
+        {
+            tcs.TrySetException(new InvalidOperationException("Main UI DispatcherQueue unavailable"));
+        }
 
         return tcs.Task;
     }

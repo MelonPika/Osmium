@@ -386,7 +386,7 @@ public sealed partial class RemoteSessionWindow : Window
         };
         App.Engine.Coordinator.ClientSessionEstablished += OnCoordinatorClientSessionEstablished;
         App.Engine.Coordinator.ClientSessionEnded += OnCoordinatorClientSessionEnded;
-        App.Engine.Signaling.RelayBitrateChanged += OnRelayBitrateChanged;
+        if (!_launchArgs.IsLan) App.Engine.Signaling.RelayBitrateChanged += OnRelayBitrateChanged;
         LocalizationService.LanguageChanged += OnLanguageChanged;
     }
 
@@ -781,7 +781,17 @@ public sealed partial class RemoteSessionWindow : Window
         };
 
         _logDel = msg => App.Engine.Logging.RawNative(msg);
-        SetupAuxTransferChannel();
+        if (_launchArgs.IsLan)
+        {
+            MenuSubClipboardTransfer.Visibility = Visibility.Collapsed;
+            ShellAssistanceMenuItem.Visibility = Visibility.Collapsed;
+            MenuSubDrivers.Visibility = Visibility.Collapsed;
+            UseRelayMenuItem.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            SetupAuxTransferChannel();
+        }
 
         var cfg = _launchArgs.InitialConfig;
         cfg.ShowPerformanceOverlay = 0;
@@ -832,7 +842,7 @@ public sealed partial class RemoteSessionWindow : Window
         _launchArgs.OnClientHandleReady?.Invoke(handle);
         if (_fpsPreference == OsmiumSettings.LocalDisplayFps)
             UpdateEffectiveFps();
-        StartAuxTransferAfterSessionReady();
+        if (!_launchArgs.IsLan) StartAuxTransferAfterSessionReady();
         DispatcherQueue.TryEnqueue(UpdateVideoSwapChainSize);
         SyncKeyboardHookAndCursorCapture();
 

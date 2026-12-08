@@ -137,6 +137,7 @@ public sealed class EngineService : IDisposable
         Signaling = new SignalingClient(Logging);
         AccountService = new AccountService(SettingsService, Logging);
         Coordinator = new P2PCoordinator(SettingsService, Signaling, AccountService, Logging);
+        LanRemote = new LanRemoteService(SettingsService, Coordinator, Logging);
         DeviceWallpapers = new DeviceWallpaperStore(SettingsService.DataDirectory, Logging);
         RemotePower = new RemotePowerService(SettingsService, AccountService, Coordinator, Logging);
         QuickLaunch = new QuickLaunchHostService(SettingsService, AccountService, Signaling, Coordinator, Logging);
@@ -207,6 +208,8 @@ public sealed class EngineService : IDisposable
 
         _nativeLogDelegate = message => Logging.RawNative(message);
     }
+
+    public LanRemoteService LanRemote { get; }
 
     public bool Initialize() => Initialize("Osmium");
 
@@ -508,6 +511,7 @@ public sealed class EngineService : IDisposable
         _sleepPrevention?.Dispose();
         _ltokenRefreshTimer.Dispose();
         QuickLaunch.Dispose();
+        LanRemote.Dispose();
         Coordinator.Dispose();
         Signaling.Dispose();
         AccountService.Dispose();

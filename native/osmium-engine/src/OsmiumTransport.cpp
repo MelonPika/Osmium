@@ -468,12 +468,19 @@ namespace osmium
         m_ExtraV6Socks.clear();
     }
 
-    bool OsmiumTransport::InitializeAndProbeStun(
-        const char* stunHost,
-        uint16_t stunPort,
-        std::string& outCandidatesJson,
-        bool probePublic,
-        bool ipv4Only)
+    void OsmiumTransport::ConfigureUdpSocket(SOCKET sock)
+    {
+        int rcvBuf = 4 * 1024 * 1024;
+        int sndBuf = 512 * 1024;
+        setsockopt(sock, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&rcvBuf), sizeof(rcvBuf));
+        setsockopt(sock, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&sndBuf), sizeof(sndBuf));
+        BOOL newBehavior = FALSE;
+        DWORD bytesReturned = 0;
+        WSAIoctl(sock, SIO_UDP_CONNRESET, &newBehavior, sizeof(newBehavior), nullptr, 0, &bytesReturned,
+                 nullptr, nullptr);
+    }
+
+    bool OsmiumTransport::BindIpv4Socket(uint32_t localAddress)
     {
         m_Sock4 = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
         if (m_Sock4 == INVALID_SOCKET)
@@ -482,23 +489,11 @@ namespace osmium
             return false;
         }
 
-        auto configureUdpSock = [](SOCKET s)
-        {
-            int rcvBuf = 4 * 1024 * 1024;
-            int sndBuf = 512 * 1024;
-            setsockopt(s, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&rcvBuf), sizeof(rcvBuf));
-            setsockopt(s, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&sndBuf), sizeof(sndBuf));
-            BOOL newBehavior = FALSE;
-            DWORD bytesReturned = 0;
-            WSAIoctl(s, SIO_UDP_CONNRESET, &newBehavior, sizeof(newBehavior), nullptr, 0, &bytesReturned, nullptr,
-                     nullptr);
-        };
-
-        configureUdpSock(m_Sock4);
+        ConfigureUdpSocket(m_Sock4);
 
         sockaddr_in bindAddr4{};
         bindAddr4.sin_family = AF_INET;
-        bindAddr4.sin_addr.s_addr = INADDR_ANY;
+        bindAddr4.sin_addr.s_addr = htonl(localAddress);
         bindAddr4.sin_port = 0;
         if (bind(m_Sock4, reinterpret_cast<const sockaddr*>(&bindAddr4), sizeof(bindAddr4)) == SOCKET_ERROR)
         {
@@ -508,16 +503,80 @@ namespace osmium
         }
 
         int addrLen4 = sizeof(bindAddr4);
-        getsockname(m_Sock4, reinterpret_cast<sockaddr*>(&bindAddr4), &addrLen4);
+        if (getsockname(m_Sock4, reinterpret_cast<sockaddr*>(&bindAddr4), &addrLen4) != 0)
+        {
+            Close();
+            return false;
+        }
         m_LocalPort4 = ntohs(bindAddr4.sin_port);
         m_ActiveLocalPort.store(m_LocalPort4);
+        if (localAddress != INADDR_ANY)
+        {
+            sockaddr_storage endpoint{};
+            memcpy(&endpoint, &bindAddr4, sizeof(bindAddr4));
+            m_LocalEndpointStr = SockAddrToString(endpoint);
+        }
+        return true;
+    }
+
+    bool OsmiumTransport::InitializeLan(uint32_t localAddress, uint16_t& outPort)
+    {
+        if (natpunch::ClassifyIPv4(localAddress) != natpunch::IPv4Class::Lan || !BindIpv4Socket(localAddress))
+            return false;
+        m_LanOnly = true;
+        outPort = m_LocalPort4;
+        return true;
+    }
+
+    bool OsmiumTransport::ConnectLanPeer(uint32_t peerAddress, uint16_t peerPort, proto::PeerRole role,
+                                         const uint8_t key[32])
+    {
+        if (!m_LanOnly || m_Sock4 == INVALID_SOCKET || m_Connected.load() || peerPort == 0 ||
+            natpunch::ClassifyIPv4(peerAddress) != natpunch::IPv4Class::Lan) return false;
+
+        sockaddr_in peer{};
+        peer.sin_family = AF_INET;
+        peer.sin_addr.s_addr = htonl(peerAddress);
+        peer.sin_port = htons(peerPort);
+        if (connect(m_Sock4, reinterpret_cast<const sockaddr*>(&peer), sizeof(peer)) != 0) return false;
+        u_long nonBlocking = 1;
+        if (ioctlsocket(m_Sock4, FIONBIO, &nonBlocking) != 0) return false;
+
+        m_LocalRole = role;
+        if (!SetSessionKey(key)) return false;
+        {
+            std::lock_guard<std::mutex> lock(m_PeerAddrMutex);
+            memcpy(&m_PeerDirectAddr, &peer, sizeof(peer));
+            m_PeerDirectAddrLen = sizeof(peer);
+        }
+        m_ActiveSock.store(m_Sock4, std::memory_order_release);
+        m_UdpConnected.store(true, std::memory_order_release);
+        m_LastAuthRxMs.store(NowMillis(), std::memory_order_relaxed);
+        m_Route.store(static_cast<int32_t>(TransportRoute::LanIPv4));
+        m_Connected.store(true, std::memory_order_release);
+        if (role == proto::PeerRole::Host)
+        {
+            proto::PingPongPayload ping{};
+            SendEncrypted(proto::AppPacketType::Ping, &ping, sizeof(ping));
+        }
+        return true;
+    }
+
+    bool OsmiumTransport::InitializeAndProbeStun(
+        const char* stunHost,
+        uint16_t stunPort,
+        std::string& outCandidatesJson,
+        bool probePublic,
+        bool ipv4Only)
+    {
+        if (!BindIpv4Socket(INADDR_ANY)) return false;
 
         if (!ipv4Only) m_Sock6 = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
         if (m_Sock6 != INVALID_SOCKET)
         {
             DWORD v6Only = 1;
             setsockopt(m_Sock6, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char*>(&v6Only), sizeof(v6Only));
-            configureUdpSock(m_Sock6);
+            ConfigureUdpSocket(m_Sock6);
 
             sockaddr_in6 bindAddr6{};
             bindAddr6.sin6_family = AF_INET6;
@@ -694,7 +753,7 @@ namespace osmium
                                 DWORD v6Only = 1;
                                 setsockopt(sv6, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char*>(&v6Only),
                                            sizeof(v6Only));
-                                configureUdpSock(sv6);
+                                ConfigureUdpSocket(sv6);
                                 sockaddr_in6 bindExact{};
                                 bindExact.sin6_family = AF_INET6;
                                 bindExact.sin6_addr = sa6->sin6_addr;
@@ -1426,7 +1485,7 @@ namespace osmium
         int32_t& outTransportRoute,
         std::string& outActiveEndpoint, int32_t excludedRoute)
     {
-        if (m_Sock4 == INVALID_SOCKET || !sessionToken) return false;
+        if (m_LanOnly || m_Sock4 == INVALID_SOCKET || !sessionToken) return false;
 
         const int32_t attempt = ++m_PunchAttemptCount;
         memcpy(m_SessionToken, sessionToken, 16);
@@ -2991,7 +3050,7 @@ namespace osmium
         RelaySendFunc sendFn,
         const char* endpointLabel)
     {
-        if (!sessionToken || !sendFn || m_Closed.load()) return false;
+        if (m_LanOnly || !sessionToken || !sendFn || m_Closed.load()) return false;
 
         std::unique_lock<std::mutex> upgradeLock(m_UpgradeMutex);
         if (m_Closed.load()) return false;
@@ -3592,7 +3651,7 @@ namespace osmium
     void OsmiumTransport::OpenPathForMigrationIfSilent(SOCKET sock, uint64_t nowMs)
     {
         constexpr uint64_t kMigrationSilenceMs = 1500;
-        if (!m_EncryptionEnabled.load(std::memory_order_acquire) ||
+        if (m_LanOnly || !m_EncryptionEnabled.load(std::memory_order_acquire) ||
             !m_UdpConnected.load(std::memory_order_acquire))
             return;
         const uint64_t lastMs = m_LastAuthRxMs.load(std::memory_order_relaxed);
@@ -3822,6 +3881,7 @@ namespace osmium
             if (n < 8 || memcmp(buf, proto::kMagic, 4) != 0) continue;
 
             auto wireType = static_cast<proto::WireMsgType>(buf[5]);
+            if (m_LanOnly && (wireType == proto::WireMsgType::Punch || wireType == proto::WireMsgType::PunchAck)) continue;
             if (wireType == proto::WireMsgType::Punch)
             {
                 if (n >= 24 && memcmp(buf + 8, m_SessionToken, 16) == 0 && buf[6] != static_cast<uint8_t>(m_LocalRole))
@@ -3994,6 +4054,7 @@ namespace osmium
         int32_t initialDelayMs,
         int32_t intervalMs)
     {
+        if (m_LanOnly) return;
         {
             std::lock_guard<std::mutex> lock(m_UpgradeMutex);
             m_UpgradeEnabled = enabled;
@@ -4016,7 +4077,7 @@ namespace osmium
 
     bool OsmiumTransport::CanProbeOnDirect() const
     {
-        return m_EncryptionEnabled.load(std::memory_order_acquire) &&
+        return !m_LanOnly && m_EncryptionEnabled.load(std::memory_order_acquire) &&
             (GetPeerCaps() & (proto::kPeerCapDirectRecovery | proto::kPeerCapPersistentRoutes)) != 0;
     }
 

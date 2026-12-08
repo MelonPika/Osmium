@@ -389,6 +389,7 @@ public sealed class RemoteSessionLaunchArgs
     }
 
     public bool Encrypted { get; init; }
+    public bool IsLan { get; init; }
 
     public Action<IntPtr>? OnClientHandleReady
     {
@@ -493,6 +494,7 @@ public sealed partial class P2PCoordinator : IDisposable
         public bool DirectRoute => Transport != IntPtr.Zero && NativeMethods.Osmium_GetTransportRoute(Transport) is >= 1 and <= 3;
         public bool PeerEnded { get; set; }
         public bool LocalEnded { get; set; }
+        public TaskCompletionSource? LanReady { get; init; }
         public required CancellationTokenSource Lifetime { get; init; }
     }
 
@@ -674,14 +676,17 @@ public sealed partial class P2PCoordinator : IDisposable
     public void ReportClientSessionFailure(string sessionId, string reason)
     {
         string target;
+        CancellationTokenSource? lanLifetime;
         lock (_clientLock)
         {
             if (!_clientSessions.TryGetValue(sessionId, out var state) || state.PeerEnded || state.LocalEnded) return;
             state.LocalEnded = true;
             target = state.TargetDeviceId;
+            lanLifetime = state.LanReady != null ? state.Lifetime : null;
         }
 
-        _ = _signaling.SendSessionEndAsync(sessionId, target, reason, role: "client", failed: true);
+        if (lanLifetime != null) CancelSessionLifetime(lanLifetime);
+        else _ = _signaling.SendSessionEndAsync(sessionId, target, reason, role: "client", failed: true);
     }
 
     public bool IsControlledByDevice(string targetDeviceId)
@@ -700,7 +705,18 @@ public sealed partial class P2PCoordinator : IDisposable
            IsDeviceExtendedDisplayActive(deviceId);
 
     public Task ConfirmClientSessionAsync(string sessionId)
-        => string.IsNullOrWhiteSpace(sessionId) ? Task.CompletedTask : _signaling.SendSessionConfirmAsync(sessionId);
+    {
+        if (string.IsNullOrWhiteSpace(sessionId)) return Task.CompletedTask;
+        if (sessionId.StartsWith(LanSessionPrefix, StringComparison.Ordinal))
+        {
+            lock (_clientLock)
+            {
+                if (_clientSessions.TryGetValue(sessionId, out var state)) state.LanReady?.TrySetResult();
+            }
+            return Task.CompletedTask;
+        }
+        return _signaling.SendSessionConfirmAsync(sessionId);
+    }
 
     public DateTimeOffset? HostSessionStartedAtUtc
     {
@@ -1743,58 +1759,10 @@ public sealed partial class P2PCoordinator : IDisposable
                 NativeMethods.Osmium_SetTransportKcpEnabled(transport, effectiveKcp ? 1 : 0);
 
                 var s = _settings.Settings;
-                var profile = _settings.GetSessionProfile(normalizedTarget);
-                int fpsPreference = profile is { Fps: not 0 } ? profile.Fps : s.Fps;
-                int localRefreshRate = 0;
-                if (fpsPreference == OsmiumSettings.LocalDisplayFps)
-                {
-                    var displays = new OsmiumDisplayInfo[16];
-                    NativeMethods.Osmium_EnumDisplays(displays, displays.Length);
-                    localRefreshRate = Array.Find(displays, display => display.IsPrimary != 0).RefreshRate;
-                }
-                int fps = OsmiumSettings.ResolveStreamFps(fpsPreference, localRefreshRate);
-                int targetWidth = profile?.TargetWidth ?? s.TargetWidth;
-                int targetHeight = profile?.TargetHeight ?? s.TargetHeight;
-                bool enableYuv444 = profile?.EnableYuv444 ?? s.EnableYuv444;
-                int bitrateKbps = (profile?.AutoAdjustBitrate ?? s.AutoAdjustBitrate)
-                    ? OsmiumSettings.GetDefaultBitrateKbps(targetWidth, targetHeight, fps, enableYuv444)
-                    : profile?.BitrateKbps > 0 ? profile.BitrateKbps : s.BitrateKbps;
-                string micId = profile?.LocalMicDeviceId ?? s.PreferredLocalMicDeviceId;
-                var clientCfg = new OsmiumClientConfig
-                {
-                    WindowTitle = $"Osmium - {challenge.HostName} ({DeviceIdentity.FormatDeviceId(normalizedTarget)})",
-                    TargetWidth = targetWidth,
-                    TargetHeight = targetHeight,
-                    Fps = fps,
-                    BitrateKbps = transportRoute == 4
-                        ? Math.Min(bitrateKbps, _signaling.RelayBitrateLimitKbps(sessionId))
-                        : bitrateKbps,
-                    WindowMode = (int)s.WindowMode,
-                    CodecPreference = (int)s.VideoCodec,
-                    DecoderPreference = (int)s.VideoDecoderMode,
-                    CaptureSysKeysMode = (int)s.CaptureSysKeys,
-                    EnableVsync = (profile?.EnableVsync ?? s.EnableVsync) ? 1 : 0,
-                    EnableHdr = (profile?.EnableHdr ?? s.EnableHdr) ? 1 : 0,
-                    EnableYuv444 = enableYuv444 ? 1 : 0,
-                    ShowPerformanceOverlay = 0,
-                    AbsoluteMouseMode = s.AbsoluteMouseMode ? 1 : 0,
-                    MouseMode = (int)(profile?.MouseMode ?? s.PreferredMouseMode),
-                    AbsoluteTouchMode = s.AbsoluteTouchMode ? 1 : 0,
-                    SwapMouseButtons = s.SwapMouseButtons ? 1 : 0,
-                    ReverseScrollDirection = s.ReverseScrollDirection ? 1 : 0,
-                    MultiController = s.MultiController ? 1 : 0,
-                    SwapFaceButtons = s.SwapFaceButtons ? 1 : 0,
-                    GamepadMouse = s.GamepadMouse ? 1 : 0,
-                    BackgroundGamepad = s.BackgroundGamepad ? 1 : 0,
-                    MuteOnFocusLoss = s.MuteOnFocusLoss ? 1 : 0,
-                    KeepAwake = s.KeepAwake ? 1 : 0,
-                    EnableVirtualSpeaker = (profile?.VirtualSpeaker ?? s.MuteHostSpeakers) ? 1 : 0,
-                    EnableVirtualMic = profile?.VirtualMic == true ? 1 : 0,
-                    LocalMicDeviceId = string.IsNullOrWhiteSpace(micId) ? null : micId,
-                    PreferredDecoderGpuId = string.IsNullOrWhiteSpace(s.PreferredDecoderGpuId)
-                        ? null
-                        : s.PreferredDecoderGpuId.Trim()
-                };
+                var clientCfg = CreateClientConfig(normalizedTarget,
+                    $"Osmium - {challenge.HostName} ({DeviceIdentity.FormatDeviceId(normalizedTarget)})");
+                if (transportRoute == 4)
+                    clientCfg.BitrateKbps = Math.Min(clientCfg.BitrateKbps, _signaling.RelayBitrateLimitKbps(sessionId));
 
                 ReportStage(transportRoute == 4
                     ? Tr("Conn_VerifyingRelay", "Cloud relay active, verifying access code...")

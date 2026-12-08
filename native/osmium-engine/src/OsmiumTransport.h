@@ -58,6 +58,9 @@ namespace osmium
             bool probePublic = true,
             bool ipv4Only = false);
 
+        bool InitializeLan(uint32_t localAddress, uint16_t& outPort);
+        bool ConnectLanPeer(uint32_t peerAddress, uint16_t peerPort, proto::PeerRole role, const uint8_t key[32]);
+
         bool ConnectPeer(
             const uint8_t sessionToken[16],
             proto::PeerRole localRole,
@@ -76,7 +79,7 @@ namespace osmium
         bool PushRelayBatch(const uint8_t* batchData, size_t batchLen);
 
         bool SetSessionKey(const uint8_t aesKey[32]);
-        void SetEncryptionEnabled(bool enabled) { m_EncryptionEnabled.store(enabled, std::memory_order_release); }
+        void SetEncryptionEnabled(bool enabled) { m_EncryptionEnabled.store(m_LanOnly || enabled, std::memory_order_release); }
         bool IsEncryptionEnabled() const { return m_EncryptionEnabled.load(std::memory_order_acquire); }
         void SetKcpEnabled(bool enabled);
         bool IsKcpActive() const { return m_KcpActive.load(std::memory_order_acquire); }
@@ -209,6 +212,8 @@ namespace osmium
 
         void OpenPathForMigrationIfSilent(SOCKET sock, uint64_t nowMs);
         void AdoptPeerAddress(SOCKET sock, const sockaddr_storage& from, int fromLen, bool allowChange);
+        bool BindIpv4Socket(uint32_t localAddress);
+        static void ConfigureUdpSocket(SOCKET sock);
         bool EncryptFrameWithEncKey(const uint8_t* plain, size_t plainLen, uint8_t* outWire, size_t& outWireLen);
         bool FramePlaintext(const uint8_t* plain, size_t plainLen, uint8_t* outWire, size_t& outWireLen);
         bool DecryptFrame(const uint8_t* wire, size_t wireLen, std::vector<uint8_t>& outPlain, bool viaRelay);
@@ -229,6 +234,7 @@ namespace osmium
         std::atomic<SOCKET> m_ActiveSock{INVALID_SOCKET};
         uint16_t m_LocalPort4 = 0;
         uint16_t m_LocalPort6 = 0;
+        bool m_LanOnly = false;
         std::atomic<uint16_t> m_ActiveLocalPort{0};
         bool m_HasPublicV6 = false;
         sockaddr_in m_StunKeepaliveAddr{};
