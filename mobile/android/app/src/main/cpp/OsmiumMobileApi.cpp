@@ -353,15 +353,16 @@ namespace
                 const uint32_t lossX100 = ctx->transport->GetPacketLossPercentX100();
                 const uint8_t lossSteps = static_cast<uint8_t>(std::min<uint32_t>(63U, (lossX100 + 19U) / 20U));
                 const uint64_t rttSeq = ctx->transport->GetRttSampleSeq();
-                const bool hasFreshRtt = (rttSeq != lastReportedRttSeq);
-                if (hasFreshRtt) lastReportedRttSeq = rttSeq;
+                const uint32_t rttMs = ctx->transport->GetRttMs();
+                const bool hasFreshRtt = rttMs != 0 && rttSeq != lastReportedRttSeq;
+                lastReportedRttSeq = rttSeq;
                 osmium::proto::PingPongPayload ping{};
                 ping.hdr.type = static_cast<uint8_t>(osmium::proto::AppPacketType::Ping);
                 if (hasFreshRtt || lossSteps > 0)
                 {
                     ping.hdr.flags = osmium::proto::kPingFlagHasTelemetry | static_cast<uint8_t>(lossSteps << 1);
                     ping.hdr.reserved = hasFreshRtt
-                        ? static_cast<uint16_t>(std::clamp<uint32_t>(ctx->transport->GetRttMs(), 1U, 65535U))
+                        ? static_cast<uint16_t>(std::min(rttMs, 65535U))
                         : 0;
                 }
                 ping.timestampUs = MobileTransport::NowMicros();
@@ -540,11 +541,10 @@ namespace
                          plain.size() >= sizeof(osmium::proto::PingPongPayload))
                 {
                     const auto* pong = reinterpret_cast<const osmium::proto::PingPongPayload*>(plain.data());
-                    uint64_t nowUs = MobileTransport::NowMicros();
-                    if (nowUs >= pong->timestampUs)
+                    const uint64_t nowUs = MobileTransport::NowMicros();
+                    if (ctx->transport->RecordPongRtt(pong->timestampUs, nowUs))
                     {
                         const uint64_t rttUs = nowUs - pong->timestampUs;
-                        ctx->transport->RecordRttMs(static_cast<uint32_t>(rttUs / 1000ULL));
                         if (pong->hostTimeUs > 0)
                         {
                             const int64_t midClientUs = static_cast<int64_t>(pong->timestampUs + (rttUs / 2ULL));

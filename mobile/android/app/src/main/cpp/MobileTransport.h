@@ -144,6 +144,7 @@ namespace osmium::mobile
             m_RttMs.store(rttMs, std::memory_order_relaxed);
             m_RttSampleSeq.fetch_add(1, std::memory_order_release);
         }
+        bool RecordPongRtt(uint64_t sentAtUs, uint64_t receivedAtUs);
         uint32_t GetRttMs() const { return m_RttMs.load(std::memory_order_relaxed); }
         uint64_t GetRttSampleSeq() const { return m_RttSampleSeq.load(std::memory_order_acquire); }
         uint32_t GetPacketLossPercentX100() const;
@@ -172,9 +173,10 @@ namespace osmium::mobile
         void AdoptPeerAddress(int sock, const sockaddr_storage& from, socklen_t fromLen, bool allowChange);
         bool EncryptFrame(const uint8_t* plain, size_t plainLen, uint8_t* outWire, size_t& outWireLen);
         bool FramePlaintext(const uint8_t* plain, size_t plainLen, uint8_t* outWire, size_t& outWireLen);
-        bool DecryptFrame(const uint8_t* wire, size_t wireLen, std::vector<uint8_t>& outPlain);
-        bool UnframePlaintext(const uint8_t* wire, size_t wireLen, std::vector<uint8_t>& outPlain);
-        bool RecordReceivedSequence(uint64_t seq);
+        bool DecryptFrame(const uint8_t* wire, size_t wireLen, std::vector<uint8_t>& outPlain, bool viaRelay);
+        bool UnframePlaintext(const uint8_t* wire, size_t wireLen, std::vector<uint8_t>& outPlain, bool viaRelay);
+        bool RecordReceivedSequence(uint64_t seq, bool viaRelay);
+        void SwitchMediaPath(int32_t route, bool resetPacketTotals = false);
         bool SendRawEncrypted(proto::AppPacketType type, const void* appPayload, size_t len, bool forceRelay = false);
         void SendKcpSegments(const std::vector<std::vector<uint8_t>>& segments);
         bool HandleIncomingKcpSegment(const uint8_t* segData, size_t segLen, std::vector<uint8_t>& outPlain);
@@ -284,6 +286,7 @@ namespace osmium::mobile
         uint64_t m_MaxRecvSeq = 0;
         uint64_t m_RecvWindowMask = 0;
         PacketReplayWindow m_ReplayWindow;
+        uint64_t m_MediaPathChangedAtUs = 0;
         uint64_t m_WinStartMs = 0;
         uint64_t m_WinRecv = 0;
         uint64_t m_WinLost = 0;

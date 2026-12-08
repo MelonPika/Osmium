@@ -1709,6 +1709,7 @@ namespace
         bool waitingForPipelineKeyframe = true;
         uint64_t lastFeedbackSeq = 0;
         uint64_t lastFeedbackMs = 0;
+        uint32_t currentLossPermille = 0;
         uint32_t baselineRttMs = 0;
         uint32_t highRttMildStreak = 0;
         uint32_t highRttSevereStreak = 0;
@@ -2108,7 +2109,9 @@ namespace
         uint32_t timingKeyNackRetx = 0;
         uint32_t timingVideoSendFailures = 0;
         constexpr uint64_t relayFeedbackWarmupMs = 350;
-        uint64_t relayFeedbackReadyMs = lastStatsMs + relayFeedbackWarmupMs;
+        constexpr uint64_t directFeedbackWarmupMs = 500;
+        uint64_t feedbackReadyMs = previousRoute == static_cast<int32_t>(TransportRoute::CloudRelay)
+            ? lastStatsMs + relayFeedbackWarmupMs : lastStatsMs;
         uint64_t probeTrafficBytes = 0;
         uint64_t lastProbeTrafficMs = lastStatsMs;
         uint64_t lastVideoSendFailureMs = 0;
@@ -2149,35 +2152,6 @@ namespace
         while (!ctx->stopFlag.load())
         {
             uint64_t loopStartUs = NowMicros();
-
-            if (ctx->reconfigNeeded.exchange(false))
-            {
-                if (!reconfigurePipeline(false) && !attemptedVirtualName.empty())
-                {
-                    std::vector<std::wstring> names;
-                    HostCapture::EnumerateDisplays(&names);
-                    bool restore = false;
-                    {
-                        std::lock_guard<std::mutex> lock(ctx->cfgMutex);
-                        restore = IsSessionVirtualDisplaySelected(ctx) && ctx->sessionDisplayName == attemptedVirtualName;
-                        if (restore)
-                        {
-                            ctx->sessionVirtualDisplay->streamFailed = true;
-                            const int fallback = FindSessionRestoreDisplay(names, *ctx->sessionVirtualDisplay);
-                            SelectSessionDisplay(ctx, fallback < 0 ? 0 : fallback,
-                                fallback < 0 ? std::wstring{} : names[fallback]);
-                        }
-                    }
-                    if (restore && !reconfigurePipeline(true))
-                    {
-                        endForPipelineFailure();
-                        return;
-                    }
-                }
-                consecutiveEncodeErrors = 0;
-                consecutiveEncodesWithoutOutput = 0;
-                lastEncodedPacketMs = NowMillis();
-            }
 
             bool wantVirtMouse = false;
             {
@@ -2230,9 +2204,13 @@ namespace
                 ipv6LossRecovery = false;
                 lastFeedbackSeq = ctx->clientFeedbackSeq.load(std::memory_order_acquire);
                 lastFeedbackMs = 0;
+                currentLossPermille = 0;
+                feedbackReadyMs = nowMs + (relayRoute ? relayFeedbackWarmupMs : directFeedbackWarmupMs);
                 cleanSinceMs = 0;
                 lastCongestionCutMs = 0;
                 bitrateProbe.Reset(nowMs);
+                lastBitrateReopenMs = 0;
+                drainSkipFrames = 0;
                 lastProbeTrafficMs = nowMs;
                 probeTrafficBytes = 0;
                 lastVideoSendFailureMs = 0;
@@ -2240,22 +2218,56 @@ namespace
                 ctx->congestionLevel.store(0, std::memory_order_relaxed);
                 if (relayRoute)
                 {
-                    relayFeedbackReadyMs = nowMs + relayFeedbackWarmupMs;
-                    lastBitrateReopenMs = 0;
                     effectiveBitrateKbps = std::min(effectiveBitrateKbps,
                                                    video::StartWanBitrateKbps(configuredBitrateKbps));
-                    ctx->encoder.UpdateBitrate(effectiveBitrateKbps);
+                }
+                else if (lanRoute && lanChanged)
+                {
+                    effectiveBitrateKbps = video::StartLanBitrateKbps(configuredBitrateKbps);
+                    OSM_LOG_INFO("LAN direct path: restarting bitrate at %d kbps (configured %d kbps)",
+                                 effectiveBitrateKbps, configuredBitrateKbps);
                 }
                 else if (route == static_cast<int32_t>(TransportRoute::P2pIPv4) ||
                          route == static_cast<int32_t>(TransportRoute::PublicIPv6))
                 {
                     effectiveBitrateKbps = video::StartWanBitrateKbps(configuredBitrateKbps);
-                    ctx->encoder.UpdateBitrate(effectiveBitrateKbps);
                 }
+                if (!ctx->reconfigNeeded.load()) ctx->encoder.UpdateBitrate(effectiveBitrateKbps);
+                waitingForPipelineKeyframe = true;
                 ctx->encoder.ForceKeyFrame();
                 std::lock_guard<std::mutex> kl(ctx->keyNackMutex);
                 ctx->pendingKeyNacks.clear();
                 ctx->lastKeyCache = {};
+            }
+
+            if (ctx->reconfigNeeded.exchange(false))
+            {
+                if (!reconfigurePipeline(false) && !attemptedVirtualName.empty())
+                {
+                    std::vector<std::wstring> names;
+                    HostCapture::EnumerateDisplays(&names);
+                    bool restore = false;
+                    {
+                        std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+                        restore = IsSessionVirtualDisplaySelected(ctx) && ctx->sessionDisplayName == attemptedVirtualName;
+                        if (restore)
+                        {
+                            ctx->sessionVirtualDisplay->streamFailed = true;
+                            const int fallback = FindSessionRestoreDisplay(names, *ctx->sessionVirtualDisplay);
+                            SelectSessionDisplay(ctx, fallback < 0 ? 0 : fallback,
+                                fallback < 0 ? std::wstring{} : names[fallback]);
+                        }
+                    }
+                    if (restore && !reconfigurePipeline(true))
+                    {
+                        endForPipelineFailure();
+                        return;
+                    }
+                }
+                consecutiveEncodeErrors = 0;
+                consecutiveEncodesWithoutOutput = 0;
+                nowMs = NowMillis();
+                lastEncodedPacketMs = nowMs;
             }
 
             if (ctx->bitrateLimitChanged.exchange(false))
@@ -2376,17 +2388,17 @@ namespace
 
             const bool ipv6Route = route == static_cast<int32_t>(TransportRoute::PublicIPv6);
             const bool wanP2pRoute = !lanRoute && !relayRoute;
-            const bool relayWarming = relayRoute && nowMs < relayFeedbackReadyMs;
+            const bool feedbackWarming = nowMs < feedbackReadyMs;
             const int32_t floorKbps = std::min(configuredBitrateKbps, relayRoute
                                           ? 500
                                           : (lanRoute ? std::clamp(configuredBitrateKbps / 8, 2000, 6000)
                                                       : video::kWanMinBitrateKbps));
 
 
-            if (ctx->emergencyIdrShrinkPending.exchange(false, std::memory_order_acq_rel) &&
-                ((relayRoute && !relayWarming) || (wanP2pRoute && lastFeedbackSeq == 0) ||
+            if (ctx->emergencyIdrShrinkPending.exchange(false, std::memory_order_acq_rel) && !feedbackWarming &&
+                (relayRoute || (wanP2pRoute && lastFeedbackSeq == 0) ||
                  (ipv6Route && ipv6LossRecovery &&
-                  ctx->clientFeedbackLossPermille.load(std::memory_order_relaxed) >= proto::kPingMaxLossPermille)))
+                  currentLossPermille >= proto::kPingMaxLossPermille)))
             {
                 const int32_t shrinkFactor = (!lanRoute && !relayRoute) ? 58 : 65;
                 const int32_t nextKbps = std::max(floorKbps, (effectiveBitrateKbps * shrinkFactor) / 100);
@@ -2412,13 +2424,14 @@ namespace
                 ctx->encoder.UpdateBitrate(effectiveBitrateKbps);
             }
             const uint64_t fbSeq = ctx->clientFeedbackSeq.load(std::memory_order_acquire);
-            if (relayWarming) lastFeedbackSeq = fbSeq;
+            if (feedbackWarming) lastFeedbackSeq = fbSeq;
             if (fbSeq != lastFeedbackSeq)
             {
                 lastFeedbackSeq = fbSeq;
                 lastFeedbackMs = nowMs;
                 const uint32_t rttMs = ctx->clientFeedbackRttMs.load(std::memory_order_relaxed);
                 const uint32_t lossPermille = ctx->clientFeedbackLossPermille.load(std::memory_order_relaxed);
+                currentLossPermille = lossPermille;
                 const int trafficKbps = rttMs ? static_cast<int>(probeTrafficBytes * 8 /
                     std::max<uint64_t>(1, nowMs - lastProbeTrafficMs)) : 0;
                 if (rttMs)
@@ -2622,9 +2635,11 @@ namespace
                     {
                         ipv6LossRecovery = false;
                         const uint32_t probeLoss = wanP2pRoute ? wanLossPermille : lossPermille;
+                        const auto probePath = relayRoute ? video::BitrateProbePath::Relay :
+                            (lanRoute ? video::BitrateProbePath::Lan : video::BitrateProbePath::Wan);
                         const int32_t nextKbps = bitrateProbe.Observe(nowMs, rttMs, probeLoss, trafficKbps,
                             effectiveBitrateKbps, ctx->encoder.GetActiveBitrateKbps(), configuredBitrateKbps,
-                            bitrateChangeForcesIdr, sendPressure, relayRoute);
+                            bitrateChangeForcesIdr, sendPressure, probePath);
                         if (nextKbps != effectiveBitrateKbps)
                         {
                             effectiveBitrateKbps = nextKbps;
@@ -2890,15 +2905,19 @@ namespace
                         if (ctx->encoder.IsPqHdrActive() && capFrame.isHdr10Pq) cFlags |= proto::kVideoFlagHdr;
                         if (ctx->encoder.IsYuv444Active()) cFlags |= proto::kVideoFlagYuv444;
 
-                        const int32_t routeNow = ctx->transport->GetTransportRoute();
-                        const bool isRelayRoute = (routeNow == static_cast<int32_t>(TransportRoute::CloudRelay));
-                        const bool isLanRoute = (routeNow == static_cast<int32_t>(TransportRoute::LanIPv4));
-                        const bool ipv6 = routeNow == static_cast<int32_t>(TransportRoute::PublicIPv6);
+                        const auto canSendOnPath = [&]()
+                        {
+                            return !ctx->stopFlag.load(std::memory_order_relaxed) &&
+                                ctx->transport->GetTransportRoute() == route &&
+                                ctx->transport->GetPathMigrationCount() == migration;
+                        };
+                        if (!canSendOnPath()) continue;
+                        const bool isRelayRoute = relayRoute;
+                        const bool isLanRoute = lanRoute;
+                        const bool ipv6 = ipv6Route;
                         const int32_t congLevelNow = ctx->congestionLevel.load(std::memory_order_relaxed);
-                        const uint32_t lossPermilleNow =
-                            ctx->clientFeedbackLossPermille.load(std::memory_order_relaxed);
                         const size_t wanChunkPayload =
-                            (congLevelNow >= 2 && lossPermilleNow >= 80U)
+                            (congLevelNow >= 2 && currentLossPermille >= 80U)
                                 ? proto::kMaxWanCongestedVideoChunkPayload
                                 : proto::kMaxWanVideoChunkPayload;
                         const size_t maxChunkPayload = isRelayRoute
@@ -2910,7 +2929,7 @@ namespace
                         bool sentAnyPacket = false;
                         for (const auto& ep : encodedPackets)
                         {
-                            if (ctx->stopFlag.load(std::memory_order_relaxed)) break;
+                            if (!canSendOnPath()) break;
                             if (ep.data.empty()) continue;
                             if (waitingForPipelineKeyframe && !ep.isKeyFrame)
                             {
@@ -2933,13 +2952,12 @@ namespace
                                 congLevel >= 2 && totalChunks == 1;
                             if (useFec && !skipIdleCongestedFec)
                             {
-                                const uint32_t lossPermille =
-                                    ctx->clientFeedbackLossPermille.load(std::memory_order_relaxed);
-                                const int fecPercent = ComputeFecPercent(isLanRoute, lossPermille, ep.isKeyFrame, congLevel);
+                                const int fecPercent = ComputeFecPercent(
+                                    isLanRoute, currentLossPermille, ep.isKeyFrame, congLevel);
                                 const int minParity =
                                     (!isLanRoute && ep.isKeyFrame)
                                         ? 2
-                                        : ((!isLanRoute && congLevel == 0 && lossPermille >= 15U) ? 2 : 1);
+                                        : ((!isLanRoute && congLevel == 0 && currentLossPermille >= 15U) ? 2 : 1);
                                 const size_t shardBytes = (totalChunks == 1) ? ep.data.size() : maxChunkPayload;
                                 BuildFecParity(ep.data, totalChunks, shardBytes, fecPercent, minParity, fecPlan,
                                                fecPadScratch);
@@ -2986,11 +3004,11 @@ namespace
                                 ctx->lastKeyFrameEmitMs.store(NowMillis(), std::memory_order_relaxed);
                             }
 
-                            for (int pass = 0; pass < passCount && !ctx->stopFlag.load(std::memory_order_relaxed); ++pass)
+                            for (int pass = 0; pass < passCount && canSendOnPath(); ++pass)
                             {
                                 for (size_t ci = 0; ci < totalChunks; ++ci)
                                 {
-                                    if (ctx->stopFlag.load(std::memory_order_relaxed)) break;
+                                    if (!canSendOnPath()) break;
                                     size_t offset = ci * maxChunkPayload;
                                     size_t sliceLen = std::min(maxChunkPayload, ep.data.size() - offset);
 
@@ -3021,10 +3039,10 @@ namespace
                                 size_t pi = 0;
                                 for (const auto& blk : fecPlan.blocks)
                                 {
-                                    if (pi >= parityTotal || ctx->stopFlag.load(std::memory_order_relaxed)) break;
+                                    if (pi >= parityTotal || !canSendOnPath()) break;
                                     for (uint8_t j = 0; j < blk.parityCount; ++j, ++pi)
                                     {
-                                        if (ctx->stopFlag.load(std::memory_order_relaxed)) break;
+                                        if (!canSendOnPath()) break;
                                         const size_t shardBytes = fecPlan.shardBytes;
                                         if (paceWan)
                                         {
@@ -3055,7 +3073,7 @@ namespace
                                         sendVideoPacket(proto::AppPacketType::VideoFecChunk);
                                     }
                                 }
-                                if (pass + 1 < passCount)
+                                if (pass + 1 < passCount && canSendOnPath())
                                 {
                                     const uint64_t passGapEndUs = NowMicros() + (isLanRoute ? 600ULL : 8000ULL);
                                     while (NowMicros() < passGapEndUs)
@@ -3065,6 +3083,7 @@ namespace
                                 }
                             }
 
+                            if (!canSendOnPath()) break;
                             ctx->framesEncodedWindow.fetch_add(1);
                             ctx->totalEncodedFrames.fetch_add(1);
                             timingMaxFrameBytes = std::max(timingMaxFrameBytes, ep.data.size());
@@ -3144,7 +3163,7 @@ namespace
                     activeFps, freshCaptureCount / seconds,
                     (encoded - lastTimingEncodedFrames) / seconds, timingIdrCount, timingKeyNackRetx, timingVideoSendFailures,
                     ctx->clientSupportsFec.load(std::memory_order_relaxed) ? 1 : 0, timingFecParity,
-                    ctx->clientFeedbackLossPermille.load(std::memory_order_relaxed) / 10.0,
+                    currentLossPermille / 10.0,
                     timingMaxFrameBytes, timingMaxKeyBytes, captureTiming.MeanMs(),
                     captureTiming.MaxMs(), encodeTiming.MeanMs(), encodeTiming.MaxMs(),
                     sendTiming.MeanMs(), sendTiming.MaxMs(), transportDiag.udpTxDatagrams, transportDiag.udpTxBytes);
@@ -3457,7 +3476,7 @@ namespace
                         const uint32_t rttMs = pong.hdr.reserved;
                         const uint32_t lossPermille = ((pong.hdr.flags >> 1) & proto::kPingMaxLossSteps) *
                                                      proto::kPingLossStepPermille;
-                        ctx->transport->RecordRttMs(rttMs);
+                        if (rttMs > 0) ctx->transport->RecordRttMs(rttMs);
                         ctx->clientFeedbackRttMs.store(rttMs, std::memory_order_relaxed);
                         ctx->clientFeedbackLossPermille.store(lossPermille, std::memory_order_relaxed);
                         ctx->clientFeedbackSeq.fetch_add(1, std::memory_order_release);
@@ -4647,15 +4666,15 @@ namespace
                 const uint32_t lossX100 = ctx->transport->GetRecentLossPercentX100();
                 const uint8_t lossSteps = static_cast<uint8_t>(std::min<uint32_t>(63U, (lossX100 + 19U) / 20U));
                 const uint64_t curRttSeq = ctx->transport->GetRttSampleSeq();
-                const bool freshRtt = (curRttSeq != lastReportedRttSeq);
-                if (freshRtt) lastReportedRttSeq = curRttSeq;
+                const uint32_t rttMs = ctx->transport->GetLastRttMs();
+                const bool freshRtt = rttMs > 0 && curRttSeq != lastReportedRttSeq;
+                lastReportedRttSeq = curRttSeq;
                 proto::PingPongPayload ping{};
                 if (freshRtt || lossSteps > 0)
                 {
                     ping.hdr.flags = proto::kPingFlagHasTelemetry | static_cast<uint8_t>(lossSteps << 1);
                     ping.hdr.reserved = freshRtt
-                                            ? static_cast<uint16_t>(std::clamp<uint32_t>(
-                                                ctx->transport->GetLastRttMs(), 1U, 65535U))
+                                            ? static_cast<uint16_t>(std::min(rttMs, 65535U))
                                             : 0U;
                 }
                 ping.timestampUs = NowMicros();
@@ -4888,10 +4907,9 @@ namespace
                     ctx->pongRecvCount.fetch_add(1, std::memory_order_relaxed);
                     const auto* pong = reinterpret_cast<const proto::PingPongPayload*>(plain.data());
                     const uint64_t nowUs = NowMicros();
-                    if (nowUs >= pong->timestampUs)
+                    if (ctx->transport->RecordPongRtt(pong->timestampUs, nowUs))
                     {
                         const uint64_t rttUs = nowUs - pong->timestampUs;
-                        ctx->transport->RecordRttMs(static_cast<uint32_t>(rttUs / 1000ULL));
                         if (pong->hostTimeUs > 0)
                         {
                             const int64_t midClientUs = static_cast<int64_t>(pong->timestampUs + (rttUs / 2ULL));
@@ -7699,10 +7717,9 @@ OSMIUM_API int32_t Osmium_RunClientSession(
             {
                 const auto* pong = reinterpret_cast<const proto::PingPongPayload*>(plain.data());
                 const uint64_t nowUs = NowMicros();
-                if (nowUs >= pong->timestampUs)
+                if (t->RecordPongRtt(pong->timestampUs, nowUs))
                 {
                     const uint64_t rttUs = nowUs - pong->timestampUs;
-                    t->RecordRttMs(static_cast<uint32_t>(rttUs / 1000ULL));
                     if (pong->hostTimeUs > 0)
                     {
                         const int64_t midClientUs = static_cast<int64_t>(pong->timestampUs + (rttUs / 2ULL));

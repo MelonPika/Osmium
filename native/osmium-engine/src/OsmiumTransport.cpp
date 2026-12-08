@@ -2660,7 +2660,33 @@ namespace osmium
         return true;
     }
 
-    bool OsmiumTransport::RecordReceivedSequence(uint64_t seq)
+    void OsmiumTransport::SwitchMediaPath(int32_t route, bool resetPacketTotals)
+    {
+        std::lock_guard<std::mutex> lock(m_RecvCryptoMutex);
+        m_FirstRecvSeq = m_MaxRecvSeq = m_RecvWindowMask = 0;
+        m_WinStartMs = m_WinRecv = m_WinLost = m_PrevWinRecv = m_PrevWinLost = 0;
+        if (resetPacketTotals)
+        {
+            m_RecvPacketCount.store(0, std::memory_order_relaxed);
+            m_LostPacketCount.store(0, std::memory_order_relaxed);
+        }
+        m_RecentLossX100.store(0, std::memory_order_relaxed);
+        m_LastRttMs.store(0, std::memory_order_relaxed);
+        m_MediaPathChangedAtUs = NowMicros();
+        m_RelayMode.store(route == static_cast<int32_t>(TransportRoute::CloudRelay), std::memory_order_release);
+        m_Route.store(route, std::memory_order_release);
+        m_PathMigrations.fetch_add(1, std::memory_order_release);
+    }
+
+    bool OsmiumTransport::RecordPongRtt(uint64_t sentAtUs, uint64_t receivedAtUs)
+    {
+        std::lock_guard<std::mutex> lock(m_RecvCryptoMutex);
+        if (sentAtUs < m_MediaPathChangedAtUs || receivedAtUs < sentAtUs) return false;
+        RecordRttMs(static_cast<uint32_t>(std::clamp<uint64_t>((receivedAtUs - sentAtUs) / 1000, 1, 65535)));
+        return true;
+    }
+
+    bool OsmiumTransport::RecordReceivedSequence(uint64_t seq, bool viaRelay)
     {
         std::lock_guard<std::mutex> lock(m_RecvCryptoMutex);
         if (!m_ReplayWindow.Accept(seq))
@@ -2668,11 +2694,14 @@ namespace osmium
             m_SeqRejectCount.fetch_add(1, std::memory_order_relaxed);
             return false;
         }
+        if (m_MaxRecvSeq == 0 && viaRelay != m_RelayMode.load(std::memory_order_relaxed)) return true;
+
         uint64_t newlyLost = 0;
         if (m_MaxRecvSeq == 0)
         {
             m_FirstRecvSeq = seq;
             m_MaxRecvSeq = seq;
+            m_MaxRecvSeqAtomic.store(seq, std::memory_order_relaxed);
             m_RecvWindowMask = 1ULL;
         }
         else if (seq > m_MaxRecvSeq)
@@ -2750,7 +2779,8 @@ namespace osmium
         return true;
     }
 
-    bool OsmiumTransport::UnframePlaintext(const uint8_t* wire, size_t wireLen, std::vector<uint8_t>& outPlain)
+    bool OsmiumTransport::UnframePlaintext(
+        const uint8_t* wire, size_t wireLen, std::vector<uint8_t>& outPlain, bool viaRelay)
     {
         if (wireLen < sizeof(proto::EncryptedFrameHeader)) return false;
 
@@ -2782,7 +2812,7 @@ namespace osmium
 
         const bool qualityProbe = wireLen > sizeof(proto::EncryptedFrameHeader) &&
             wire[sizeof(proto::EncryptedFrameHeader)] == static_cast<uint8_t>(proto::AppPacketType::P2pPathProbe);
-        if ((qualityProbe && !m_QualityProbe) || !RecordReceivedSequence(seq)) return false;
+        if ((qualityProbe && !m_QualityProbe) || !RecordReceivedSequence(seq, viaRelay)) return false;
 
         size_t bodyLen = wireLen - sizeof(proto::EncryptedFrameHeader);
         outPlain.resize(bodyLen);
@@ -2793,7 +2823,8 @@ namespace osmium
         return true;
     }
 
-    bool OsmiumTransport::DecryptFrame(const uint8_t* wire, size_t wireLen, std::vector<uint8_t>& outPlain)
+    bool OsmiumTransport::DecryptFrame(
+        const uint8_t* wire, size_t wireLen, std::vector<uint8_t>& outPlain, bool viaRelay)
     {
         if (wireLen < sizeof(proto::EncryptedFrameHeader)) return false;
 
@@ -2885,7 +2916,7 @@ namespace osmium
 
         if (!m_QualityProbe && !outPlain.empty() &&
             outPlain[0] == static_cast<uint8_t>(proto::AppPacketType::P2pPathProbe)) return false;
-        if (!RecordReceivedSequence(seq))
+        if (!RecordReceivedSequence(seq, viaRelay))
         {
             m_LastDecryptFailStage.store(6, std::memory_order_relaxed);
             return false;
@@ -2935,17 +2966,6 @@ namespace osmium
             }
         }
         {
-            std::lock_guard<std::mutex> rl(m_RecvCryptoMutex);
-            m_WinStartMs = 0;
-            m_WinRecv = 0;
-            m_WinLost = 0;
-            m_PrevWinRecv = 0;
-            m_PrevWinLost = 0;
-            m_RecentLossX100.store(0, std::memory_order_relaxed);
-            m_RecvPacketCount.store(0, std::memory_order_relaxed);
-            m_LostPacketCount.store(0, std::memory_order_relaxed);
-        }
-        {
             std::lock_guard<std::mutex> ql(m_RelayRecvMutex);
             m_RelayRecvQueue.clear();
             m_RelayFreePool.clear();
@@ -2961,12 +2981,7 @@ namespace osmium
         }
 
         m_ActiveLocalPort.store(0);
-        const auto relayRoute = static_cast<int32_t>(TransportRoute::CloudRelay);
-        if (m_Route.exchange(relayRoute) == relayRoute)
-        {
-            m_PathMigrations.fetch_add(1, std::memory_order_relaxed);
-        }
-        m_RelayMode.store(true, std::memory_order_release);
+        SwitchMediaPath(static_cast<int32_t>(TransportRoute::CloudRelay), true);
         m_RelayRebinding.store(false, std::memory_order_release);
         upgradeLock.unlock();
         m_UpgradeCv.notify_all();
@@ -3659,11 +3674,11 @@ namespace osmium
                 bool decoded = false;
                 if (m_EncryptionEnabled.load(std::memory_order_acquire))
                 {
-                    decoded = DecryptFrame(pkt.data(), pkt.size(), outPlaintext);
+                    decoded = DecryptFrame(pkt.data(), pkt.size(), outPlaintext, true);
                 }
                 else
                 {
-                    decoded = UnframePlaintext(pkt.data(), pkt.size(), outPlaintext);
+                    decoded = UnframePlaintext(pkt.data(), pkt.size(), outPlaintext, true);
                 }
                 recyclePkt(pkt);
                 if (decoded)
@@ -3793,18 +3808,21 @@ namespace osmium
                 continue;
             }
 
+            if (m_RelayMode.load(std::memory_order_acquire) ||
+                m_ActiveSock.load(std::memory_order_acquire) != activeSock) return 0;
             bool decoded = false;
             if (m_EncryptionEnabled.load(std::memory_order_acquire))
             {
-                decoded = DecryptFrame(buf, static_cast<size_t>(n), outPlaintext);
+                decoded = DecryptFrame(buf, static_cast<size_t>(n), outPlaintext, false);
             }
             else
             {
-                decoded = UnframePlaintext(buf, static_cast<size_t>(n), outPlaintext);
+                decoded = UnframePlaintext(buf, static_cast<size_t>(n), outPlaintext, false);
             }
             if (decoded)
             {
-                if (m_ActiveSock.load(std::memory_order_acquire) != activeSock) return 0;
+                if (m_RelayMode.load(std::memory_order_acquire) ||
+                    m_ActiveSock.load(std::memory_order_acquire) != activeSock) return 0;
                 m_LastAuthRxMs.store(NowMillis(), std::memory_order_relaxed);
                 if (!udpConn && !m_UdpConnected.load(std::memory_order_acquire))
                 {
@@ -4387,8 +4405,7 @@ namespace osmium
             if (m_ActiveUpgradeProbe) m_ActiveUpgradeProbe->m_ProbeCancelled.store(true);
             m_DirectPromotedAt.store(0, std::memory_order_release);
             m_DirectStandbyRxMs.store(0, std::memory_order_relaxed);
-            m_RelayMode.store(true, std::memory_order_release);
-            m_Route.store(static_cast<int32_t>(TransportRoute::CloudRelay), std::memory_order_release);
+            SwitchMediaPath(static_cast<int32_t>(TransportRoute::CloudRelay));
             StopKcp();
         }
         m_UpgradeCv.notify_all();
@@ -4471,17 +4488,8 @@ namespace osmium
         m_UdpConnected.store(false, std::memory_order_release);
         m_LastAuthRxMs.store(NowMillis(), std::memory_order_relaxed);
         m_ActiveSock.store(wonSock, std::memory_order_release);
-        m_Route.store(wonRoute, std::memory_order_release);
-
-
         const auto now = NowMillis();
         m_DirectPathChangedAt.store(now, std::memory_order_release);
-        m_LastRttMs.store(0, std::memory_order_relaxed);
-        {
-            std::lock_guard<std::mutex> recvLock(m_RecvCryptoMutex);
-            m_WinStartMs = m_WinRecv = m_WinLost = m_PrevWinRecv = m_PrevWinLost = 0;
-            m_RecentLossX100.store(0, std::memory_order_relaxed);
-        }
         if (fromRoute == static_cast<int32_t>(TransportRoute::CloudRelay))
         {
             m_RelayEpoch.store(UsesPersistentRoutes() ? round : 0, std::memory_order_release);
@@ -4489,7 +4497,7 @@ namespace osmium
         }
         m_DirectStandbyRxMs.store(0, std::memory_order_relaxed);
         m_DirectBadSince.store(0, std::memory_order_release);
-        m_RelayMode.store(false, std::memory_order_release);
+        SwitchMediaPath(wonRoute);
         m_RelayRecvCv.notify_all();
 
         if (m_KcpEnabled.load(std::memory_order_acquire))
