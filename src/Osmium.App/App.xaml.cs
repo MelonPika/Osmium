@@ -159,6 +159,7 @@ public partial class App : Application
         }
         else
         {
+            MainWindowInstance.ShowLaunchSplash();
             MainWindowInstance.Activate();
         }
 
