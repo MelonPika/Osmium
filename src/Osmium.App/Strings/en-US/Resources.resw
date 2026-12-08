@@ -786,9 +786,17 @@
   <data name="Conn_AlreadyControlling" xml:space="preserve"><value>This device is already open in another session window</value></data>
   <data name="Session_RouteRelay" xml:space="preserve"><value>Cloud Relay</value></data>
   <data name="Conn_ConnectingRelay" xml:space="preserve"><value>Connecting to Cloud Relay…</value></data>
+  <data name="Conn_RequestingRelay" xml:space="preserve"><value>Requesting Cloud Relay…</value></data>
+  <data name="Conn_StageCountdownFmt" xml:space="preserve"><value>Times out in {0}s</value></data>
+  <data name="Conn_RelayStartupTimeout" xml:space="preserve"><value>Cloud relay connection timed out</value></data>
+  <data name="Conn_WaitingRelayPeer" xml:space="preserve"><value>Waiting for the relay peer…</value></data>
+  <data name="Conn_DirectPathFailed" xml:space="preserve"><value>Direct connection failed</value></data>
+  <data name="Conn_PunchPathFailed" xml:space="preserve"><value>P2P hole punching failed</value></data>
+  <data name="Conn_DirectOrPunchFailed" xml:space="preserve"><value>Direct/P2P connection failed</value></data>
+  <data name="Conn_MultiplePathsFailedFmt" xml:space="preserve"><value>Connection failed ({0}, {1})</value></data>
   <data name="Conn_RelayQueue" xml:space="preserve"><value>Relay full - Position {0} of {1}</value></data>
   <data name="Acc_RegistrationDisabled" xml:space="preserve"><value>Registration is unavailable on this server.</value></data>
-  <data name="Conn_RelayFailed" xml:space="preserve"><value>Could not connect to Cloud Relay</value></data>
+  <data name="Conn_RelayFailed" xml:space="preserve"><value>Cloud relay connection failed</value></data>
   <data name="Conn_SwitchingRelay" xml:space="preserve"><value>Direct connection unavailable, switching to Cloud Relay...</value></data>
   <data name="Conn_ModeAutoFallback" xml:space="preserve"><value>No connection within 35 seconds, switching back to Automatic...</value></data>
   <data name="Conn_DirectOnlyNoRelay" xml:space="preserve"><value>No direct path available with the current connection method...</value></data>

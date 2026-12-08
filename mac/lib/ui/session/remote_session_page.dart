@@ -707,6 +707,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     if (!failed && _session.hasReceivedFirstFrame) {
       return const SizedBox.shrink();
     }
+    final relaySeconds = _session.relayCountdownSeconds;
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -717,6 +718,13 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
             _session.statusText.isEmpty ? '正在连接…' : _session.statusText,
             style: const TextStyle(color: Color(0xFFFFFFFF)),
           ),
+          if (relaySeconds != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              '距超时还有 $relaySeconds 秒',
+              style: const TextStyle(color: Color(0xB3FFFFFF), fontSize: 12),
+            ),
+          ],
           if (failed) ...[
             const SizedBox(height: 16),
             OsmiumButton(

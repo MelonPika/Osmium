@@ -1436,19 +1436,24 @@ public sealed partial class SignalingClient : IDisposable
         }
     }
 
+    private const int RelayAllocationTimeoutMs = 12_000;
+    private const int RelayQueueTimeoutMs = 135_000;
+
     internal async Task<T> WaitForRelayAllocationAsync<T>(Task<T> offer, string sessionId, string channel,
-        CancellationToken ct, Action<RelayQueueStatus>? showQueue = null)
+        CancellationToken ct, Action<RelayQueueStatus, long>? showQueue = null, Action<long>? showDeadline = null)
     {
+        long deadline = Environment.TickCount64 + RelayAllocationTimeoutMs;
+        showDeadline?.Invoke(deadline);
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var queued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var queued = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
         string sid = sessionId.ToUpperInvariant();
         var key = (sid, channel);
 
         void OnQueue(RelayQueueStatus status)
         {
             if (status.SessionId != sid || status.Channel != channel || offer.IsCompleted) return;
-            queued.TrySetResult();
-            showQueue?.Invoke(status);
+            queued.TrySetResult(Environment.TickCount64 + RelayQueueTimeoutMs);
+            showQueue?.Invoke(status, queued.Task.Result);
         }
 
         void OnEnd(string ended, string _, string __)
@@ -1462,10 +1467,11 @@ public sealed partial class SignalingClient : IDisposable
         {
             if (_relayQueues.TryGetValue(key, out var current) && Environment.TickCount64 - current.Received < 135_000)
                 OnQueue(current.Status);
-            var next = await Task.WhenAny(offer, queued.Task)
-                .WaitAsync(TimeSpan.FromSeconds(12), lifetime.Token);
+            static TimeSpan Remaining(long until) =>
+                TimeSpan.FromMilliseconds(Math.Max(0, until - Environment.TickCount64));
+            var next = await Task.WhenAny(offer, queued.Task).WaitAsync(Remaining(deadline), lifetime.Token);
             if (next == offer) return await offer;
-            return await offer.WaitAsync(TimeSpan.FromSeconds(135), lifetime.Token);
+            return await offer.WaitAsync(Remaining(await queued.Task), lifetime.Token);
         }
         finally
         {

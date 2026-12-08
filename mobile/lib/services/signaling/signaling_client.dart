@@ -1421,6 +1421,7 @@ class SignalingClient {
     required String channel,
     required bool Function() cancelled,
     void Function(RelayQueueStatus)? showQueue,
+    void Function(Duration Function())? showDeadline,
   }) {
     final sid = sessionId.toUpperCase();
     final result = Completer<RelayFallbackEvent>();
@@ -1430,13 +1431,20 @@ class SignalingClient {
       if (!result.isCompleted) result.completeError(TimeoutException('Relay allocation did not complete'));
     }
 
-    var deadline = Timer(const Duration(seconds: 12), finishWaiting);
+    Timer startDeadline(Duration limit) {
+      final clock = Stopwatch()..start();
+      final timer = Timer(limit, finishWaiting);
+      showDeadline?.call(() => limit - clock.elapsed);
+      return timer;
+    }
+
+    var deadline = startDeadline(const Duration(seconds: 12));
     void observe(RelayQueueStatus status) {
       if (status.sessionId != sid || status.channel != channel || result.isCompleted) return;
       if (!queued) {
         queued = true;
         deadline.cancel();
-        deadline = Timer(const Duration(seconds: 135), finishWaiting);
+        deadline = startDeadline(const Duration(seconds: 135));
       }
       showQueue?.call(status);
     }

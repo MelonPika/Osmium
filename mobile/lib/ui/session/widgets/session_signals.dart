@@ -43,6 +43,7 @@ class SessionSignals {
   final ValueNotifier<SessionPhase> phase = ValueNotifier(SessionPhase.idle);
   final ValueNotifier<bool> firstFrame = ValueNotifier(false);
   final ValueNotifier<String> statusText = ValueNotifier('');
+  final ValueNotifier<int?> relayCountdownSeconds = ValueNotifier(null);
   final ValueNotifier<String?> errorMessage = ValueNotifier(null);
   final ValueNotifier<String> hostName = ValueNotifier('');
   final ValueNotifier<String?> toast = ValueNotifier(null);
@@ -80,6 +81,7 @@ class SessionSignals {
 
     final status = _controller.statusText;
     if (statusText.value != status) statusText.value = status;
+    relayCountdownSeconds.value = _controller.relayCountdownSeconds;
 
     final error = _controller.errorMessage;
     if (errorMessage.value != error) errorMessage.value = error;
@@ -181,6 +183,7 @@ class SessionSignals {
     phase.dispose();
     firstFrame.dispose();
     statusText.dispose();
+    relayCountdownSeconds.dispose();
     errorMessage.dispose();
     hostName.dispose();
     toast.dispose();
