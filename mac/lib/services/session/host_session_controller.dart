@@ -566,9 +566,10 @@ class HostSessionController extends ChangeNotifier {
     _requestingPortal = request && _usesWaylandPortal;
     if (_requestingPortal) _updateEnabled(false);
     _changed();
+    final input = _settings().hostAllowInputControl;
     final permission = await _platform.hostPermissions(
       request: request,
-      input: _settings().hostAllowInputControl,
+      input: input,
       remember: request && _settings().hostRememberAuthorization,
     );
     if (_disposed) return;
@@ -613,6 +614,10 @@ class HostSessionController extends ChangeNotifier {
     if (_disposed) return;
     _requestingPortal = false;
     _changing = false;
+    if (_usesLinuxAuthorization && input != _settings().hostAllowInputControl) {
+      await refreshAuthorization();
+      return;
+    }
     _updateEnabled(_error == null && _settings().allowRemoteControl);
     _changed();
   }
