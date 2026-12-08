@@ -214,9 +214,13 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     if (_session.phase == SessionPhase.ended || _session.phase == SessionPhase.failed) {
       _appController.setRemoteSessionActive(false);
     }
-    if (_session.phase == SessionPhase.ended && !_closing) {
+    if (_session.phase == SessionPhase.ended &&
+        !_closing &&
+        !_changingExtendedDisplayResolution) {
       scheduleMicrotask(() {
-        if (mounted) unawaited(_exitSession());
+        if (mounted && !_changingExtendedDisplayResolution) {
+          unawaited(_exitSession());
+        }
       });
     }
   }
