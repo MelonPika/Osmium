@@ -346,16 +346,21 @@ namespace osmium::mobile
         const AssembledVideoFrame& frame,
         uint32_t& outDecodeTimeUs,
         bool hasBacklog,
-        uint64_t* outRenderedCaptureUs)
+        uint64_t* outRenderedCaptureUs,
+        bool* outH264DecodeFailure)
     {
         outDecodeTimeUs = 0;
         if (outRenderedCaptureUs) *outRenderedCaptureUs = 0;
+        if (outH264DecodeFailure) *outH264DecodeFailure = false;
         if (frame.payload.empty()) return 0;
 
         std::lock_guard<std::mutex> lock(m_Mutex);
+        const bool isH264 = frame.codecId == static_cast<uint8_t>(proto::VideoCodecId::H264);
         if (!EnsureConfiguredLocked(frame.codecId, frame.width, frame.height, frame.colorFlags,
                                      frame.payload.size(), frame.isKeyFrame))
         {
+            if (outH264DecodeFailure)
+                *outH264DecodeFailure = isH264 && m_Window && frame.isKeyFrame;
             return 0;
         }
 
@@ -368,6 +373,12 @@ namespace osmium::mobile
         uint64_t t0 = MobileTransport::NowMicros();
         bool fatalError = false;
         uint64_t lastPtsUs = 0;
+        const auto rebuildAfterCodecError = [&]()
+        {
+            if (outH264DecodeFailure) *outH264DecodeFailure = isH264;
+            DestroyCodecLocked();
+            m_WaitForKeyFrame.store(true, std::memory_order_relaxed);
+        };
 
         // Drain any ready output surfaces BEFORE dequeuing an input buffer so the
         // hardware codec never stalls on a full output ring and silently drops a P-frame.
@@ -375,8 +386,7 @@ namespace osmium::mobile
         if (fatalError)
         {
             if (outRenderedCaptureUs && lastPtsUs > 0) *outRenderedCaptureUs = lastPtsUs;
-            DestroyCodecLocked();
-            m_WaitForKeyFrame.store(true, std::memory_order_relaxed);
+            rebuildAfterCodecError();
             return rendered;
         }
 
@@ -385,8 +395,7 @@ namespace osmium::mobile
         {
             if (outRenderedCaptureUs && lastPtsUs > 0) *outRenderedCaptureUs = lastPtsUs;
             LOGW("AMediaCodec_dequeueInputBuffer fatal error (%zd); rebuilding codec", inIdx);
-            DestroyCodecLocked();
-            m_WaitForKeyFrame.store(true, std::memory_order_relaxed);
+            rebuildAfterCodecError();
             return rendered;
         }
         if (inIdx < 0)
@@ -395,8 +404,7 @@ namespace osmium::mobile
             if (fatalError)
             {
                 if (outRenderedCaptureUs && lastPtsUs > 0) *outRenderedCaptureUs = lastPtsUs;
-                DestroyCodecLocked();
-                m_WaitForKeyFrame.store(true, std::memory_order_relaxed);
+                rebuildAfterCodecError();
                 return rendered;
             }
             inIdx = AMediaCodec_dequeueInputBuffer(m_Codec, 4000);
@@ -406,14 +414,17 @@ namespace osmium::mobile
                 if (inIdx != AMEDIACODEC_INFO_TRY_AGAIN_LATER)
                 {
                     LOGW("AMediaCodec_dequeueInputBuffer retry error (%zd); rebuilding codec", inIdx);
-                    DestroyCodecLocked();
+                    rebuildAfterCodecError();
                 }
                 else if (++m_ConsecutiveNoOutput >= 6)
                 {
                     LOGW("AMediaCodec input ring wedged (%u consecutive); rebuilding codec", m_ConsecutiveNoOutput);
-                    DestroyCodecLocked();
+                    rebuildAfterCodecError();
                 }
-                m_WaitForKeyFrame.store(true, std::memory_order_relaxed);
+                else
+                {
+                    m_WaitForKeyFrame.store(true, std::memory_order_relaxed);
+                }
                 return rendered;
             }
         }
@@ -426,8 +437,7 @@ namespace osmium::mobile
             LOGW("AMediaCodec input buffer too small (%zu > %zu); rebuilding codec with larger max-input-size",
                  frame.payload.size(), inCap);
             AMediaCodec_queueInputBuffer(m_Codec, static_cast<size_t>(inIdx), 0, 0, 0, 0);
-            DestroyCodecLocked();
-            m_WaitForKeyFrame.store(true, std::memory_order_relaxed);
+            rebuildAfterCodecError();
             return rendered;
         }
 
@@ -445,8 +455,7 @@ namespace osmium::mobile
         {
             if (outRenderedCaptureUs && lastPtsUs > 0) *outRenderedCaptureUs = lastPtsUs;
             LOGW("AMediaCodec_queueInputBuffer failed (%d); rebuilding codec", static_cast<int>(qSt));
-            DestroyCodecLocked();
-            m_WaitForKeyFrame.store(true, std::memory_order_relaxed);
+            rebuildAfterCodecError();
             return rendered;
         }
         m_InFlightFrames.fetch_add(1, std::memory_order_relaxed);
@@ -455,8 +464,7 @@ namespace osmium::mobile
         if (outRenderedCaptureUs && lastPtsUs > 0) *outRenderedCaptureUs = lastPtsUs;
         if (fatalError)
         {
-            DestroyCodecLocked();
-            m_WaitForKeyFrame.store(true, std::memory_order_relaxed);
+            rebuildAfterCodecError();
             return rendered;
         }
 
@@ -483,8 +491,7 @@ namespace osmium::mobile
                 {
                     LOGW("AMediaCodec still produced no output after flush; rebuilding codec");
                     m_ForceStandardMode = true;
-                    DestroyCodecLocked();
-                    m_WaitForKeyFrame.store(true, std::memory_order_relaxed);
+                    rebuildAfterCodecError();
                 }
             }
         }

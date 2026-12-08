@@ -85,6 +85,7 @@ namespace osmium::proto
     constexpr uint8_t kVideoFlagHdr = 0x01;
     constexpr uint8_t kVideoFlagYuv444 = 0x02;
     constexpr uint8_t kAppFlagHasActionSeq = 0x01;
+    constexpr uint8_t kVideoIdrFlagDecoderFailure = 0x02;
     constexpr uint8_t kMouseMotionFlagModeChange = 0x01;
     constexpr uint8_t kMouseButtonCount = 8;
     constexpr size_t kKeyboardKeyCount = 1024;
@@ -167,6 +168,14 @@ namespace osmium::proto
         uint8_t type;
         uint8_t flags;
         uint16_t reserved;
+    };
+
+    struct VideoDecoderFailurePayload
+    {
+        AppPacketHeader hdr;
+        uint32_t frameId;
+        uint16_t width;
+        uint16_t height;
     };
 
     struct AuthRequestPayload

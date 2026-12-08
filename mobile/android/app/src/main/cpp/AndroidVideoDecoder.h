@@ -26,7 +26,8 @@ namespace osmium::mobile
 
         // Returns the number of decoded frames submitted to the output surface.
         uint32_t DecodeAndRender(const AssembledVideoFrame& frame, uint32_t& outDecodeTimeUs,
-                                 bool hasBacklog = false, uint64_t* outRenderedCaptureUs = nullptr);
+                                 bool hasBacklog = false, uint64_t* outRenderedCaptureUs = nullptr,
+                                 bool* outH264DecodeFailure = nullptr);
 
         // Non-blocking drain of hardware-pipelined output frames when no new input is ready.
         uint32_t DrainPendingOutput(uint32_t& outDecodeTimeUs, uint64_t* outRenderedCaptureUs = nullptr);

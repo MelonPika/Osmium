@@ -221,7 +221,8 @@ namespace
             transport->SendEncrypted(osmium::proto::AppPacketType::InputStateSync, &sync, sizeof(sync));
         }
 
-        void RequestIdr(uint64_t minGapMs, bool useBackoff = true)
+        void RequestIdr(uint64_t minGapMs, bool useBackoff = true,
+                        const AssembledVideoFrame* rejectedFrame = nullptr)
         {
             uint64_t nowMs = MobileTransport::NowMillis();
             if (minGapMs > 0 && nowMs < activeKeyNackUntilMs.load(std::memory_order_relaxed))
@@ -251,12 +252,21 @@ namespace
             }
             if (diagnostics.enabled.load(std::memory_order_relaxed))
                 diagnostics.idrRequests.fetch_add(1, std::memory_order_relaxed);
-            osmium::proto::AppPacketHeader idrReq{};
-            transport->SendEncrypted(osmium::proto::AppPacketType::VideoIdrRequest, &idrReq, sizeof(idrReq));
+            osmium::proto::VideoDecoderFailurePayload idrReq{};
+            size_t requestSize = sizeof(idrReq.hdr);
+            if (rejectedFrame)
+            {
+                idrReq.hdr.flags = osmium::proto::kVideoIdrFlagDecoderFailure;
+                idrReq.frameId = rejectedFrame->frameId;
+                idrReq.width = rejectedFrame->width;
+                idrReq.height = rejectedFrame->height;
+                requestSize = sizeof(idrReq);
+            }
+            transport->SendEncrypted(osmium::proto::AppPacketType::VideoIdrRequest, &idrReq, requestSize);
             if (!transport->IsKcpActive() &&
                 transport->GetRoute() != static_cast<int32_t>(TransportRoute::CloudRelay))
             {
-                transport->SendEncrypted(osmium::proto::AppPacketType::VideoIdrRequest, &idrReq, sizeof(idrReq));
+                transport->SendEncrypted(osmium::proto::AppPacketType::VideoIdrRequest, &idrReq, requestSize);
             }
         }
 
@@ -750,6 +760,7 @@ namespace
         uint64_t lastBacklogIdrMs = 0;
 #if defined(__ANDROID__)
         uint64_t lastDecodableFrameMs = 0;
+        uint64_t lastDecodeFailureReportMs = 0;
 #endif
         bool needsVideoAfterLinkGap = false;
 
@@ -908,25 +919,42 @@ namespace
 
             uint32_t decUs = 0;
             uint64_t renderedCaptureUs = 0;
+            bool h264DecodeFailure = false;
 #if defined(__ANDROID__)
             lastDecodableFrameMs = MobileTransport::NowMillis();
 #endif
             if (ctx->diagnostics.enabled.load(std::memory_order_relaxed))
                 ctx->diagnostics.framesPassedToDecoder.fetch_add(1, std::memory_order_relaxed);
+#if defined(__ANDROID__)
+            const uint32_t rendered = ctx->decoder.DecodeAndRender(
+                frame, decUs, queuedAfterPop > 0, &renderedCaptureUs, &h264DecodeFailure);
+#else
             const uint32_t rendered = ctx->decoder.DecodeAndRender(
                 frame, decUs, queuedAfterPop > 0, &renderedCaptureUs);
+#endif
             if (rendered != 0)
             {
                 const bool resetBackoff = frame.isKeyFrame ||
                     (!gateWaiting && queuedAfterPop <= osmium::kVideoMaxOrderedBacklog);
                 onRendered(rendered, decUs, renderedCaptureUs > 0 ? renderedCaptureUs : frame.captureTimeUs, resetBackoff);
             }
-            else if (ctx->decoder.IsWaitingForKeyFrame())
+            if (h264DecodeFailure || (rendered == 0 && ctx->decoder.IsWaitingForKeyFrame()))
             {
                 {
                     std::lock_guard<std::mutex> lock(ctx->frameQueueMutex);
-                    ctx->decodeGate.waitingForKeyframe = true;
+                    if (h264DecodeFailure) ctx->decodeGate.RequireKeyframe();
+                    else ctx->decodeGate.waitingForKeyframe = true;
                 }
+#if defined(__ANDROID__)
+                const uint64_t nowMs = MobileTransport::NowMillis();
+                if (h264DecodeFailure &&
+                    (lastDecodeFailureReportMs == 0 || nowMs - lastDecodeFailureReportMs >= 250))
+                {
+                    lastDecodeFailureReportMs = nowMs;
+                    ctx->RequestIdr(0, false, &frame);
+                    continue;
+                }
+#endif
                 ctx->RequestIdr(220);
             }
         }

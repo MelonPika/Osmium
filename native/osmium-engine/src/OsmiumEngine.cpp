@@ -409,6 +409,13 @@ namespace
         std::atomic<bool> displayCacheDirty{true};
         std::atomic<bool> driverCacheDirty{true};
         std::atomic<bool> idrRecoveryPending{true};
+        struct StreamSize
+        {
+            uint16_t width = 0;
+            uint16_t height = 0;
+            bool operator==(const StreamSize&) const = default;
+        };
+        std::atomic<StreamSize> h264DecoderRecoverySize{};
         std::atomic<uint64_t> lastKeyFrameEmitMs{0};
         std::atomic<bool> emergencyIdrShrinkPending{false};
         std::atomic<bool> clientSupportsFec{false};
@@ -1725,6 +1732,7 @@ namespace
         uint64_t lastIdleEncodeMs = 0;
         video::WanPacketPacer wanPacer;
         int activeWanProfile = video::kWanFullProfile;
+        video::VideoMode h264RecoveryLimit{};
         int32_t drainSkipFrames = 0;
         bool lastPrivacyActivity = false;
         bool lastEncodedSecureDesktop = false;
@@ -1903,6 +1911,12 @@ namespace
             const int outW = std::max(2, static_cast<int>(capW * scale) & ~1);
             const int outH = std::max(2, static_cast<int>(capH * scale) & ~1);
             video::VideoMode mode{outW, outH, outFps};
+            if ((codecPref == 0 || codecPref == 1) && h264RecoveryLimit.width > 0)
+            {
+                mode = video::FitVideoMode(mode, h264RecoveryLimit.width, h264RecoveryLimit.height);
+                mode.fps = std::min(mode.fps, h264RecoveryLimit.fps);
+            }
+            const auto attemptedMode = mode;
             const auto openEncoder = [&](bool hdr)
             {
                 const auto open = [&](const video::VideoMode& candidate)
@@ -1912,7 +1926,8 @@ namespace
                                                    hdr, settings.yuv444, hdr ? nullptr : ctx->capture.GetDevice(),
                                                    ctx->preferredEncoderGpuId, allowGpuEncoderInput && !hdr, isWanOrRelay);
                 };
-                if (video::OpenVideoMode(mode, open)) return true;
+                if (codecPref == 1 ? video::OpenH264VideoMode(mode, open) : video::OpenVideoMode(mode, open))
+                    return true;
                 if (!sessionVirtualSelected) return false;
                 for (const int fallbackFps : {120, 60, 30})
                 {
@@ -1945,6 +1960,15 @@ namespace
                 pipelineFailReason = ctx->encoder.GetLastErrorCode();
                 if (pipelineFailReason.empty()) pipelineFailReason = "HOST_ENCODER_INIT_FAILED";
                 return false;
+            }
+            if (ctx->encoder.GetCodecId() == proto::VideoCodecId::H264 &&
+                (mode.width != attemptedMode.width || mode.height != attemptedMode.height ||
+                 mode.fps != attemptedMode.fps))
+            {
+                h264RecoveryLimit = mode;
+                OSM_LOG_WARN("H.264 encoder opened at %dx%d @ %d fps after %dx%d @ %d fps failed",
+                             mode.width, mode.height, mode.fps,
+                             attemptedMode.width, attemptedMode.height, attemptedMode.fps);
             }
             const bool acceptsNv12 = ctx->encoder.AcceptsNv12();
             ctx->capture.SetNv12OutputSize(acceptsNv12 ? ctx->encoder.GetOutWidth() : 0,
@@ -1984,6 +2008,18 @@ namespace
                     ctx->sessionVirtualDisplay->streamFailed = false;
             }
             NotifyHostStatusDirty(ctx, true, false);
+            return true;
+        };
+
+        const auto reduceH264Resolution = [&](const char* reason)
+        {
+            if (ctx->encoder.GetCodecId() != proto::VideoCodecId::H264) return false;
+            const video::VideoMode current{ctx->encoder.GetOutWidth(), ctx->encoder.GetOutHeight(), activeFps};
+            const auto reduced = video::LowerH264Resolution(current);
+            if (reduced.width == current.width && reduced.height == current.height) return false;
+            h264RecoveryLimit = reduced;
+            OSM_LOG_WARN("H.264 video recovery (%s): %dx%d @ %d fps -> %dx%d @ %d fps",
+                         reason, current.width, current.height, current.fps, reduced.width, reduced.height, reduced.fps);
             return true;
         };
 
@@ -2281,6 +2317,33 @@ namespace
                     ctx->encoder.UpdateBitrate(effectiveBitrateKbps);
                 }
                 NotifyHostStatusDirty(ctx, false, false);
+            }
+
+            const auto decoderRecovery = ctx->h264DecoderRecoverySize.exchange({});
+            const auto previousH264Limit = h264RecoveryLimit;
+            if (decoderRecovery.width != 0 && decoderRecovery.width == ctx->encoder.GetOutWidth() &&
+                decoderRecovery.height == ctx->encoder.GetOutHeight() &&
+                reduceH264Resolution("decoder errors"))
+            {
+                {
+                    std::lock_guard<std::mutex> lock(ctx->keyNackMutex);
+                    ctx->pendingKeyNacks.clear();
+                    ctx->lastKeyCache = {};
+                }
+                ctx->idrRecoveryPending.store(true, std::memory_order_release);
+                if (!reconfigurePipeline(false, effectiveBitrateKbps))
+                {
+                    h264RecoveryLimit = previousH264Limit;
+                    if (!reconfigurePipeline(false, effectiveBitrateKbps))
+                    {
+                        endForPipelineFailure();
+                        return;
+                    }
+                }
+                consecutiveEncodeErrors = 0;
+                consecutiveEncodesWithoutOutput = 0;
+                lastEncodedPacketMs = NowMillis();
+                lastBitrateReopenMs = lastEncodedPacketMs;
             }
 
             {
@@ -3124,7 +3187,7 @@ namespace
                         {
                             allowGpuEncoderInput = false;
                         }
-                        else
+                        else if (!reduceH264Resolution("encoder errors"))
                         {
                             ctx->encoder.ExcludeEncoderForSession(stalledEnc);
                         }
@@ -3240,6 +3303,10 @@ namespace
         uint64_t lastIdrRequestMs = 0;
         uint64_t idrBurstStartMs = 0;
         uint32_t idrBurstCount = 0;
+        HostSessionContext::StreamSize decoderFailureSize{};
+        uint64_t decoderFailureSinceMs = 0;
+        uint32_t lastDecoderFailureFrame = 0;
+        unsigned decoderFailures = 0;
 
 
         const uint64_t clientKeepaliveTimeoutMs = ctx->transport->GetTransportRoute() ==
@@ -3414,6 +3481,38 @@ namespace
                     {
                         idrRequestPath = path;
                         lastIdrRequestMs = idrBurstStartMs = 0;
+                        decoderFailureSinceMs = 0;
+                    }
+                    const bool decoderFailure = (appHdr->flags & proto::kVideoIdrFlagDecoderFailure) != 0 &&
+                        plain.size() == sizeof(proto::VideoDecoderFailurePayload);
+                    if (decoderFailure)
+                    {
+                        const auto& report = *reinterpret_cast<const proto::VideoDecoderFailurePayload*>(plain.data());
+                        const HostSessionContext::StreamSize size{report.width, report.height};
+                        const bool currentSize = size.width > 0 && size.height > 0 &&
+                            size.width == ctx->cachedStreamW.load(std::memory_order_relaxed) &&
+                            size.height == ctx->cachedStreamH.load(std::memory_order_relaxed);
+                        if (currentSize && ctx->clientFeedbackLossPermille.load(std::memory_order_relaxed) < 20)
+                        {
+                            if (decoderFailureSinceMs == 0 || nowMs - decoderFailureSinceMs >= 8000 ||
+                                size != decoderFailureSize)
+                            {
+                                decoderFailureSinceMs = nowMs;
+                                decoderFailureSize = size;
+                                decoderFailures = 1;
+                                lastDecoderFailureFrame = report.frameId;
+                            }
+                            else if (report.frameId > lastDecoderFailureFrame)
+                            {
+                                lastDecoderFailureFrame = report.frameId;
+                                if (++decoderFailures >= 3)
+                                {
+                                    ctx->h264DecoderRecoverySize.store(size);
+                                    decoderFailures = 0;
+                                    decoderFailureSinceMs = nowMs;
+                                }
+                            }
+                        }
                     }
                     const int32_t cong = ctx->congestionLevel.load(std::memory_order_relaxed);
                     const uint64_t peerRttMs = std::max<uint64_t>(
@@ -3433,10 +3532,10 @@ namespace
                             idrBurstStartMs = nowMs;
                             idrBurstCount = 0;
                         }
-                        ++idrBurstCount;
-                        if ((route == TransportRoute::CloudRelay && idrBurstCount >= 2) ||
+                        if (!decoderFailure) ++idrBurstCount;
+                        if (!decoderFailure && ((route == TransportRoute::CloudRelay && idrBurstCount >= 2) ||
                             ((route == TransportRoute::P2pIPv4 || route == TransportRoute::PublicIPv6) &&
-                             idrBurstCount == 2))
+                             idrBurstCount == 2)))
                         {
                             ctx->emergencyIdrShrinkPending.store(true, std::memory_order_release);
                         }
@@ -4486,16 +4585,34 @@ namespace
         c->enableYuv444.store(y444);
     }
 
-    void SendReliableIdrRequest(OsmiumTransport* transport)
+    void SendReliableIdrRequest(OsmiumTransport* transport, const AssembledVideoFrame* rejectedFrame = nullptr)
     {
         if (!transport) return;
-        proto::AppPacketHeader idrReq{};
-        transport->SendEncrypted(proto::AppPacketType::VideoIdrRequest, &idrReq, sizeof(idrReq));
+        proto::VideoDecoderFailurePayload idrReq{};
+        size_t requestSize = sizeof(idrReq.hdr);
+        if (rejectedFrame)
+        {
+            idrReq.hdr.flags = proto::kVideoIdrFlagDecoderFailure;
+            idrReq.frameId = rejectedFrame->frameId;
+            idrReq.width = static_cast<uint16_t>(rejectedFrame->width);
+            idrReq.height = static_cast<uint16_t>(rejectedFrame->height);
+            requestSize = sizeof(idrReq);
+        }
+        transport->SendEncrypted(proto::AppPacketType::VideoIdrRequest, &idrReq, requestSize);
         if (!transport->IsKcpActive() &&
             transport->GetTransportRoute() != static_cast<int32_t>(TransportRoute::CloudRelay))
         {
-            transport->SendEncrypted(proto::AppPacketType::VideoIdrRequest, &idrReq, sizeof(idrReq));
+            transport->SendEncrypted(proto::AppPacketType::VideoIdrRequest, &idrReq, requestSize);
         }
+    }
+
+    bool ReportH264DecodeFailure(OsmiumTransport* transport, const AssembledVideoFrame& frame,
+                                 uint64_t nowMs, uint64_t& lastReportMs)
+    {
+        if (lastReportMs != 0 && nowMs - lastReportMs < 250) return false;
+        lastReportMs = nowMs;
+        SendReliableIdrRequest(transport, &frame);
+        return true;
     }
 
     bool SendKeyframeNacksIfNeeded(
@@ -5363,6 +5480,7 @@ namespace
         bool firedStarted = false;
         bool hasRenderedFirstFrame = false;
         uint64_t lastIdrReqMs = 0;
+        uint64_t lastDecodeFailureReportMs = 0;
         uint64_t lastBacklogIdrMs = 0;
         uint64_t backlogSinceMs = 0;
         uint32_t idrRetryCount = 0;
@@ -5373,8 +5491,17 @@ namespace
         bool prevGateWaiting = true;
         bool needsVideoAfterLinkGap = false;
 
-        auto requestIdrBackoff = [&](uint64_t curMs, uint64_t curRttMs)
+        auto requestIdrBackoff = [&](uint64_t curMs, uint64_t curRttMs,
+                                     const AssembledVideoFrame* rejectedFrame = nullptr)
         {
+            if (rejectedFrame &&
+                ReportH264DecodeFailure(ctx->transport, *rejectedFrame, curMs, lastDecodeFailureReportMs))
+            {
+                lastIdrReqMs = curMs;
+                ++idrRetryCount;
+                ctx->idrReqSent.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
             if (curMs < ctx->activeKeyNackUntilMs.load(std::memory_order_relaxed))
             {
                 return;
@@ -5521,6 +5648,7 @@ namespace
                     stats.droppedFrames = ctx->droppedFrames.load();
                     stats.rttMs = ctx->transport->GetLastRttMs();
 
+                    bool h264DecodeFailure = false;
                     bool ok = ctx->decoder.DecodeAndRenderFrame(
                         nextFrame.codecId,
                         nextFrame.isKeyFrame,
@@ -5531,6 +5659,7 @@ namespace
                         nextFrame.payload.size(),
                         stats,
                         decMs,
+                        h264DecodeFailure,
                         queuedAfterPop > 0);
 
                     if (ok)
@@ -5566,10 +5695,15 @@ namespace
                             }
                         }
                     }
-                    else
+                    if (!ok || h264DecodeFailure)
                     {
                         ctx->decodeFailCount.fetch_add(1, std::memory_order_relaxed);
-                        requestIdrBackoff(nowMs, rttMs);
+                        if (h264DecodeFailure)
+                        {
+                            std::lock_guard<std::mutex> lock(ctx->queueMutex);
+                            ctx->decodeGate.RequireKeyframe();
+                        }
+                        requestIdrBackoff(nowMs, rttMs, h264DecodeFailure ? &nextFrame : nullptr);
                     }
                 }
             }
@@ -7766,6 +7900,7 @@ OSMIUM_API int32_t Osmium_RunClientSession(
     double avgDecodeMs = 0.0;
     bool firedStarted = false, hasRenderedFirstFrame = false;
     uint64_t lastIdrReqMs = 0, lastStatsMs = NowMillis(), lastGamepadPollMs = 0;
+    uint64_t lastDecodeFailureReportMs = 0;
 
     while (!g_ClientStopRequested.load() && !remoteEnded.load())
     {
@@ -7847,9 +7982,11 @@ OSMIUM_API int32_t Osmium_RunClientSession(
                 stats.droppedFrames = droppedFrames.load();
                 stats.rttMs = t->GetLastRttMs();
 
+                bool h264DecodeFailure = false;
                 bool ok = decoder.DecodeAndRenderFrame(
                     nextFrame.codecId, nextFrame.isKeyFrame, nextFrame.width, nextFrame.height, nextFrame.colorFlags,
-                    nextFrame.payload.data(), nextFrame.payload.size(), stats, decMs, queuedAfterPop > 0);
+                    nextFrame.payload.data(), nextFrame.payload.size(), stats, decMs, h264DecodeFailure,
+                    queuedAfterPop > 0);
 
                 if (ok)
                 {
@@ -7867,10 +8004,22 @@ OSMIUM_API int32_t Osmium_RunClientSession(
                         }
                     }
                 }
-                else if (nowMs - lastIdrReqMs >= idrMinGapMs)
+                if (!ok || h264DecodeFailure)
                 {
-                    lastIdrReqMs = nowMs;
-                    SendReliableIdrRequest(t);
+                    if (h264DecodeFailure)
+                    {
+                        std::lock_guard<std::mutex> lock(queueMutex);
+                        decodeGate.RequireKeyframe();
+                    }
+                    if (h264DecodeFailure && ReportH264DecodeFailure(t, nextFrame, nowMs, lastDecodeFailureReportMs))
+                    {
+                        lastIdrReqMs = nowMs;
+                    }
+                    else if (nowMs - lastIdrReqMs >= idrMinGapMs)
+                    {
+                        lastIdrReqMs = nowMs;
+                        SendReliableIdrRequest(t);
+                    }
                 }
             }
         }

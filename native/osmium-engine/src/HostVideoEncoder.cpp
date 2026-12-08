@@ -1477,6 +1477,14 @@ namespace osmium
                     return false;
                 }
 
+                if (m_CodecId == proto::VideoCodecId::H264 && (m_Pkt->flags & AV_PKT_FLAG_CORRUPT) != 0)
+                {
+                    av_packet_unref(m_Pkt);
+                    m_LastCodecError = AVERROR_INVALIDDATA;
+                    ForceKeyFrame();
+                    return false;
+                }
+
                 EncodedPacket pkt;
                 const bool avKey = (m_Pkt->flags & AV_PKT_FLAG_KEY) != 0;
                 bool isKey = avKey;
