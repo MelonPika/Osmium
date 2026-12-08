@@ -312,6 +312,8 @@ OSMIUM_API int32_t Osmium_CreateTransport(
 OSMIUM_API int32_t Osmium_CreateLocalTransport(
     void** outTransport, char* outLocalCandidatesJson, int32_t jsonBufLen);
 
+OSMIUM_API int32_t Osmium_ResolveRelayProbeIpv4Route(
+    uint32_t destination, uint32_t* outInterfaceIndex, uint32_t* outSource);
 
 OSMIUM_API void Osmium_SetNatPunchConservative(int32_t enabled);
 OSMIUM_API void Osmium_SetAdvancedTuning(const OsmiumAdvancedTuning* tuning);

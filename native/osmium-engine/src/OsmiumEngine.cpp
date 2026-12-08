@@ -6224,6 +6224,13 @@ OSMIUM_API int32_t Osmium_CreateLocalTransport(void** outTransport, char* outLoc
     return 1;
 }
 
+OSMIUM_API int32_t Osmium_ResolveRelayProbeIpv4Route(
+    uint32_t destination, uint32_t* outInterfaceIndex, uint32_t* outSource)
+{
+    return outInterfaceIndex && outSource &&
+        OsmiumTransport::ResolveRelayProbeIpv4Route(destination, *outInterfaceIndex, *outSource) ? 1 : 0;
+}
+
 OSMIUM_API void Osmium_SetNatPunchConservative(int32_t enabled)
 {
     osmium::natpunch::SetConservativePunchMode(enabled != 0);

@@ -555,6 +555,11 @@ public static partial class NativeMethods
 
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial int Osmium_ResolveRelayProbeIpv4Route(
+        uint destination, out uint interfaceIndex, out uint source);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial void Osmium_SetNatPunchConservative(int enabled);
 
     [LibraryImport(DllName)]

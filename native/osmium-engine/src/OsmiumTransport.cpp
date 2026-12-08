@@ -77,6 +77,24 @@ namespace osmium
             return adapter->IfType == IF_TYPE_TUNNEL || adapter->IfType == IF_TYPE_PROP_VIRTUAL;
         }
 
+        bool IsPhysicalRelayProbeInterface(const MIB_IF_ROW2& row)
+        {
+            if (row.OperStatus != IfOperStatusUp || row.TunnelType != TUNNEL_TYPE_NONE ||
+                row.Type == IF_TYPE_SOFTWARE_LOOPBACK || row.Type == IF_TYPE_TUNNEL ||
+                !row.InterfaceAndOperStatusFlags.HardwareInterface ||
+                row.InterfaceAndOperStatusFlags.FilterInterface)
+                return false;
+
+            for (const auto* text : { row.Alias, row.Description })
+            {
+                const auto name = WideToAsciiLossy(text);
+                if (natpunch::IsLocalProxyAdapterText(name.c_str()) ||
+                    natpunch::IsVirtualMeshAdapterText(name.c_str()))
+                    return false;
+            }
+            return true;
+        }
+
         std::string SummarizeCandidateTypes(const std::vector<CandidateEndpoint>& list)
         {
             std::map<std::string, int> counts;
@@ -175,6 +193,49 @@ namespace osmium
                 GetCurrentThreadId());
             memcpy(m_NoncePrefix, &mix, sizeof(m_NoncePrefix));
         }
+    }
+
+    bool OsmiumTransport::ResolveRelayProbeIpv4Route(
+        uint32_t destination, uint32_t& interfaceIndex, uint32_t& source)
+    {
+        interfaceIndex = 0;
+        source = 0;
+        MIB_IF_TABLE2* table = nullptr;
+        if (GetIfTable2(&table) != NO_ERROR || !table) return false;
+        const std::unique_ptr<MIB_IF_TABLE2, decltype(&FreeMibTable)> interfaces(table, &FreeMibTable);
+
+        SOCKADDR_INET target{};
+        target.Ipv4.sin_family = AF_INET;
+        target.Ipv4.sin_addr.s_addr = destination;
+        uint8_t bestPrefix = 0;
+        uint64_t bestMetric = 0;
+        for (ULONG i = 0; i < interfaces->NumEntries; ++i)
+        {
+            const auto& row = interfaces->Table[i];
+            if (!IsPhysicalRelayProbeInterface(row)) continue;
+
+            MIB_IPINTERFACE_ROW ipInterface{};
+            ipInterface.Family = AF_INET;
+            ipInterface.InterfaceIndex = row.InterfaceIndex;
+            if (GetIpInterfaceEntry(&ipInterface) != NO_ERROR || !ipInterface.Connected) continue;
+
+            MIB_IPFORWARD_ROW2 route{};
+            SOCKADDR_INET local{};
+            if (GetBestRoute2(nullptr, row.InterfaceIndex, nullptr, &target, 0, &route, &local) != NO_ERROR ||
+                route.InterfaceIndex != row.InterfaceIndex || route.Loopback ||
+                local.si_family != AF_INET || local.Ipv4.sin_addr.s_addr == INADDR_ANY)
+                continue;
+
+            const auto prefix = route.DestinationPrefix.PrefixLength;
+            const auto metric = static_cast<uint64_t>(route.Metric) + ipInterface.Metric;
+            if (interfaceIndex != 0 && (prefix < bestPrefix || (prefix == bestPrefix && metric >= bestMetric)))
+                continue;
+            bestPrefix = prefix;
+            bestMetric = metric;
+            interfaceIndex = row.InterfaceIndex;
+            source = local.Ipv4.sin_addr.s_addr;
+        }
+        return interfaceIndex != 0;
     }
 
     OsmiumTransport::~OsmiumTransport()

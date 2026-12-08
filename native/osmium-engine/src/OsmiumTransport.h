@@ -49,6 +49,8 @@ namespace osmium
         OsmiumTransport(const OsmiumTransport&) = delete;
         OsmiumTransport& operator=(const OsmiumTransport&) = delete;
 
+        static bool ResolveRelayProbeIpv4Route(uint32_t destination, uint32_t& interfaceIndex, uint32_t& source);
+
         bool InitializeAndProbeStun(
             const char* stunHost,
             uint16_t stunPort,
