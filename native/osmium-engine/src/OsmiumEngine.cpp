@@ -2470,10 +2470,12 @@ namespace
                                                       : video::kWanMinBitrateKbps));
 
 
+            const bool sendPressure = lastVideoSendFailureMs != 0 && nowMs >= lastVideoSendFailureMs &&
+                nowMs - lastVideoSendFailureMs < 600;
+            const bool recentHeavyLoss = lastFeedbackMs != 0 && nowMs - lastFeedbackMs < 1300 &&
+                currentLossPermille >= (relayRoute ? 30U : 100U);
             if (ctx->emergencyIdrShrinkPending.exchange(false, std::memory_order_acq_rel) && !feedbackWarming &&
-                (relayRoute || (wanP2pRoute && lastFeedbackSeq == 0) ||
-                 (ipv6Route && ipv6LossRecovery &&
-                  currentLossPermille >= proto::kPingMaxLossPermille)))
+                (sendPressure || recentHeavyLoss))
             {
                 const int32_t shrinkFactor = (!lanRoute && !relayRoute) ? 58 : 65;
                 const int32_t nextKbps = std::max(floorKbps, (effectiveBitrateKbps * shrinkFactor) / 100);
@@ -2492,12 +2494,7 @@ namespace
 
 
             if (lastFeedbackMs && nowMs - lastFeedbackMs >= 1300ULL) cleanSinceMs = 0;
-            const int settledKbps = bitrateProbe.CheckTimeout(nowMs, effectiveBitrateKbps);
-            if (settledKbps != effectiveBitrateKbps)
-            {
-                effectiveBitrateKbps = settledKbps;
-                ctx->encoder.UpdateBitrate(effectiveBitrateKbps);
-            }
+            bitrateProbe.CheckTimeout(nowMs);
             const uint64_t fbSeq = ctx->clientFeedbackSeq.load(std::memory_order_acquire);
             if (feedbackWarming) lastFeedbackSeq = fbSeq;
             if (fbSeq != lastFeedbackSeq)
@@ -2507,15 +2504,15 @@ namespace
                 const uint32_t rttMs = ctx->clientFeedbackRttMs.load(std::memory_order_relaxed);
                 const uint32_t lossPermille = ctx->clientFeedbackLossPermille.load(std::memory_order_relaxed);
                 currentLossPermille = lossPermille;
-                const int trafficKbps = rttMs ? static_cast<int>(probeTrafficBytes * 8 /
+                const int offeredVideoKbps = rttMs ? static_cast<int>(probeTrafficBytes * 8 /
                     std::max<uint64_t>(1, nowMs - lastProbeTrafficMs)) : 0;
                 if (rttMs)
                 {
                     lastProbeTrafficMs = nowMs;
                     probeTrafficBytes = 0;
                 }
-                const bool sendPressure = lastVideoSendFailureMs && nowMs >= lastVideoSendFailureMs &&
-                    nowMs - lastVideoSendFailureMs < 600;
+                const bool delayCanIndicateCongestion = sendPressure || lossPermille >= 20U ||
+                    offeredVideoKbps >= effectiveBitrateKbps / 3;
 
                 if (rttMs > 0)
                 {
@@ -2539,8 +2536,8 @@ namespace
 
                 if (rttMs)
                 {
-                    highRttSevereStreak = severeRttSample ? highRttSevereStreak + 1 : 0;
-                    highRttMildStreak = mildRttSample ? highRttMildStreak + 1 : 0;
+                    highRttSevereStreak = delayCanIndicateCongestion && severeRttSample ? highRttSevereStreak + 1 : 0;
+                    highRttMildStreak = delayCanIndicateCongestion && mildRttSample ? highRttMildStreak + 1 : 0;
                 }
 
                 const bool bitrateChangeForcesIdr = ctx->encoder.BitrateChangeForcesIdr();
@@ -2712,7 +2709,7 @@ namespace
                         const uint32_t probeLoss = wanP2pRoute ? wanLossPermille : lossPermille;
                         const auto probePath = relayRoute ? video::BitrateProbePath::Relay :
                             (lanRoute ? video::BitrateProbePath::Lan : video::BitrateProbePath::Wan);
-                        const int32_t nextKbps = bitrateProbe.Observe(nowMs, rttMs, probeLoss, trafficKbps,
+                        const int32_t nextKbps = bitrateProbe.Observe(nowMs, rttMs, probeLoss, offeredVideoKbps,
                             effectiveBitrateKbps, ctx->encoder.GetActiveBitrateKbps(), configuredBitrateKbps,
                             bitrateChangeForcesIdr, sendPressure, probePath);
                         if (nextKbps != effectiveBitrateKbps)
@@ -4837,7 +4834,7 @@ namespace
             if (preNowMs - lastPingMs >= 250ULL)
             {
                 lastPingMs = preNowMs;
-                const uint32_t lossX100 = ctx->transport->GetRecentLossPercentX100();
+                const uint32_t lossX100 = (std::max)(0, ctx->transport->GetCongestionFeedbackLossX100());
                 const uint8_t lossSteps = static_cast<uint8_t>(std::min<uint32_t>(63U, (lossX100 + 19U) / 20U));
                 const uint64_t curRttSeq = ctx->transport->GetRttSampleSeq();
                 const uint32_t rttMs = ctx->transport->GetLastRttMs();
@@ -5804,7 +5801,7 @@ namespace
                                          : 0;
                 stats.localPort = static_cast<int32_t>(ctx->transport->GetLocalPort());
                 stats.transportRoute = ctx->transport->GetTransportRoute();
-                ctx->transport->UpdateVideoRecovery(nowMs, stats.fps, stats.bitrateMbps, decodedTotal != 0);
+                ctx->transport->UpdateVideoRecovery(nowMs);
                 CopyStringSafe(stats.codecName, sizeof(stats.codecName), ctx->decoder.GetCodecName());
                 CopyStringSafe(stats.decoderName, sizeof(stats.decoderName), ctx->decoder.GetDecoderName());
                 CopyStringSafe(stats.peerEndpoint, sizeof(stats.peerEndpoint),
@@ -6494,9 +6491,19 @@ OSMIUM_API int32_t Osmium_GetTransportRoute(void* transport)
     return static_cast<OsmiumTransport*>(transport)->GetTransportRoute();
 }
 
+OSMIUM_API int32_t Osmium_GetTransportLossSample(void* transport)
+{
+    return transport ? static_cast<OsmiumTransport*>(transport)->GetCongestionFeedbackLossX100() : -1;
+}
+
 OSMIUM_API void Osmium_EnableVideoRecovery(void* transport)
 {
     if (transport) static_cast<OsmiumTransport*>(transport)->EnableVideoRecovery();
+}
+
+OSMIUM_API void Osmium_SetAutomaticRelayFallback(void* transport, int32_t enabled)
+{
+    if (transport) static_cast<OsmiumTransport*>(transport)->SetAutomaticRelayFallback(enabled != 0);
 }
 
 OSMIUM_API int32_t Osmium_SetTransportRelayPreference(void* transport, int32_t enabled)
@@ -7791,7 +7798,7 @@ OSMIUM_API int32_t Osmium_RunClientSession(
             if (preNowMs - lastPingMs >= 250ULL)
             {
                 lastPingMs = preNowMs;
-                const uint32_t lossX100 = t->GetRecentLossPercentX100();
+                const uint32_t lossX100 = (std::max)(0, t->GetCongestionFeedbackLossX100());
                 const uint8_t lossSteps = static_cast<uint8_t>(std::min<uint32_t>(63U, (lossX100 + 19U) / 20U));
                 proto::PingPongPayload ping{};
                 ping.hdr.flags = proto::kPingFlagHasTelemetry | static_cast<uint8_t>(lossSteps << 1);
@@ -8119,7 +8126,7 @@ OSMIUM_API int32_t Osmium_RunClientSession(
             stats.bitrateMbps = (static_cast<double>(bytesWin) * 8.0) / (sec * 1000000.0);
             stats.decodeLatencyMs = avgDecodeMs;
             stats.rttMs = t->GetLastRttMs();
-            t->UpdateVideoRecovery(nowMs, stats.fps, stats.bitrateMbps, decodedTotal != 0);
+            t->UpdateVideoRecovery(nowMs);
             CopyStringSafe(stats.codecName, sizeof(stats.codecName), decoder.GetCodecName());
             CopyStringSafe(stats.decoderName, sizeof(stats.decoderName), decoder.GetDecoderName());
             renderedWindow = 0;

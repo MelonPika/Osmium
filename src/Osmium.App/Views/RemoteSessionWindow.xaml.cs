@@ -623,6 +623,7 @@ public sealed partial class RemoteSessionWindow : Window
 
             MenuSubMore.Text = LocalizationService.GetString("Session_MenuMore");
             UseRelayMenuItem.Text = LocalizationService.GetString("Session_UseRelay");
+            AutomaticRelayFallbackMenuItem.Text = LocalizationService.GetString("Session_AutomaticRelayFallback");
             OsdToggleMenuItem.Text = LocalizationService.GetString("Session_OsdToggleHeader");
             MenuSubOsdDetail.Text = LocalizationService.GetString("Session_OsdDetailHeader");
             OsdDetailCompactMenuItem.Text = LocalizationService.GetString("Session_OsdCompact");
@@ -730,16 +731,15 @@ public sealed partial class RemoteSessionWindow : Window
                 }
 
                 _lastStatsSampleTime = sampleTime;
-                bool renderedNewFrame = copy.RenderedFrames != _latestStats.RenderedFrames;
                 int previousRoute = _latestStats.TransportRoute;
                 _latestStats = copy;
-                UseRelayMenuItem.IsChecked = IsUsingVideoRelay;
+                UpdateRelayMenuItems();
                 if (copy.TransportRoute > 0) Volatile.Write(ref _uploadRoute, copy.TransportRoute);
                 int route = copy.TransportRoute > 0 ? copy.TransportRoute : _launchArgs.TransportRoute;
-                UpdateLinkInterruptionNotice(copy.LinkSilentMs, route, renderedNewFrame);
+                UpdateLinkInterruptionNotice(copy.LinkSilentMs, route);
                 if (_remoteSessionEnded) return;
                 ObserveNetworkQuality(in copy, sampleTick, previousRoute > 0 && previousRoute != route);
-                RefreshVideoParamsForRoute(renderedNewFrame && previousRoute == route);
+                RefreshVideoParamsForRoute(previousRoute == route && copy.RttMs > 0 && copy.LinkSilentMs < 1000);
                 if (copy.VideoWidth > 0 && copy.VideoHeight > 0)
                 {
                     _cachedStreamWidth = copy.VideoWidth;
@@ -786,7 +786,6 @@ public sealed partial class RemoteSessionWindow : Window
             MenuSubClipboardTransfer.Visibility = Visibility.Collapsed;
             ShellAssistanceMenuItem.Visibility = Visibility.Collapsed;
             MenuSubDrivers.Visibility = Visibility.Collapsed;
-            UseRelayMenuItem.Visibility = Visibility.Collapsed;
         }
         else
         {

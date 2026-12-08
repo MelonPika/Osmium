@@ -13,8 +13,6 @@ public sealed partial class P2PCoordinator : IDisposable
 {
     private const string ApprovalTimeoutCode = "APPROVAL_TIMEOUT";
 
-    // 桌面静止时宿主仍会以低帧率重编码缓存帧（实测约 3~5 fps），所以超过这个时间
-    // 编码帧数完全不动，说明 native 视频线程已经卡死，而不是画面没变化。
     private const int HostVideoStallTimeoutMs = 8000;
     // 会话刚建立时编码器可能还在初始化（锁屏/切换显示拓扑等），这段宽限期稍长。
     private const int HostVideoStartupGraceMs = 20000;
@@ -23,7 +21,7 @@ public sealed partial class P2PCoordinator : IDisposable
     private uint? _activeHostDisplaySlot;
     private CancellationTokenSource? _hostVideoWatchdogCts;
     private long _hostVideoWatchdogFrames = -1;
-    private long _hostVideoWatchdogAdvanceTickMs;
+    private long _hostVideoWatchdogLastStatsTickMs;
 
     private void OnIncomingConnect(IncomingConnectEventArgs args)
     {
@@ -697,7 +695,8 @@ public sealed partial class P2PCoordinator : IDisposable
                                     _log.Info("Host independent audio skipped: connection method forbids the Cloud Relay");
                                 }
 
-                                if (!aReady && hostRelayAllowed && !audioCt.IsCancellationRequested)
+                                bool CanUseAudioRelay() => NativeMethods.Osmium_GetTransportRoute(transport) != 1;
+                                if (!aReady && hostRelayAllowed && !audioCt.IsCancellationRequested && CanUseAudioRelay())
                                 {
                                     try
                                     {
@@ -738,7 +737,8 @@ public sealed partial class P2PCoordinator : IDisposable
                                             sigNorm, arPath, sidForAudio, "host", arToken);
                                         var aRelay = new CloudRelayTransport(audioTxLocal, "Audio Relay", _log);
                                         bool relayOk = await aRelay.ConnectAndBindAsync(
-                                            relayUri, audioSessionToken, 2, GetEffectiveRelayConnectTimeoutMs(), audioCt, _signaling, allocation);
+                                            relayUri, audioSessionToken, 2, GetEffectiveRelayConnectTimeoutMs(), audioCt, _signaling,
+                                            allocation, canOpen: CanUseAudioRelay);
                                         if (relayOk && !audioCt.IsCancellationRequested)
                                         {
                                             lock (_hostLock)
@@ -868,6 +868,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
                     async Task<bool> SwitchHostToCloudRelayAsync()
                     {
+                        if (NativeMethods.Osmium_GetTransportRoute(transport) == 1) return false;
                         if (!hostRelayAllowed)
                         {
                             _log.Warn(
@@ -970,7 +971,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         hostAuthTimeoutMs,
                         out negotiatedProfile);
 
-                    if (authOk != 1 && transportRoute != 4)
+                    if (authOk == 0 && transportRoute is 2 or 3)
                     {
                         if (await SwitchHostToCloudRelayAsync())
                         {
@@ -1228,7 +1229,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     lifetime.ThrowIfCancellationRequested();
                 }
 
-                if (transportRoute is >= 1 and <= 3 && !relayOnly && hostMode != RemoteConnectionMode.DirectOnly)
+                if (transportRoute is 2 or 3 && !relayOnly && hostMode != RemoteConnectionMode.DirectOnly)
                 {
                     var (recoveryStunHost, recoveryStunPort) = GetStunEndpoint();
                     NativeMethods.Osmium_ConfigureTransportP2pUpgrade(transport, 1, recoveryStunHost,
@@ -1299,7 +1300,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     TransportRoute = transportRoute,
                 };
 
-                var hostRecovery = !relayOnly && hostRelayAllowed
+                var hostRecovery = !relayOnly && hostRelayAllowed && transportRoute != 1
                     ? new DirectRelayRecovery(_signaling, _log, args.SessionId,
                         SignalingClient.NormalizeServerUrl(_settings.Settings.SignalingServerUrl), sessionToken,
                         transport, 2, GetEffectiveRelayConnectTimeoutMs(),
@@ -1343,7 +1344,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     _hostVideoWatchdogCts?.Dispose();
                     _hostVideoWatchdogCts = videoWatchdogCts;
                     Volatile.Write(ref _hostVideoWatchdogFrames, -1);
-                    Volatile.Write(ref _hostVideoWatchdogAdvanceTickMs, Environment.TickCount64);
+                    Volatile.Write(ref _hostVideoWatchdogLastStatsTickMs, Environment.TickCount64);
                     HostSessionStartedAtUtc = null;
                     ActiveHostSessionInfo = null;
                 }
@@ -1606,12 +1607,8 @@ public sealed partial class P2PCoordinator : IDisposable
 
     private void RecordHostVideoStats(in OsmiumHostStats stats)
     {
-        long encodedFrames = stats.EncodedFrames;
-        if (encodedFrames != Volatile.Read(ref _hostVideoWatchdogFrames))
-        {
-            Volatile.Write(ref _hostVideoWatchdogFrames, encodedFrames);
-            Volatile.Write(ref _hostVideoWatchdogAdvanceTickMs, Environment.TickCount64);
-        }
+        Volatile.Write(ref _hostVideoWatchdogFrames, stats.EncodedFrames);
+        Volatile.Write(ref _hostVideoWatchdogLastStatsTickMs, Environment.TickCount64);
         HostStatsUpdated?.Invoke(stats);
     }
 
@@ -1630,11 +1627,11 @@ public sealed partial class P2PCoordinator : IDisposable
                     }
 
                     long encodedFrames = Volatile.Read(ref _hostVideoWatchdogFrames);
-                    long stalledMs = Environment.TickCount64 - Volatile.Read(ref _hostVideoWatchdogAdvanceTickMs);
+                    long stalledMs = Environment.TickCount64 - Volatile.Read(ref _hostVideoWatchdogLastStatsTickMs);
                     long thresholdMs = encodedFrames < 0 ? HostVideoStartupGraceMs : HostVideoStallTimeoutMs;
                     if (stalledMs < thresholdMs) continue;
 
-                    _log.Warn($"Host video stalled for {stalledMs}ms (encodedFrames={encodedFrames}); ending session {sessionId}");
+                    _log.Warn($"Host video pipeline has not reported statistics for {stalledMs}ms (encodedFrames={encodedFrames}); ending session {sessionId}");
                     StopHostSession(notifyPeer: true, notifyEndedReason: "HOST_VIDEO_STALLED",
                         expectedSessionId: sessionId, abandonNative: true);
                     return;

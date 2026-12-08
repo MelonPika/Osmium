@@ -496,6 +496,7 @@ public sealed partial class SettingsPage : Page
         PacketSizeBox.Value = Math.Clamp(s.PacketSize, 512, 1460);
         BypassProxySwitch.IsOn = s.BypassLocalProxy;
         SelectByTag(ConnectionModeCombo, ((int)s.ConnectionMode).ToString());
+        AutomaticRelayFallbackSwitch.IsOn = s.AutomaticRelayFallback;
         ConservativeNatPunchSwitch.IsOn = s.ConservativeNatPunch;
         EnableEncryptionSwitch.IsOn = s.EnableEncryption;
 
@@ -819,6 +820,8 @@ public sealed partial class SettingsPage : Page
         RowBypassProxy.Title = LocalizationService.GetString("Set_BypassProxy");
         RowConnectionMode.Title = LocalizationService.GetString("Set_ConnectionMode");
         RowConnectionMode.Description = LocalizationService.GetString("Set_ConnectionModeDesc");
+        RowAutomaticRelayFallback.Title = LocalizationService.GetString("Session_AutomaticRelayFallback");
+        RowAutomaticRelayFallback.Description = LocalizationService.GetString("Session_AutomaticRelayFallbackDesc");
         LocalizationService.SetComboItems(ConnectionModeCombo,
             ("Set_ConnModeAuto", "0"), ("Set_ConnModePunch", "1"), ("Set_ConnModeDirect", "2"),
             ("Set_ConnModeRelay", "3"));

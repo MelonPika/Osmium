@@ -385,6 +385,8 @@ public sealed class OsmiumSettings
 
     public int LanListenPort { get; set; } = DefaultLanPort;
 
+    public bool AutomaticRelayFallback { get; set; } = true;
+
     public bool RequireApprovalDialog
     {
         get;

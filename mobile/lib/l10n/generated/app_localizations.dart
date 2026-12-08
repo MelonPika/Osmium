@@ -2581,6 +2581,12 @@ abstract class AppLocalizations {
 
   String get sessionUseRelayHint;
 
+  String get sessionAutomaticRelayFallback;
+
+  String get sessionAutomaticRelayFallbackHint;
+
+  String get sessionLanDirectOnlyHint;
+
   String get sessionRelaySwitching;
 
   String get sessionRelaySwitched;

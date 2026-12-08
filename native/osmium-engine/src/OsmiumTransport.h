@@ -120,7 +120,8 @@ namespace osmium
         bool PeerManagesDirectRecovery() const { return m_PeerManagesDirectRecovery.load(std::memory_order_acquire); }
         bool ManagesDirectRecovery() const { return m_AutomaticVideoRecovery.load(std::memory_order_acquire); }
         void EnableVideoRecovery() { m_AutomaticVideoRecovery.store(true, std::memory_order_release); }
-        void UpdateVideoRecovery(uint64_t now, double fps, double bitrateMbps, bool hasRenderedVideo);
+        void SetAutomaticRelayFallback(bool enabled) { m_AutomaticRelayFallback.store(enabled, std::memory_order_release); }
+        void UpdateVideoRecovery(uint64_t now);
         int32_t GetDirectRecoveryState() const;
         int32_t SetRelayPreference(bool enabled);
 
@@ -148,6 +149,7 @@ namespace osmium
         uint64_t GetRttSampleSeq() const { return m_RttSampleSeq.load(std::memory_order_acquire); }
         void GetPacketStats(uint64_t& outReceived, uint64_t& outLost) const;
         uint32_t GetRecentLossPercentX100() const { return m_RecentLossX100.load(std::memory_order_relaxed); }
+        int32_t GetCongestionFeedbackLossX100() const;
 
         struct DiagStats
         {
@@ -196,7 +198,9 @@ namespace osmium
         bool UsesPersistentRoutes() const;
         bool CanProbeOnDirect() const;
         void TickDirectPath();
-        bool TryReturnToRelay();
+        bool IsLanPath() const;
+        bool HasSevereDirectLoss(uint64_t now, bool ipv6) const;
+        bool TryReturnToRelay(bool manual = false);
         void ReturnToRelay(uint16_t epoch);
         bool PromoteFromProbeTransport(OsmiumTransport& probe, int32_t fromRoute, uint16_t round);
         SOCKET DetachWinningDirectSocket(
@@ -298,6 +302,8 @@ namespace osmium
         uint64_t m_PrevWinRecv = 0;
         uint64_t m_PrevWinLost = 0;
         std::atomic<uint32_t> m_RecentLossX100{0};
+        std::atomic<uint64_t> m_RecentReceivedSamples{0};
+        std::atomic<uint64_t> m_RecentLossSampleMs{0};
         std::atomic<uint64_t> m_RecvPacketCount{0};
         std::atomic<uint64_t> m_LostPacketCount{0};
         std::atomic<uint64_t> m_UdpTxDatagrams{0};
@@ -322,7 +328,9 @@ namespace osmium
         std::atomic<uint64_t> m_DirectPromotedAt{0};
         std::atomic<bool> m_PeerManagesDirectRecovery{false};
         std::atomic<bool> m_AutomaticVideoRecovery{false};
+        std::atomic<bool> m_AutomaticRelayFallback{true};
         std::atomic<int32_t> m_VideoRelayRecoveryRoute{0};
+        std::atomic<bool> m_VideoRelayRecoveryForSilence{false};
         std::atomic<uint64_t> m_RelayProbeHoldUntil{0};
         std::atomic<bool> m_Ipv4StandbyActive{false};
         std::atomic<bool> m_Ipv4StandbySwitchRequested{false};
@@ -331,16 +339,11 @@ namespace osmium
         struct VideoRecoveryMonitor
         {
             uint64_t sampledAt = 0;
-            uint64_t lowFpsSince = 0;
-            uint64_t stalledSince = 0;
-            uint64_t lossyLowFpsEvidenceMs = 0;
+            uint64_t lossSince = 0;
             uint64_t ipv4RequestedAt = 0;
             uint32_t migration = 0;
             uint16_t ipv4ProbeRound = 0;
             int32_t route = 0;
-            double previousFps = 0;
-            unsigned largeFpsChanges = 0;
-            bool sustainedLowFpsWithLoss = false;
         } m_VideoRecovery;
         std::atomic<uint64_t> m_DirectPathChangedAt{0};
         uint64_t m_LastStandbyTxMs = 0;

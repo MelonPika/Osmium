@@ -349,7 +349,7 @@ public sealed partial class RemoteSessionWindow : Window
     }
 
 
-    private void UpdateLinkInterruptionNotice(int silentMs, int route, bool renderedNewFrame)
+    private void UpdateLinkInterruptionNotice(int silentMs, int route)
     {
         long now = Environment.TickCount64;
         if (!_linkInterrupted)
@@ -363,7 +363,7 @@ public sealed partial class RemoteSessionWindow : Window
             SyncKeyboardHookAndCursorCapture();
         }
 
-        if (silentMs < 1000 && renderedNewFrame)
+        if (silentMs < 1000)
         {
             _linkInterrupted = false;
             SyncKeyboardHookAndCursorCapture();
@@ -373,7 +373,7 @@ public sealed partial class RemoteSessionWindow : Window
 
         long elapsedSeconds = (now - _linkInterruptedSince) / 1000;
         int limitSeconds = route == 4 ? CloudRelayTransport.RecoveryTimeoutSeconds :
-            _launchArgs.AutomaticVideoRecovery ? 35 : 20;
+            _launchArgs.AutomaticVideoRecovery && App.Engine.SettingsService.Settings.AutomaticRelayFallback ? 35 : 20;
         if (elapsedSeconds >= limitSeconds)
         {
             HandleRemoteSessionEnded(LocalizationService.Format("Session_LinkLostReason", limitSeconds));
@@ -385,14 +385,33 @@ public sealed partial class RemoteSessionWindow : Window
 
     private bool _topToastHiding;
     private bool _relaySwitchPending;
-    private bool IsUsingVideoRelay => (_latestStats.TransportRoute > 0
-        ? _latestStats.TransportRoute : _launchArgs.TransportRoute) == 4;
+    private int CurrentVideoRoute => _latestStats.TransportRoute > 0
+        ? _latestStats.TransportRoute : _launchArgs.TransportRoute;
+    private bool IsUsingVideoRelay => CurrentVideoRoute == 4;
+    private bool IsLanVideo => _launchArgs.IsLan || CurrentVideoRoute == 1;
+
+    private void UpdateRelayMenuItems()
+    {
+        UseRelayMenuItem.Visibility = IsLanVideo ? Visibility.Collapsed : Visibility.Visible;
+        UseRelayMenuItem.IsChecked = IsUsingVideoRelay;
+        UseRelayMenuItem.IsEnabled = !IsLanVideo && !_relaySwitchPending;
+        AutomaticRelayFallbackMenuItem.Visibility = !IsLanVideo && _launchArgs.CanAutomaticallyUseRelay
+            ? Visibility.Visible : Visibility.Collapsed;
+        AutomaticRelayFallbackMenuItem.IsChecked = App.Engine.SettingsService.Settings.AutomaticRelayFallback;
+    }
+
+    private void AutomaticRelayFallbackMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isClosed || _remoteSessionEnded || IsLanVideo || !_launchArgs.CanAutomaticallyUseRelay) return;
+        App.Engine.Coordinator.SetAutomaticRelayFallback(AutomaticRelayFallbackMenuItem.IsChecked);
+        UpdateRelayMenuItems();
+    }
 
     private async void UseRelayMenuItem_Click(object sender, RoutedEventArgs e)
     {
         bool preferRelay = UseRelayMenuItem.IsChecked;
         UseRelayMenuItem.IsChecked = IsUsingVideoRelay;
-        if (_isClosed || _remoteSessionEnded || _relaySwitchPending) return;
+        if (_isClosed || _remoteSessionEnded || _relaySwitchPending || IsLanVideo) return;
 
         _relaySwitchPending = true;
         UseRelayMenuItem.IsEnabled = false;
@@ -407,7 +426,7 @@ public sealed partial class RemoteSessionWindow : Window
                 for (int attempt = 0; attempt < 12 && state != 4; ++attempt)
                 {
                     await Task.Delay(250);
-                    if (_isClosed || _remoteSessionEnded) return;
+                    if (_isClosed || _remoteSessionEnded || IsLanVideo) return;
                     state = NativeMethods.Osmium_SetTransportRelayPreference(_launchArgs.Transport, 1);
                 }
                 applied = state == 4;
@@ -436,8 +455,7 @@ public sealed partial class RemoteSessionWindow : Window
             _relaySwitchPending = false;
             if (!_isClosed && !_remoteSessionEnded)
             {
-                UseRelayMenuItem.IsChecked = IsUsingVideoRelay;
-                UseRelayMenuItem.IsEnabled = true;
+                UpdateRelayMenuItems();
                 UseRelayMenuItem.Text = LocalizationService.GetString("Session_UseRelay");
                 if (preferRelay)
                     ShowTopToast(LocalizationService.GetString(applied ? "Session_RelaySwitched" : "Session_RelaySwitchFailed"));
@@ -1332,8 +1350,7 @@ public sealed partial class RemoteSessionWindow : Window
     private void SessionMenuFlyout_Opened(object? sender, object e)
     {
         UpdateNetworkOsdMenu();
-        UseRelayMenuItem.IsChecked = IsUsingVideoRelay;
-        UseRelayMenuItem.IsEnabled = !_relaySwitchPending;
+        UpdateRelayMenuItems();
         ShellAssistanceMenuItem.IsEnabled = PortMapping != null;
         CtrlAltDelMenuItem.Text = LocalizationService.GetString("Session_CtrlAltDel");
         ShellAssistanceMenuItem.Text = LocalizationService.GetString("Shell_MenuAction");

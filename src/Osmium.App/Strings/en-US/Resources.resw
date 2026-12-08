@@ -188,6 +188,8 @@
   <data name="Set_FpsLocalDisplay" xml:space="preserve"><value>Cap at local display refresh rate</value></data>
   <data name="Session_TitlePacketLossFmt" xml:space="preserve"><value>{0:F2}% loss</value></data>
   <data name="Session_WeakNetworkNotice" xml:space="preserve"><value>Poor network connection. Audio and video may stutter, and input may be delayed.</value></data>
+  <data name="Session_AutomaticRelayFallback" xml:space="preserve"><value>Switch to relay during a session</value></data>
+  <data name="Session_AutomaticRelayFallbackDesc" xml:space="preserve"><value>Switch automatically if a direct internet connection remains unusable. Relay can still be used if a new connection fails.</value></data>
   <data name="Session_UseRelay" xml:space="preserve"><value>Use relay</value></data>
   <data name="Session_RelaySwitching" xml:space="preserve"><value>Connecting to a relay</value></data>
   <data name="Session_RelaySwitched" xml:space="preserve"><value>Using relay</value></data>

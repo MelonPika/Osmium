@@ -380,7 +380,7 @@ namespace
             // transient Wi-Fi stalls are never echoed multiple times to Host congestion control.
             if (nowMs - lastPingMs >= 250ULL)
             {
-                const uint32_t lossX100 = ctx->transport->GetPacketLossPercentX100();
+                const uint32_t lossX100 = (std::max)(0, ctx->transport->GetCongestionFeedbackLossX100());
                 const uint8_t lossSteps = static_cast<uint8_t>(std::min<uint32_t>(63U, (lossX100 + 19U) / 20U));
                 const uint64_t rttSeq = ctx->transport->GetRttSampleSeq();
                 const uint32_t rttMs = ctx->transport->GetRttMs();
@@ -426,11 +426,13 @@ namespace
                 lastStatsMs = nowMs;
             }
 
-            const bool routeMayRecover = ctx->transport->GetRoute() == static_cast<int32_t>(TransportRoute::CloudRelay)
+            const auto route = static_cast<TransportRoute>(ctx->transport->GetRoute());
+            bool routeMayRecover = route == TransportRoute::CloudRelay;
 #if defined(__ANDROID__)
-                || ctx->transport->ManagesDirectRecovery()
+            routeMayRecover = routeMayRecover || ((route == TransportRoute::PublicIPv6 || route == TransportRoute::P2pIPv4) &&
+                ctx->transport->IsAutomaticRelayFallbackEnabled() &&
+                (ctx->transport->GetPeerCaps() & osmium::proto::kPeerCapDirectRecovery) != 0);
 #endif
-                ;
             const auto timeoutMs = routeMayRecover ? 35000ULL : 20000ULL;
             if (nowMs - lastRxMs > timeoutMs)
             {
@@ -1183,6 +1185,11 @@ extern "C"
         return static_cast<MobileTransport*>(transport)->GetRoute();
     }
 
+    int32_t OsmiumMobile_GetTransportLossSample(void* transport)
+    {
+        return transport ? static_cast<MobileTransport*>(transport)->GetCongestionFeedbackLossX100() : -1;
+    }
+
     int32_t OsmiumMobile_ConnectPeerP2P(
         void* transport,
         const uint8_t* sessionToken16,
@@ -1532,6 +1539,11 @@ extern "C"
     void OsmiumMobile_EnableIpv4Standby(void* transport)
     {
         if (transport) static_cast<MobileTransport*>(transport)->EnableIpv4Standby();
+    }
+
+    void OsmiumMobile_SetAutomaticRelayFallback(void* transport, int32_t enabled)
+    {
+        if (transport) static_cast<MobileTransport*>(transport)->SetAutomaticRelayFallback(enabled != 0);
     }
 
     void OsmiumMobile_RequestIpv4StandbySwitch(void* transport, int32_t enabled)

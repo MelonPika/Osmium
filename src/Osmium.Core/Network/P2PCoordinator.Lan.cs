@@ -297,7 +297,7 @@ public sealed partial class P2PCoordinator
         _pendingHostRefreshTempCode = false;
         _hostVideoWatchdogCts = new CancellationTokenSource();
         Volatile.Write(ref _hostVideoWatchdogFrames, -1);
-        Volatile.Write(ref _hostVideoWatchdogAdvanceTickMs, Environment.TickCount64);
+        Volatile.Write(ref _hostVideoWatchdogLastStatsTickMs, Environment.TickCount64);
         StartHostVideoWatchdog(sessionId, _hostVideoWatchdogCts.Token);
         return host;
     }

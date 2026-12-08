@@ -103,6 +103,7 @@ class OsmiumSettings {
     this.enableEncryption = true,
     this.sessionDebugLogging = false,
     this.connectionMode = RemoteConnectionMode.auto,
+    this.automaticRelayFallback = true,
     this.conservativeNatPunch = false,
     this.signalingServerOverride = '',
     this.osdLevel = OsdLevel.compact,
@@ -210,6 +211,7 @@ class OsmiumSettings {
   final bool enableEncryption;
   final bool sessionDebugLogging;
   final RemoteConnectionMode connectionMode;
+  final bool automaticRelayFallback;
 
   /// Legacy view used by the connection pipeline.
   bool get relayOnly => connectionMode == RemoteConnectionMode.relayOnly;
@@ -262,6 +264,7 @@ class OsmiumSettings {
     bool? enableEncryption,
     bool? sessionDebugLogging,
     RemoteConnectionMode? connectionMode,
+    bool? automaticRelayFallback,
     bool? conservativeNatPunch,
     String? signalingServerOverride,
     OsdLevel? osdLevel,
@@ -305,6 +308,7 @@ class OsmiumSettings {
       enableEncryption: enableEncryption ?? this.enableEncryption,
       sessionDebugLogging: sessionDebugLogging ?? this.sessionDebugLogging,
       connectionMode: connectionMode ?? this.connectionMode,
+      automaticRelayFallback: automaticRelayFallback ?? this.automaticRelayFallback,
       conservativeNatPunch: conservativeNatPunch ?? this.conservativeNatPunch,
       signalingServerOverride:
           signalingServerOverride ?? this.signalingServerOverride,
@@ -349,6 +353,7 @@ class OsmiumSettings {
     'enableAudio': enableAudio,
     'enableEncryption': enableEncryption,
     'sessionDebugLogging': sessionDebugLogging,
+    'automaticRelayFallback': automaticRelayFallback,
     'relayOnly': relayOnly,
     'connectionMode': connectionMode.name,
     'conservativeNatPunch': conservativeNatPunch,
@@ -449,6 +454,7 @@ class OsmiumSettings {
       enableEncryption: json['enableEncryption'] != false,
       sessionDebugLogging: json['sessionDebugLogging'] == true,
       connectionMode: _connectionModeFromJson(json),
+      automaticRelayFallback: json['automaticRelayFallback'] != false,
       conservativeNatPunch: json['conservativeNatPunch'] == true,
       signalingServerOverride:
           (json['signalingServerOverride'] ?? '').toString().trim(),

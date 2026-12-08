@@ -357,6 +357,7 @@ public sealed class RemoteSessionLaunchArgs
     public Func<Task<bool>>? RequestRelaySwitchAsync { get; init; }
     public bool RelayOnly { get; init; }
     public bool AutomaticVideoRecovery { get; init; }
+    public bool CanAutomaticallyUseRelay { get; init; }
 
     public required string SignalingServerUrl
     {
@@ -870,6 +871,20 @@ public sealed partial class P2PCoordinator : IDisposable
         if (relayOnly) return false;
         var s = _settings.Settings;
         return !s.AdvancedSettingsUnlocked || s.AdvRelayAutoUpgradeP2p;
+    }
+
+    public void SetAutomaticRelayFallback(bool enabled)
+    {
+        lock (_clientLock)
+        {
+            _settings.Settings.AutomaticRelayFallback = enabled;
+            foreach (var session in _clientSessions.Values)
+            {
+                if (session.LanReady == null && session.Transport != IntPtr.Zero)
+                    NativeMethods.Osmium_SetAutomaticRelayFallback(session.Transport, enabled ? 1 : 0);
+            }
+        }
+        _settings.SaveSettings();
     }
 
     private int GetEffectiveRelayUpgradeInitialDelayMs()
@@ -1506,6 +1521,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     return (false, Tr("Conn_BindFailed", "Unable to bind local UDP transport port"));
                 }
                 bool automaticVideoRecovery = connectionMode == RemoteConnectionMode.Auto && !relayOnly;
+                NativeMethods.Osmium_SetAutomaticRelayFallback(transport, _settings.Settings.AutomaticRelayFallback ? 1 : 0);
                 if (automaticVideoRecovery)
                 {
                     try { NativeMethods.Osmium_EnableVideoRecovery(transport); }
@@ -1659,6 +1675,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
                 async Task<bool> SwitchToCloudRelayAsync()
                 {
+                    if (NativeMethods.Osmium_GetTransportRoute(transport) == 1) return false;
                     ReportStage(Tr("Conn_ConnectingRelay", "Connecting to Cloud Relay…"));
                     try
                     {
@@ -1777,7 +1794,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         () => NativeMethods.Osmium_AuthenticateClient(transport, authTag, in clientCfg, authTimeoutMs),
                         ct);
 
-                    if (authRes == 0 && transportRoute != 4 && relayFallbackAllowed)
+                    if (authRes == 0 && transportRoute is 2 or 3 && relayFallbackAllowed)
                     {
                         if (await SwitchToCloudRelayAsync())
                         {
@@ -1844,18 +1861,19 @@ public sealed partial class P2PCoordinator : IDisposable
                 }
                 ReportStage(Tr("Conn_Starting", "Starting remote desktop..."));
 
-                if (transportRoute != 4 && !relayOnly && punchEnabled)
+                if (transportRoute is 2 or 3 && !relayOnly && punchEnabled)
                 {
                     var (recoveryStunHost, recoveryStunPort) = GetStunEndpoint();
                     NativeMethods.Osmium_ConfigureTransportP2pUpgrade(transport, 1, recoveryStunHost,
                         recoveryStunPort, GetEffectiveRelayUpgradeInitialDelayMs(), GetEffectiveRelayUpgradeIntervalMs());
                 }
-                if (!relayOnly && (transportRoute != 4 || automaticVideoRecovery))
+                if (!relayOnly && transportRoute != 1 && (transportRoute != 4 || automaticVideoRecovery))
                 {
                     clientRecovery = new DirectRelayRecovery(_signaling, _log, sessionId,
                         SignalingClient.NormalizeServerUrl(s.SignalingServerUrl), sessionToken, transport, 1,
                         GetEffectiveRelayConnectTimeoutMs(), automatic: relayFallbackAllowed,
-                        hasExistingRelay: () => clientRelay?.ConnectionInfo != null);
+                        hasExistingRelay: () => clientRelay?.ConnectionInfo != null,
+                        automaticEnabled: () => _settings.Settings.AutomaticRelayFallback);
                 }
 
                 if (LaunchRemoteSessionAsync != null)
@@ -1891,6 +1909,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         RequestRelaySwitchAsync = clientRecovery == null ? null : clientRecovery.RequestRelayAsync,
                         RelayOnly = relayOnly,
                         AutomaticVideoRecovery = automaticVideoRecovery,
+                        CanAutomaticallyUseRelay = relayFallbackAllowed && !relayOnly && transportRoute != 1,
                         SignalingServerUrl = sigUrl,
                         SignalingServerHost = sigHost,
                         SignalingServerIp = sigIp,
@@ -1905,6 +1924,8 @@ public sealed partial class P2PCoordinator : IDisposable
                         {
                             state.Established = false;
                             state.Transport = transport;
+                            NativeMethods.Osmium_SetAutomaticRelayFallback(transport,
+                                _settings.Settings.AutomaticRelayFallback ? 1 : 0);
                         }
                     }
 
@@ -1955,8 +1976,12 @@ public sealed partial class P2PCoordinator : IDisposable
                 };
                 OsmiumClientStatsDelegate statsDelegate = (in OsmiumClientStats stats) =>
                 {
-                    if (stats.TransportRoute == 4 && stats.ReceivedPackets > 0)
-                        _signaling.ReportRelayLoss(sessionId, stats.PacketLossPercent);
+                    if (stats.TransportRoute == 4)
+                    {
+                        int lossX100 = NativeMethods.Osmium_GetTransportLossSample(transport);
+                        if (lossX100 >= 0)
+                            _signaling.ReportRelayLoss(sessionId, lossX100 / 100.0);
+                    }
                     ClientStatsUpdated?.Invoke(stats);
                 };
                 OsmiumClientEndedDelegate endedDelegate = (code, msg) =>

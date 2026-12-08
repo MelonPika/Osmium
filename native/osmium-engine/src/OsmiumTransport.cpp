@@ -2791,6 +2791,8 @@ namespace osmium
             m_LostPacketCount.store(0, std::memory_order_relaxed);
         }
         m_RecentLossX100.store(0, std::memory_order_relaxed);
+        m_RecentReceivedSamples.store(0, std::memory_order_relaxed);
+        m_RecentLossSampleMs.store(0, std::memory_order_relaxed);
         m_LastRttMs.store(0, std::memory_order_relaxed);
         m_MediaPathChangedAtUs = NowMicros();
         m_RelayMode.store(route == static_cast<int32_t>(TransportRoute::CloudRelay), std::memory_order_release);
@@ -2895,7 +2897,9 @@ namespace osmium
                                      ? static_cast<uint32_t>((std::min<uint64_t>)(
                                          10000ULL, ((m_WinLost + m_PrevWinLost) * 10000ULL) / winTotal))
                                      : 0U;
+        m_RecentReceivedSamples.store(m_WinRecv + m_PrevWinRecv, std::memory_order_relaxed);
         m_RecentLossX100.store(pctX100, std::memory_order_relaxed);
+        m_RecentLossSampleMs.store(nowMs, std::memory_order_release);
         return true;
     }
 
@@ -3050,10 +3054,10 @@ namespace osmium
         RelaySendFunc sendFn,
         const char* endpointLabel)
     {
-        if (m_LanOnly || !sessionToken || !sendFn || m_Closed.load()) return false;
+        if (IsLanPath() || !sessionToken || !sendFn || m_Closed.load()) return false;
 
         std::unique_lock<std::mutex> upgradeLock(m_UpgradeMutex);
-        if (m_Closed.load()) return false;
+        if (m_Closed.load() || IsLanPath()) return false;
         m_RelayRebinding.store(true, std::memory_order_release);
         StopKcp();
         memcpy(m_SessionToken, sessionToken, 16);
@@ -4077,7 +4081,7 @@ namespace osmium
 
     bool OsmiumTransport::CanProbeOnDirect() const
     {
-        return !m_LanOnly && m_EncryptionEnabled.load(std::memory_order_acquire) &&
+        return !IsLanPath() && m_EncryptionEnabled.load(std::memory_order_acquire) &&
             (GetPeerCaps() & (proto::kPeerCapDirectRecovery | proto::kPeerCapPersistentRoutes)) != 0;
     }
 
@@ -4086,6 +4090,7 @@ namespace osmium
         if (m_Closed.load(std::memory_order_acquire) || !m_Connected.load(std::memory_order_acquire)) return 0;
         {
             std::lock_guard<std::mutex> lock(m_UpgradeMutex);
+            if (enabled && IsLanPath()) return 0;
             m_RelayPreferred = enabled;
             if (enabled && m_RelayMode.load(std::memory_order_acquire) && m_ActiveUpgradeProbe)
                 m_ActiveUpgradeProbe->m_ProbeCancelled.store(true, std::memory_order_release);
@@ -4097,7 +4102,7 @@ namespace osmium
             return GetTransportRoute();
         }
 
-        if (TryReturnToRelay()) return static_cast<int32_t>(TransportRoute::CloudRelay);
+        if (TryReturnToRelay(true)) return static_cast<int32_t>(TransportRoute::CloudRelay);
         return m_EncryptionEnabled.load(std::memory_order_acquire) &&
             (GetPeerCaps() & proto::kPeerCapDirectRecovery) != 0 ? 1 : 0;
     }
@@ -4315,8 +4320,7 @@ namespace osmium
             CanProbeOnDirect())
         {
             const uint64_t since = m_MediaPathHealth.Update(now, m_LastAuthRxMs.load(std::memory_order_relaxed),
-                m_RecentLossX100.load(std::memory_order_relaxed), m_LastRttMs.load(std::memory_order_relaxed),
-                m_VideoReassemblyStalled.load(std::memory_order_relaxed));
+                (std::max)(0, GetCongestionFeedbackLossX100()), m_LastRttMs.load(std::memory_order_relaxed));
             const uint64_t previous = m_DirectBadSince.exchange(since, std::memory_order_acq_rel);
             if (since != 0 && previous == 0) m_UpgradeCv.notify_all();
         }
@@ -4338,7 +4342,7 @@ namespace osmium
                 m_LastDirectKeepaliveAttemptMs = now;
                 SendUpgradeControl(proto::P2pUpgradeOp::RelayKeepalive, 0, m_SessionToken, "");
             }
-            if (promotedAt == 0) return;
+            if (promotedAt == 0 || IsLanPath()) return;
         }
 
         if (now - m_LastStandbyTxMs >= relaypath::kStandbyKeepaliveMs)
@@ -4348,11 +4352,13 @@ namespace osmium
         }
 
         if (promotedAt == 0 || m_RelayMode.load(std::memory_order_acquire) ||
+            !m_AutomaticRelayFallback.load(std::memory_order_acquire) ||
+            (m_LocalRole == proto::PeerRole::Host && (GetPeerCaps() & proto::kPeerCapDirectRecovery) != 0) ||
             PeerManagesDirectRecovery() || ManagesDirectRecovery()) return;
 
         const auto lastDirect = m_LastAuthRxMs.load(std::memory_order_relaxed);
         const bool shouldReturn = m_DirectHealth.ShouldReturn(now, promotedAt, lastDirect, m_LastStandbyRxMs,
-            m_RecentLossX100.load(std::memory_order_relaxed),
+            (std::max)(0, GetCongestionFeedbackLossX100()),
             m_VideoReassemblyStalled.load(std::memory_order_relaxed));
         if (!shouldReturn) return;
 
@@ -4361,13 +4367,31 @@ namespace osmium
         if (UsesPersistentRoutes() && alternateRx != 0 && now < alternateRx + relaypath::kStandbyFreshMs &&
             badSince != 0 && now < badSince + 3200) return;
 
-        const auto epoch = m_RelayEpoch.load(std::memory_order_acquire);
-        if (SendUpgradeControl(proto::P2pUpgradeOp::ReturnToRelay, epoch, m_SessionToken, "", true))
-            ReturnToRelay(epoch);
+        TryReturnToRelay();
     }
 
-    bool OsmiumTransport::TryReturnToRelay()
+    bool OsmiumTransport::IsLanPath() const
     {
+        return m_LanOnly || GetTransportRoute() == static_cast<int32_t>(TransportRoute::LanIPv4);
+    }
+
+    bool OsmiumTransport::HasSevereDirectLoss(uint64_t now, bool ipv6) const
+    {
+        const auto lossSample = m_RecentLossSampleMs.load(std::memory_order_acquire);
+        return relaypath::SevereDirectLoss(now, lossSample, GetRecentLossPercentX100(),
+            m_RecentReceivedSamples.load(std::memory_order_relaxed), ipv6,
+            m_VideoReassemblyStalled.load(std::memory_order_relaxed));
+    }
+
+    int32_t OsmiumTransport::GetCongestionFeedbackLossX100() const
+    {
+        return relaypath::HasFreshLossSample(NowMillis(), m_RecentLossSampleMs.load(std::memory_order_acquire),
+            m_RecentReceivedSamples.load(std::memory_order_relaxed)) ? static_cast<int32_t>(GetRecentLossPercentX100()) : -1;
+    }
+
+    bool OsmiumTransport::TryReturnToRelay(bool manual)
+    {
+        if (IsLanPath() || (!manual && !m_AutomaticRelayFallback.load(std::memory_order_acquire))) return false;
         if (m_RelayMode.load(std::memory_order_acquire)) return true;
         if (m_DirectPromotedAt.load(std::memory_order_acquire) == 0) return false;
         const auto standbyRx = m_LastStandbyRxMs.load(std::memory_order_acquire);
@@ -4378,6 +4402,7 @@ namespace osmium
         uint16_t epoch;
         {
             std::lock_guard<std::mutex> lock(m_UpgradeMutex);
+            if (IsLanPath() || (!manual && !m_AutomaticRelayFallback.load(std::memory_order_acquire))) return false;
             epoch = m_RelayEpoch.load(std::memory_order_relaxed);
             std::memcpy(sessionToken, m_SessionToken, sizeof(sessionToken));
         }
@@ -4386,25 +4411,24 @@ namespace osmium
         return m_RelayMode.load(std::memory_order_acquire);
     }
 
-    void OsmiumTransport::UpdateVideoRecovery(uint64_t now, double fps, double bitrateMbps, bool hasRenderedVideo)
+    void OsmiumTransport::UpdateVideoRecovery(uint64_t now)
     {
         if (!ManagesDirectRecovery()) return;
-        m_VideoRelayRecoveryRoute.store(0, std::memory_order_release);
         auto& monitor = m_VideoRecovery;
         const auto route = static_cast<TransportRoute>(GetTransportRoute());
         const auto migration = GetPathMigrationCount();
         const bool onIpv6 = route == TransportRoute::PublicIPv6;
-        const bool direct = onIpv6 || route == TransportRoute::LanIPv4 || route == TransportRoute::P2pIPv4;
+        const bool direct = onIpv6 || route == TransportRoute::P2pIPv4;
         const bool eligible = direct && IsConnected() && m_EncryptionEnabled.load(std::memory_order_acquire) &&
             (GetPeerCaps() & proto::kPeerCapDirectRecovery) != 0;
         if (!eligible || monitor.route != static_cast<int32_t>(route) || monitor.migration != migration ||
             now - monitor.sampledAt > 1500ULL)
         {
+            m_VideoRelayRecoveryRoute.store(0, std::memory_order_release);
             monitor = {};
             monitor.route = static_cast<int32_t>(route);
             monitor.migration = migration;
         }
-        const uint64_t sampleIntervalMs = monitor.sampledAt == 0 ? 0 : now - monitor.sampledAt;
         monitor.sampledAt = now;
         if (!eligible)
         {
@@ -4412,49 +4436,13 @@ namespace osmium
             return;
         }
 
-        if (hasRenderedVideo && fps < 20.0 && bitrateMbps < 10.0)
-        {
-            if (monitor.lowFpsSince == 0) monitor.lowFpsSince = now;
-            else if (std::abs(fps - monitor.previousFps) > 6.0) ++monitor.largeFpsChanges;
-            monitor.previousFps = fps;
-        }
-        else
-        {
-            monitor.lowFpsSince = 0;
-            monitor.largeFpsChanges = 0;
-        }
-        const bool oscillating = monitor.lowFpsSince != 0 && now - monitor.lowFpsSince >= 10000ULL &&
-            monitor.largeFpsChanges >= 3;
-
         const auto lastRx = m_LastAuthRxMs.load(std::memory_order_relaxed);
-        const bool silent = lastRx != 0 && now >= lastRx && now - lastRx >= 4000ULL;
-        const uint32_t minLoss = onIpv6 ? 1200U : 2500U;
-        const uint32_t loss = GetRecentLossPercentX100();
-        const bool lowFpsWithLoss = hasRenderedVideo && fps <= 12.0 &&
-            bitrateMbps > 0.0 && bitrateMbps <= 2.0 && loss >= minLoss;
-        const uint64_t requiredEvidenceMs = onIpv6 ? 6000ULL : 8000ULL;
-        auto& evidenceMs = monitor.lossyLowFpsEvidenceMs;
-        if (lowFpsWithLoss)
-            evidenceMs = (std::min)(requiredEvidenceMs, evidenceMs + sampleIntervalMs);
-        else
-            evidenceMs -= (std::min)(evidenceMs, sampleIntervalMs);
-
-        if (evidenceMs >= requiredEvidenceMs && !monitor.sustainedLowFpsWithLoss)
-        {
-            monitor.sustainedLowFpsWithLoss = true;
-            OSM_LOG_WARN("Sustained low video frame rate: %.1f fps at %.2f Mbps, %.1f%% loss (route=%d)",
-                         fps, bitrateMbps, loss / 100.0, static_cast<int32_t>(route));
-        }
-        else if (evidenceMs <= requiredEvidenceMs / 2)
-        {
-            monitor.sustainedLowFpsWithLoss = false;
-        }
-        const bool stalled = fps == 0 && (silent || (m_VideoReassemblyStalled.load(std::memory_order_relaxed) &&
-            loss >= minLoss));
-        if (!stalled) monitor.stalledSince = 0;
-        else if (monitor.stalledSince == 0) monitor.stalledSince = now;
-        const bool needRecovery = oscillating || monitor.sustainedLowFpsWithLoss ||
-            (monitor.stalledSince != 0 && now - monitor.stalledSince >= (onIpv6 ? 5500ULL : 7500ULL));
+        const bool silent = relaypath::DirectUnreachable(now, lastRx);
+        if (!HasSevereDirectLoss(now, onIpv6)) monitor.lossSince = 0;
+        else if (monitor.lossSince == 0) monitor.lossSince = now;
+        const bool sustainedLoss = monitor.lossSince != 0 &&
+            now - monitor.lossSince >= (onIpv6 ? relaypath::kIpv6VideoLossMs : relaypath::kDirectVideoLossMs);
+        const bool needRecovery = silent || sustainedLoss;
 
         bool waitingForIpv4 = false;
         {
@@ -4487,32 +4475,44 @@ namespace osmium
                 m_Ipv4StandbySwitchRequested.store(false, std::memory_order_relaxed);
                 m_Ipv4StandbyProbeUrgent = false;
             }
-            if (m_RelayPreferred) return;
+            if (m_RelayPreferred)
+            {
+                m_VideoRelayRecoveryRoute.store(0, std::memory_order_release);
+                return;
+            }
         }
-        if (needRecovery && !waitingForIpv4 && GetTransportRoute() == static_cast<int32_t>(route))
+        if (needRecovery && !waitingForIpv4 && GetTransportRoute() == static_cast<int32_t>(route) &&
+            m_AutomaticRelayFallback.load(std::memory_order_acquire))
         {
-            if (oscillating || monitor.sustainedLowFpsWithLoss)
+            if (!silent)
                 m_RelayProbeHoldUntil.store(now + 20000ULL, std::memory_order_relaxed);
             if (!TryReturnToRelay())
+            {
+                m_VideoRelayRecoveryForSilence.store(silent, std::memory_order_relaxed);
                 m_VideoRelayRecoveryRoute.store(static_cast<int32_t>(route), std::memory_order_release);
+                return;
+            }
         }
+        m_VideoRelayRecoveryRoute.store(0, std::memory_order_release);
     }
 
     int32_t OsmiumTransport::GetDirectRecoveryState() const
     {
-        if (m_Closed.load() || m_RelayMode.load() || !m_EncryptionEnabled.load() ||
+        if (m_Closed.load() || IsLanPath() || m_RelayMode.load() || !m_EncryptionEnabled.load() ||
             (GetPeerCaps() & proto::kPeerCapDirectRecovery) == 0) return 0;
+        if (!m_AutomaticRelayFallback.load(std::memory_order_acquire)) return 1;
+        const auto now = NowMillis();
+        const auto lastRx = m_LastAuthRxMs.load(std::memory_order_relaxed);
         if (ManagesDirectRecovery())
         {
             const int32_t requestedRoute = m_VideoRelayRecoveryRoute.load(std::memory_order_acquire);
-            return requestedRoute != 0 && requestedRoute == GetTransportRoute() ? 2 : 1;
+            if (requestedRoute == 0 || requestedRoute != GetTransportRoute()) return 1;
+            const bool confirmed = m_VideoRelayRecoveryForSilence.load(std::memory_order_relaxed)
+                ? relaypath::DirectUnreachable(now, lastRx)
+                : HasSevereDirectLoss(now, requestedRoute == static_cast<int32_t>(TransportRoute::PublicIPv6));
+            return confirmed ? 2 : 1;
         }
-        const auto since = m_DirectBadSince.load(std::memory_order_acquire);
-        const auto now = NowMillis();
-        const auto lastRx = m_LastAuthRxMs.load(std::memory_order_relaxed);
-        const bool exhausted = since != 0 && ((now >= since && now - since >= 6500) ||
-            (lastRx != 0 && now >= lastRx && now - lastRx >= 2600));
-        return exhausted ? 2 : 1;
+        return relaypath::DirectUnreachable(now, lastRx) ? 2 : 1;
     }
 
 
@@ -4520,7 +4520,7 @@ namespace osmium
     {
         {
             std::lock_guard<std::mutex> lock(m_UpgradeMutex);
-            if (m_RelayMode.load(std::memory_order_acquire) ||
+            if (IsLanPath() || m_RelayMode.load(std::memory_order_acquire) ||
                 m_DirectPromotedAt.load(std::memory_order_acquire) == 0 || epoch != m_RelayEpoch.load(std::memory_order_acquire)) return;
             if (!PeerManagesDirectRecovery() && !ManagesDirectRecovery())
                 m_UpgradeDeclined = m_RelayCycles.RecordReturn(UsesPersistentRoutes());
@@ -4658,7 +4658,8 @@ namespace osmium
             {
                 if (hdr->roundId == 0) m_LastStandbyRxMs = NowMillis();
             }
-            else ReturnToRelay(hdr->roundId);
+            else if (m_LocalRole == proto::PeerRole::Host || m_AutomaticRelayFallback.load(std::memory_order_acquire))
+                ReturnToRelay(hdr->roundId);
             return;
         }
 

@@ -949,6 +949,12 @@
                                       SelectionChanged="ConnectionModeCombo_Changed" />
                         </controls:SettingsRowCard>
 
+                        <controls:SettingsRowCard x:Name="RowAutomaticRelayFallback" Glyph="&#xE8AB;">
+                            <ToggleSwitch x:Name="AutomaticRelayFallbackSwitch"
+                                          Style="{StaticResource OsmiumCompactToggleStyle}"
+                                          Toggled="AutomaticRelayFallbackSwitch_Toggled" />
+                        </controls:SettingsRowCard>
+
                         <controls:SettingsRowCard x:Name="RowConservativeNatPunch" Glyph="&#xE83D;">
                             <ToggleSwitch x:Name="ConservativeNatPunchSwitch"
                                           Style="{StaticResource OsmiumCompactToggleStyle}"
