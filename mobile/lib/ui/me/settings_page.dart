@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:osmium_mobile/core/constants/osmium_constants.dart';
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 import 'package:osmium_mobile/core/models/osmium_settings.dart';
+import 'package:osmium_mobile/core/models/stream_display_options.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
 import 'package:osmium_mobile/services/signaling/signaling_client.dart';
@@ -468,8 +469,8 @@ class VideoSettingsPage extends ConsumerWidget {
     );
     final resIndex = resIdx >= 0 ? resIdx : 1;
     final android = Platform.isAndroid;
-    final fixedResolutionLabel = '${s.desiredWidth}×${s.desiredHeight}';
-    final fixedFpsLabel = '${s.desiredFps} FPS';
+    final resolutionOptions = s.streamResolutionOptions;
+    final frameRateOptions = s.streamFrameRateOptions;
 
     final bitrateOptions = s.unlockBitrate
         ? _bitratesUnlocked
@@ -495,19 +496,17 @@ class VideoSettingsPage extends ConsumerWidget {
                       child: Column(
                         children: [
                           if (android)
-                            MobileOptionTile<StreamDisplaySource>(
+                            MobileOptionTile<StreamDisplayOption<StreamResolution>>(
                               title: context.l10n.streamResolution,
-                              options: streamDisplaySourceOptions(
-                                s.resolutionSource,
-                              ),
-                              value: s.resolutionSource,
-                              labelFor: (source) => streamDisplaySourceLabel(
+                              options: resolutionOptions.choices,
+                              value: resolutionOptions.selected,
+                              labelFor: (option) => streamDisplayOptionLabel(
                                 context,
-                                source,
-                                fixedResolutionLabel,
+                                option,
+                                streamResolutionLabel,
                               ),
-                              onSelected: (source) =>
-                                  update(s.copyWith(resolutionSource: source)),
+                              onSelected: (option) =>
+                                  update(s.withStreamResolution(option)),
                             )
                           else
                             MobileOptionTile<(String, int, int)>(
@@ -524,19 +523,17 @@ class VideoSettingsPage extends ConsumerWidget {
                             ),
                           const MobileDivider(),
                           if (android)
-                            MobileOptionTile<StreamDisplaySource>(
+                            MobileOptionTile<StreamDisplayOption<int>>(
                               title: context.l10n.frameRate,
-                              options: streamDisplaySourceOptions(
-                                s.frameRateSource,
-                              ),
-                              value: s.frameRateSource,
-                              labelFor: (source) => streamDisplaySourceLabel(
+                              options: frameRateOptions.choices,
+                              value: frameRateOptions.selected,
+                              labelFor: (option) => streamDisplayOptionLabel(
                                 context,
-                                source,
-                                fixedFpsLabel,
+                                option,
+                                streamFrameRateLabel,
                               ),
-                              onSelected: (source) =>
-                                  update(s.copyWith(frameRateSource: source)),
+                              onSelected: (option) =>
+                                  update(s.withStreamFrameRate(option)),
                             )
                           else
                             MobileOptionTile<int>(

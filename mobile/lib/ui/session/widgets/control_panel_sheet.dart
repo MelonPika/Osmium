@@ -12,6 +12,7 @@ import 'package:osmium_mobile/core/constants/osmium_strings.dart';
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 import 'package:osmium_mobile/core/models/host_status.dart';
 import 'package:osmium_mobile/core/models/osmium_settings.dart';
+import 'package:osmium_mobile/core/models/stream_display_options.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
 import 'package:osmium_mobile/services/permissions/file_permission_service.dart';
@@ -834,22 +835,22 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
     );
   }
 
-  Widget _streamSourceRow({
+  Widget _streamDisplayRow<T extends Object>({
     required String label,
-    required StreamDisplaySource source,
-    required String fixedLabel,
-    required ValueChanged<StreamDisplaySource> onSelect,
+    required StreamDisplayOptions<T> options,
+    required String Function(T) fixedLabel,
+    required ValueChanged<StreamDisplayOption<T>> onSelect,
   }) => _LabeledRow(
     label: label,
-    child: MobileOptionDropdown<StreamDisplaySource>(
-      options: streamDisplaySourceOptions(source),
-      value: source,
-      labelFor: (option) => streamDisplaySourceLabel(context, option, fixedLabel),
+    child: MobileOptionDropdown<StreamDisplayOption<T>>(
+      options: options.choices,
+      value: options.selected,
+      labelFor: (option) => streamDisplayOptionLabel(context, option, fixedLabel),
       onSelected: onSelect,
       darkPopup: true,
       anchorBuilder: (open) => SessionGroupButton(
         icon: Icons.expand_more_rounded,
-        label: streamDisplaySourceLabel(context, source, fixedLabel),
+        label: streamDisplayOptionLabel(context, options.selected, fixedLabel),
         onTap: open,
       ),
     ),
@@ -908,20 +909,19 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
               ),
             )
           else ...[
-            _streamSourceRow(
+            _streamDisplayRow(
               label: context.l10n.streamResolution,
-              source: s.resolutionSource,
-              fixedLabel: '${s.desiredWidth}×${s.desiredHeight}',
-              onSelect: (source) => applyVideo(
-                widget.settings.copyWith(resolutionSource: source),
-              ),
+              options: s.streamResolutionOptions,
+              fixedLabel: streamResolutionLabel,
+              onSelect: (option) =>
+                  applyVideo(widget.settings.withStreamResolution(option)),
             ),
-            _streamSourceRow(
+            _streamDisplayRow(
               label: context.l10n.frameRate,
-              source: s.frameRateSource,
-              fixedLabel: '${s.desiredFps} FPS',
-              onSelect: (source) =>
-                  applyVideo(widget.settings.copyWith(frameRateSource: source)),
+              options: s.streamFrameRateOptions,
+              fixedLabel: streamFrameRateLabel,
+              onSelect: (option) =>
+                  applyVideo(widget.settings.withStreamFrameRate(option)),
             ),
           ],
         ] else ...[

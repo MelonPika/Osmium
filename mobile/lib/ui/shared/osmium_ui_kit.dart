@@ -6,6 +6,7 @@ import 'package:flutter_miuix/miuix.dart';
 
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 import 'package:osmium_mobile/core/models/osmium_settings.dart';
+import 'package:osmium_mobile/core/models/stream_display_options.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
 
@@ -1108,23 +1109,20 @@ class _AssistIconPainter extends CustomPainter {
       oldDelegate.selected != selected || oldDelegate.color != color;
 }
 
-String streamDisplaySourceLabel(
+String streamDisplayOptionLabel<T extends Object>(
   BuildContext context,
-  StreamDisplaySource source,
-  String fixedLabel,
-) => switch (source) {
+  StreamDisplayOption<T> option,
+  String Function(T) fixedLabel,
+) => switch (option.source) {
   StreamDisplaySource.host => context.l10n.followHostDisplay,
   StreamDisplaySource.controller => context.l10n.followControllerDisplay,
-  StreamDisplaySource.fixed => fixedLabel,
+  StreamDisplaySource.fixed => fixedLabel(option.fixedValue!),
 };
 
-List<StreamDisplaySource> streamDisplaySourceOptions(
-  StreamDisplaySource selected,
-) => [
-  StreamDisplaySource.host,
-  StreamDisplaySource.controller,
-  if (selected == StreamDisplaySource.fixed) StreamDisplaySource.fixed,
-];
+String streamResolutionLabel(StreamResolution value) =>
+    '${value.width}×${value.height}';
+
+String streamFrameRateLabel(int value) => '$value FPS';
 
 class MobileOptionDropdown<T extends Object> extends StatelessWidget {
   const MobileOptionDropdown({
