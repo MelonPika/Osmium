@@ -184,9 +184,17 @@
   "captureExternalMouse": "外接鼠标捕获",
   "externalMouseSensitivity": "外接鼠标灵敏度",
   "ime": "输入法",
+  "phoneIme": "手机输入法",
+  "keyboardShortcuts": "快捷键",
+  "expandFloatingKeyboard": "展开悬浮键盘",
+  "collapseFloatingKeyboard": "折叠悬浮键盘",
+  "closeKeyboard": "关闭键盘",
+  "sendDraftText": "发送文字",
   "pcKeyboard": "电脑键盘",
   "display2": "显示器",
   "streamResolution": "串流分辨率",
+  "followHostDisplay": "跟随被控端",
+  "followControllerDisplay": "跟随控制端",
   "frameRate": "帧率",
   "autoBitrate": "自动码率",
   "unlock500MbpsCap": "解锁 500M 上限",
@@ -806,5 +814,53 @@
         "type": "int"
       }
     }
-  }
+  },
+  "extendedDisplayResolution": "副屏分辨率",
+  "extendedDisplayCustomResolution": "自定义分辨率",
+  "extendedDisplayConfigureInvite": "{device}请求将本设备用作Windows无线扩展显示器。",
+  "@extendedDisplayConfigureInvite": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "extendedDisplayNativeResolution": "手机原生分辨率{width}×{height}",
+  "@extendedDisplayNativeResolution": {
+    "placeholders": {
+      "width": {
+        "type": "int"
+      },
+      "height": {
+        "type": "int"
+      }
+    }
+  },
+  "extendedDisplayInvalidResolution": "请输入偶数像素值，宽度320至8192，高度320至4320。",
+  "extendedDisplayWidth": "宽度（像素）",
+  "extendedDisplayHeight": "高度（像素）",
+  "extendedDisplayApplyAndReconnect": "应用并重连",
+  "extendedDisplayChange": "更改",
+  "layoutWorkshopCloudQuota": "云端配额",
+  "layoutWorkshopCloudUsage": "已用{used}/{limit}套 - 剩余{remaining}套",
+  "@layoutWorkshopCloudUsage": {
+    "placeholders": {
+      "used": {
+        "type": "int"
+      },
+      "limit": {
+        "type": "int"
+      },
+      "remaining": {
+        "type": "int"
+      }
+    }
+  },
+  "layoutWorkshopQuotaSignIn": "登录后查看云端配额",
+  "layoutWorkshopQuotaLoading": "正在读取云端配额…",
+  "layoutWorkshopQuotaUnavailable": "暂无法获取云端配额",
+  "layoutWorkshopBuiltIn": "系统内置",
+  "layoutWorkshopOnCloud": "已上云",
+  "layoutWorkshopLocalOnly": "未上云",
+  "layoutWorkshopCloudStatusUnknown": "上云状态待确认"
 }

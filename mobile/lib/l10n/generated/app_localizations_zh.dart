@@ -589,6 +589,24 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ime => '输入法';
 
   @override
+  String get phoneIme => '手机输入法';
+
+  @override
+  String get keyboardShortcuts => '快捷键';
+
+  @override
+  String get expandFloatingKeyboard => '展开悬浮键盘';
+
+  @override
+  String get collapseFloatingKeyboard => '折叠悬浮键盘';
+
+  @override
+  String get closeKeyboard => '关闭键盘';
+
+  @override
+  String get sendDraftText => '发送文字';
+
+  @override
   String get pcKeyboard => '电脑键盘';
 
   @override
@@ -596,6 +614,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get streamResolution => '串流分辨率';
+
+  @override
+  String get followHostDisplay => '跟随被控端';
+
+  @override
+  String get followControllerDisplay => '跟随控制端';
 
   @override
   String get frameRate => '帧率';
@@ -2555,4 +2579,59 @@ class AppLocalizationsZh extends AppLocalizations {
   String layoutExchangeEngagement(int uses, int shares) {
     return '$uses人使用 - $shares人接收分享';
   }
+
+  @override
+  String get extendedDisplayResolution => '副屏分辨率';
+
+  @override
+  String get extendedDisplayCustomResolution => '自定义分辨率';
+
+  @override
+  String extendedDisplayConfigureInvite(String device) =>
+      '$device请求将本设备用作Windows无线扩展显示器。';
+
+  @override
+  String extendedDisplayNativeResolution(int width, int height) => '手机原生分辨率$width×$height';
+
+  @override
+  String get extendedDisplayInvalidResolution => '请输入偶数像素值，宽度320至8192，高度320至4320。';
+
+  @override
+  String get extendedDisplayWidth => '宽度（像素）';
+
+  @override
+  String get extendedDisplayHeight => '高度（像素）';
+
+  @override
+  String get extendedDisplayApplyAndReconnect => '应用并重连';
+
+  @override
+  String get extendedDisplayChange => '更改';
+
+  @override
+  String get layoutWorkshopCloudQuota => '云端配额';
+
+  @override
+  String layoutWorkshopCloudUsage(int used, int limit, int remaining) => '已用$used/$limit套 - 剩余$remaining套';
+
+  @override
+  String get layoutWorkshopQuotaSignIn => '登录后查看云端配额';
+
+  @override
+  String get layoutWorkshopQuotaLoading => '正在读取云端配额…';
+
+  @override
+  String get layoutWorkshopQuotaUnavailable => '暂无法获取云端配额';
+
+  @override
+  String get layoutWorkshopBuiltIn => '系统内置';
+
+  @override
+  String get layoutWorkshopOnCloud => '已上云';
+
+  @override
+  String get layoutWorkshopLocalOnly => '未上云';
+
+  @override
+  String get layoutWorkshopCloudStatusUnknown => '上云状态待确认';
 }

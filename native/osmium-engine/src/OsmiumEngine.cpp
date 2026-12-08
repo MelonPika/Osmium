@@ -410,15 +410,13 @@ namespace
         std::atomic<bool> driverCacheDirty{true};
         std::atomic<bool> idrRecoveryPending{true};
         std::atomic<uint64_t> lastKeyFrameEmitMs{0};
-        std::atomic<uint64_t> lastIdrReqAcceptedMs{0};
-        std::atomic<uint32_t> idrReqBurstCount{0};
-        std::atomic<uint64_t> idrReqBurstWindowStartMs{0};
         std::atomic<bool> emergencyIdrShrinkPending{false};
         std::atomic<bool> clientSupportsFec{false};
         std::atomic<uint32_t> clientFeedbackRttMs{0};
         std::atomic<uint32_t> clientFeedbackLossPermille{0};
         std::atomic<uint64_t> clientFeedbackSeq{0};
         std::atomic<bool> bitrateLimitChanged{false};
+        std::atomic<int32_t> encoderBitrateKbps{0};
         std::atomic<int32_t> congestionLevel{0};
         std::atomic<bool> stopFlag{false};
 
@@ -625,7 +623,7 @@ namespace
                 display.restoreName = names[active];
         }
 
-        if (!manager.PlugDisplay(command.width, command.height, command.refreshRate, 0, 0, display.info, true))
+        if (!manager.PlugDisplay(command.width, command.height, command.refreshRate, 0, 0, display.info))
             return SessionVirtualDisplayResult::Failed;
 
         const auto& info = display.info;
@@ -895,6 +893,7 @@ namespace
             << ",\"streamHeight\":" << streamH
             << ",\"fps\":" << video.fps
             << ",\"bitrateKbps\":" << video.bitrateKbps
+            << ",\"encoderBitrateKbps\":" << ctx->encoderBitrateKbps.load(std::memory_order_relaxed)
             << ",\"hostHdrEnabled\":" << (hostHdrEnabled ? "true" : "false")
             << ",\"hdr\":" << (hdr ? "true" : "false")
             << ",\"yuv444\":" << (yuv444 ? "true" : "false")
@@ -1780,6 +1779,7 @@ namespace
                 if (!ctx->capture.Initialize(dispIdx, capCursor, targetDeviceName))
                 {
                     if (!sessionVirtualSelected && !ctx->isExtendedDisplay &&
+                        (ctx->targetDisplayDeviceName.empty() || targetDeviceName != ctx->targetDisplayDeviceName) &&
                         (dispIdx != 0 || !targetDeviceName.empty()) && ctx->capture.Initialize(0, capCursor))
                     {
                         targetDeviceName.clear();
@@ -1830,6 +1830,7 @@ namespace
             const int32_t routeAtOpen = ctx->transport->GetTransportRoute();
             const bool isWanOrRelay =
                 (routeAtOpen != static_cast<int32_t>(TransportRoute::LanIPv4));
+            const bool isRelay = routeAtOpen == static_cast<int32_t>(TransportRoute::CloudRelay);
             const bool isWanP2p =
                 (routeAtOpen == static_cast<int32_t>(TransportRoute::P2pIPv4) ||
                  routeAtOpen == static_cast<int32_t>(TransportRoute::PublicIPv6));
@@ -1842,7 +1843,7 @@ namespace
             }
             else if (!pipelineInitialized || routeAtOpen != previousRoute)
             {
-                if (isWanP2p) openBitrateKbps = video::StartWanBitrateKbps(settings.bitrateKbps);
+                if (isWanP2p || isRelay) openBitrateKbps = video::StartWanBitrateKbps(settings.bitrateKbps);
             }
             else
             {
@@ -1958,6 +1959,7 @@ namespace
             activeFps = mode.fps;
             configuredBitrateKbps = settings.bitrateKbps;
             effectiveBitrateKbps = openBitrateKbps;
+            ctx->encoderBitrateKbps.store(ctx->encoder.GetActiveBitrateKbps(), std::memory_order_relaxed);
             pipelineInitialized = true;
             waitingForPipelineKeyframe = true;
             if (!preserveCongestion)
@@ -2105,6 +2107,8 @@ namespace
         uint32_t timingIdrCount = 0;
         uint32_t timingKeyNackRetx = 0;
         uint32_t timingVideoSendFailures = 0;
+        constexpr uint64_t relayFeedbackWarmupMs = 350;
+        uint64_t relayFeedbackReadyMs = lastStatsMs + relayFeedbackWarmupMs;
         uint64_t probeTrafficBytes = 0;
         uint64_t lastProbeTrafficMs = lastStatsMs;
         uint64_t lastVideoSendFailureMs = 0;
@@ -2202,18 +2206,21 @@ namespace
             uint64_t nowMs = NowMillis();
             const int32_t route = ctx->transport->GetTransportRoute();
             const uint32_t migration = ctx->transport->GetPathMigrationCount();
+            const bool relayRoute = route == static_cast<int32_t>(TransportRoute::CloudRelay);
+            const bool lanRoute = route == static_cast<int32_t>(TransportRoute::LanIPv4);
             if (route != previousRoute || migration != previousMigration)
             {
-                const bool relayChanged = (route == static_cast<int32_t>(TransportRoute::CloudRelay)) !=
-                                          (previousRoute == static_cast<int32_t>(TransportRoute::CloudRelay));
-                const bool lanChanged = (route == static_cast<int32_t>(TransportRoute::LanIPv4)) !=
-                                        (previousRoute == static_cast<int32_t>(TransportRoute::LanIPv4));
+                const bool relayChanged =
+                    relayRoute != (previousRoute == static_cast<int32_t>(TransportRoute::CloudRelay));
+                const bool lanChanged =
+                    lanRoute != (previousRoute == static_cast<int32_t>(TransportRoute::LanIPv4));
                 previousRoute = route;
                 previousMigration = migration;
                 if (relayChanged || lanChanged)
                 {
                     std::lock_guard<std::mutex> lock(ctx->cfgMutex);
                     ctx->videoSettings = GetSessionVideoSettings(ctx, route);
+                    configuredBitrateKbps = ctx->videoSettings.bitrateKbps;
                     ctx->reconfigNeeded.store(true);
                 }
                 NotifyHostStatusDirty(ctx);
@@ -2231,8 +2238,16 @@ namespace
                 lastVideoSendFailureMs = 0;
                 wanPacer.nextSendUs = loopStartUs;
                 ctx->congestionLevel.store(0, std::memory_order_relaxed);
-                if (route == static_cast<int32_t>(TransportRoute::P2pIPv4) ||
-                    route == static_cast<int32_t>(TransportRoute::PublicIPv6))
+                if (relayRoute)
+                {
+                    relayFeedbackReadyMs = nowMs + relayFeedbackWarmupMs;
+                    lastBitrateReopenMs = 0;
+                    effectiveBitrateKbps = std::min(effectiveBitrateKbps,
+                                                   video::StartWanBitrateKbps(configuredBitrateKbps));
+                    ctx->encoder.UpdateBitrate(effectiveBitrateKbps);
+                }
+                else if (route == static_cast<int32_t>(TransportRoute::P2pIPv4) ||
+                         route == static_cast<int32_t>(TransportRoute::PublicIPv6))
                 {
                     effectiveBitrateKbps = video::StartWanBitrateKbps(configuredBitrateKbps);
                     ctx->encoder.UpdateBitrate(effectiveBitrateKbps);
@@ -2359,10 +2374,9 @@ namespace
                 }
             }
 
-            const bool relayRoute = route == static_cast<int32_t>(TransportRoute::CloudRelay);
-            const bool lanRoute = route == static_cast<int32_t>(TransportRoute::LanIPv4);
             const bool ipv6Route = route == static_cast<int32_t>(TransportRoute::PublicIPv6);
             const bool wanP2pRoute = !lanRoute && !relayRoute;
+            const bool relayWarming = relayRoute && nowMs < relayFeedbackReadyMs;
             const int32_t floorKbps = std::min(configuredBitrateKbps, relayRoute
                                           ? 500
                                           : (lanRoute ? std::clamp(configuredBitrateKbps / 8, 2000, 6000)
@@ -2370,7 +2384,7 @@ namespace
 
 
             if (ctx->emergencyIdrShrinkPending.exchange(false, std::memory_order_acq_rel) &&
-                (relayRoute || (!lanRoute && lastFeedbackSeq == 0) ||
+                ((relayRoute && !relayWarming) || (wanP2pRoute && lastFeedbackSeq == 0) ||
                  (ipv6Route && ipv6LossRecovery &&
                   ctx->clientFeedbackLossPermille.load(std::memory_order_relaxed) >= proto::kPingMaxLossPermille)))
             {
@@ -2398,6 +2412,7 @@ namespace
                 ctx->encoder.UpdateBitrate(effectiveBitrateKbps);
             }
             const uint64_t fbSeq = ctx->clientFeedbackSeq.load(std::memory_order_acquire);
+            if (relayWarming) lastFeedbackSeq = fbSeq;
             if (fbSeq != lastFeedbackSeq)
             {
                 lastFeedbackSeq = fbSeq;
@@ -2609,7 +2624,7 @@ namespace
                         const uint32_t probeLoss = wanP2pRoute ? wanLossPermille : lossPermille;
                         const int32_t nextKbps = bitrateProbe.Observe(nowMs, rttMs, probeLoss, trafficKbps,
                             effectiveBitrateKbps, ctx->encoder.GetActiveBitrateKbps(), configuredBitrateKbps,
-                            bitrateChangeForcesIdr, sendPressure);
+                            bitrateChangeForcesIdr, sendPressure, relayRoute);
                         if (nextKbps != effectiveBitrateKbps)
                         {
                             effectiveBitrateKbps = nextKbps;
@@ -2631,7 +2646,7 @@ namespace
             const bool profileChanged = wantedWanProfile != activeWanProfile;
             const bool bitrateReopen = !ctx->encoder.SupportsRuntimeBitrate() && effectiveBitrateKbps != activeKbps &&
                 (severeDropReady || reopenElapsedMs >= 1150ULL);
-            if ((profileChanged && reopenElapsedMs >= 1400ULL) || bitrateReopen)
+            if (!ctx->reconfigNeeded.load() && ((profileChanged && reopenElapsedMs >= 1400ULL) || bitrateReopen))
             {
                 lastBitrateReopenMs = nowMs;
                 if (bitrateReopen)
@@ -2649,6 +2664,7 @@ namespace
                     }
                 }
             }
+            ctx->encoderBitrateKbps.store(ctx->encoder.GetActiveBitrateKbps(), std::memory_order_relaxed);
 
             if (nowMs - lastMonitorTickMs >= 200)
             {
@@ -3201,6 +3217,10 @@ namespace
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
         std::vector<uint8_t> plain;
         uint64_t lastPeerRxMs = NowMillis();
+        std::pair<TransportRoute, uint32_t> idrRequestPath{};
+        uint64_t lastIdrRequestMs = 0;
+        uint64_t idrBurstStartMs = 0;
+        uint32_t idrBurstCount = 0;
 
 
         const uint64_t clientKeepaliveTimeoutMs = ctx->transport->GetTransportRoute() ==
@@ -3369,6 +3389,13 @@ namespace
 
                 if (type == proto::AppPacketType::VideoIdrRequest)
                 {
+                    const auto route = static_cast<TransportRoute>(ctx->transport->GetTransportRoute());
+                    const auto path = std::pair{route, ctx->transport->GetPathMigrationCount()};
+                    if (path != idrRequestPath)
+                    {
+                        idrRequestPath = path;
+                        lastIdrRequestMs = idrBurstStartMs = 0;
+                    }
                     const int32_t cong = ctx->congestionLevel.load(std::memory_order_relaxed);
                     const uint64_t peerRttMs = std::max<uint64_t>(
                         ctx->transport->GetLastRttMs(),
@@ -3378,25 +3405,19 @@ namespace
                     const uint64_t cooldownMs = std::max(baseCooldownMs, rttFloorMs);
                     const uint64_t lastKeyMs = std::max(
                         ctx->lastKeyFrameEmitMs.load(std::memory_order_relaxed),
-                        ctx->lastIdrReqAcceptedMs.load(std::memory_order_relaxed));
+                        lastIdrRequestMs);
                     if (lastKeyMs == 0 || (nowMs >= lastKeyMs && nowMs - lastKeyMs >= cooldownMs))
                     {
-                        ctx->lastIdrReqAcceptedMs.store(nowMs, std::memory_order_relaxed);
-                        const uint64_t winStart = ctx->idrReqBurstWindowStartMs.load(std::memory_order_relaxed);
-                        uint32_t burstCount = 1;
-                        if (winStart == 0 || (nowMs - winStart) > 4000ULL)
+                        lastIdrRequestMs = nowMs;
+                        if (idrBurstStartMs == 0 || nowMs - idrBurstStartMs > 4000ULL)
                         {
-                            ctx->idrReqBurstWindowStartMs.store(nowMs, std::memory_order_relaxed);
-                            ctx->idrReqBurstCount.store(1, std::memory_order_relaxed);
+                            idrBurstStartMs = nowMs;
+                            idrBurstCount = 0;
                         }
-                        else
-                        {
-                            burstCount = ctx->idrReqBurstCount.fetch_add(1, std::memory_order_relaxed) + 1;
-                        }
-                        const auto route = static_cast<TransportRoute>(ctx->transport->GetTransportRoute());
-                        if ((route == TransportRoute::CloudRelay && burstCount >= 2) ||
+                        ++idrBurstCount;
+                        if ((route == TransportRoute::CloudRelay && idrBurstCount >= 2) ||
                             ((route == TransportRoute::P2pIPv4 || route == TransportRoute::PublicIPv6) &&
-                             burstCount == 2))
+                             idrBurstCount == 2))
                         {
                             ctx->emergencyIdrShrinkPending.store(true, std::memory_order_release);
                         }
@@ -5998,6 +6019,28 @@ OSMIUM_API void Osmium_UnplugAllVirtualDisplays(void)
     VirtualDisplayManager::Instance().UnplugAll();
 }
 
+OSMIUM_API int32_t Osmium_GetVirtualDisplayPlacement(uint32_t slotId, OsmiumVirtualDisplayPlacement* placement)
+{
+    return placement && VirtualDisplayManager::Instance().GetDisplayPlacement(slotId, *placement) ? 1 : 0;
+}
+
+OSMIUM_API int32_t Osmium_RestoreVirtualDisplayPlacement(uint32_t slotId, const OsmiumVirtualDisplayPlacement* placement)
+{
+    return placement && VirtualDisplayManager::Instance().RestoreDisplayPlacement(slotId, *placement) ? 1 : 0;
+}
+
+OSMIUM_API int32_t Osmium_BeginHostDisplayBehavior(
+    int32_t behavior, int32_t width, int32_t height, int32_t refreshHz, OsmiumVirtualDisplayInfo* outInfo)
+{
+    return outInfo && VirtualDisplayManager::Instance().BeginHostDisplayBehavior(
+        static_cast<HostDisplayBehavior>(behavior), width, height, refreshHz, *outInfo) ? 1 : 0;
+}
+
+OSMIUM_API int32_t Osmium_EndHostDisplayBehavior(uint32_t slotId)
+{
+    return VirtualDisplayManager::Instance().EndHostDisplayBehavior(slotId) ? 1 : 0;
+}
+
 OSMIUM_API int32_t Osmium_RunSystemService(void)
 {
     return HostSystemAgent::RunSystemServiceMain();
@@ -6547,6 +6590,7 @@ OSMIUM_API int32_t Osmium_StartHostSession(
         }
     }
     ctx->config.targetDisplayDeviceName = nullptr;
+    if (!ctx->isExtendedDisplay) ctx->sessionDisplayName = ctx->targetDisplayDeviceName;
     if (ctx->isExtendedDisplay)
     {
         ctx->config.allowRemoteDriverMgmt = 0;

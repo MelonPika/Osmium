@@ -1175,6 +1175,13 @@ abstract class AppLocalizations {
   /// **'IME'**
   String get ime;
 
+  String get phoneIme;
+  String get keyboardShortcuts;
+  String get expandFloatingKeyboard;
+  String get collapseFloatingKeyboard;
+  String get closeKeyboard;
+  String get sendDraftText;
+
   /// No description provided for @pcKeyboard.
   ///
   /// In en, this message translates to:
@@ -1192,6 +1199,9 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Stream resolution'**
   String get streamResolution;
+
+  String get followHostDisplay;
+  String get followControllerDisplay;
 
   /// No description provided for @frameRate.
   ///
@@ -4688,6 +4698,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{uses} users - {shares} accepted shares'**
   String layoutExchangeEngagement(int uses, int shares);
+
+  String get extendedDisplayResolution;
+
+  String get extendedDisplayCustomResolution;
+
+  String extendedDisplayConfigureInvite(String device);
+
+  String extendedDisplayNativeResolution(int width, int height);
+
+  String get extendedDisplayInvalidResolution;
+
+  String get extendedDisplayWidth;
+
+  String get extendedDisplayHeight;
+
+  String get extendedDisplayApplyAndReconnect;
+
+  String get extendedDisplayChange;
+
+  String get layoutWorkshopCloudQuota;
+
+  String layoutWorkshopCloudUsage(int used, int limit, int remaining);
+
+  String get layoutWorkshopQuotaSignIn;
+
+  String get layoutWorkshopQuotaLoading;
+
+  String get layoutWorkshopQuotaUnavailable;
+
+  String get layoutWorkshopBuiltIn;
+
+  String get layoutWorkshopOnCloud;
+
+  String get layoutWorkshopLocalOnly;
+
+  String get layoutWorkshopCloudStatusUnknown;
 }
 
 class _AppLocalizationsDelegate

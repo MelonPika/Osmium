@@ -18,6 +18,14 @@ public enum HardwarePreference
     ForceSoftware = 2
 }
 
+public enum HostDisplayBehavior
+{
+    Unchanged = 0,
+    Extend = 1,
+    Primary = 2,
+    Only = 3
+}
+
 public enum StreamWindowMode
 {
     Fullscreen = 0,
@@ -404,6 +412,8 @@ public sealed class OsmiumSettings
         get;
         set;
     } = 0;
+
+    public HostDisplayBehavior HostDisplayBehavior { get; set; }
 
     public int HostMaxWidth
     {

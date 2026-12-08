@@ -1793,7 +1793,7 @@ extern "C"
         if (!session) return;
         auto* ctx = static_cast<MobileSessionContext*>(session);
 #if defined(__ANDROID__)
-        ctx->decoder.SetRequestedFps(fps);
+        if (fps > 0) ctx->decoder.SetRequestedFps(fps);
 #endif
         osmium::proto::ControlVideoParamsPayload pkt{};
         pkt.targetWidth = w;

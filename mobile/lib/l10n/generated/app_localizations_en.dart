@@ -598,6 +598,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ime => 'IME';
 
   @override
+  String get phoneIme => 'Phone keyboard';
+
+  @override
+  String get keyboardShortcuts => 'Shortcuts';
+
+  @override
+  String get expandFloatingKeyboard => 'Expand floating keyboard';
+
+  @override
+  String get collapseFloatingKeyboard => 'Collapse floating keyboard';
+
+  @override
+  String get closeKeyboard => 'Close keyboard';
+
+  @override
+  String get sendDraftText => 'Send text';
+
+  @override
   String get pcKeyboard => 'PC keyboard';
 
   @override
@@ -605,6 +623,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get streamResolution => 'Stream resolution';
+
+  @override
+  String get followHostDisplay => 'Follow host';
+
+  @override
+  String get followControllerDisplay => 'Follow controller';
 
   @override
   String get frameRate => 'Frame rate';
@@ -2673,4 +2697,59 @@ class AppLocalizationsEn extends AppLocalizations {
   String layoutExchangeEngagement(int uses, int shares) {
     return '$uses users - $shares accepted shares';
   }
+
+  @override
+  String get extendedDisplayResolution => 'Extended display resolution';
+
+  @override
+  String get extendedDisplayCustomResolution => 'Custom resolution';
+
+  @override
+  String extendedDisplayConfigureInvite(String device) =>
+      '$device wants to use this phone as a Windows extended display.';
+
+  @override
+  String extendedDisplayNativeResolution(int width, int height) => 'Phone resolution $width×$height';
+
+  @override
+  String get extendedDisplayInvalidResolution => 'Enter even pixel values. Width 320–8192, height 320–4320.';
+
+  @override
+  String get extendedDisplayWidth => 'Width (px)';
+
+  @override
+  String get extendedDisplayHeight => 'Height (px)';
+
+  @override
+  String get extendedDisplayApplyAndReconnect => 'Apply and reconnect';
+
+  @override
+  String get extendedDisplayChange => 'Change';
+
+  @override
+  String get layoutWorkshopCloudQuota => 'Cloud quota';
+
+  @override
+  String layoutWorkshopCloudUsage(int used, int limit, int remaining) => '$used/$limit used - $remaining remaining';
+
+  @override
+  String get layoutWorkshopQuotaSignIn => 'Sign in to see your cloud quota';
+
+  @override
+  String get layoutWorkshopQuotaLoading => 'Checking cloud quota…';
+
+  @override
+  String get layoutWorkshopQuotaUnavailable => 'Cloud quota unavailable';
+
+  @override
+  String get layoutWorkshopBuiltIn => 'Built-in layout';
+
+  @override
+  String get layoutWorkshopOnCloud => 'Saved to cloud';
+
+  @override
+  String get layoutWorkshopLocalOnly => 'Local only';
+
+  @override
+  String get layoutWorkshopCloudStatusUnknown => 'Cloud status unconfirmed';
 }

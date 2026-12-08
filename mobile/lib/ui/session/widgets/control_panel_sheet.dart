@@ -38,6 +38,7 @@ class ControlPanelSheet extends StatefulWidget {
     required this.signals,
     required this.settings,
     required this.onSettingsChanged,
+    this.onChangeExtendedDisplayResolution,
     required this.onOpenKeyboard,
     required this.onClose,
     required this.onDisconnect,
@@ -57,6 +58,7 @@ class ControlPanelSheet extends StatefulWidget {
   final bool visible;
   final OsmiumSettings settings;
   final ValueChanged<OsmiumSettings> onSettingsChanged;
+  final VoidCallback? onChangeExtendedDisplayResolution;
   final ValueChanged<KeyboardOverlayMode> onOpenKeyboard;
   final VoidCallback onClose;
   final VoidCallback onDisconnect;
@@ -823,6 +825,28 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
     );
   }
 
+  Widget _streamSourceRow({
+    required String label,
+    required StreamDisplaySource source,
+    required String fixedLabel,
+    required ValueChanged<StreamDisplaySource> onSelect,
+  }) => _LabeledRow(
+    label: label,
+    child: SessionGroupButton(
+      icon: Icons.expand_more_rounded,
+      label: streamDisplaySourceLabel(context, source, fixedLabel),
+      onTap: () async {
+        final selected = await showStreamDisplaySourcePicker(
+          context: context,
+          title: label,
+          source: source,
+          fixedLabel: fixedLabel,
+        );
+        if (mounted && selected != null) onSelect(selected);
+      },
+    ),
+  );
+
   Widget _buildDisplayGroup() {
     final s = widget.settings;
     final ctrl = widget.controller;
@@ -837,10 +861,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
     ];
     const fps = OsmiumConstants.fpsPresets;
 
-    void applyVideo(OsmiumSettings next) {
-      widget.onSettingsChanged(next);
-      ctrl.applySettings(next, updateVideo: true);
-    }
+    final applyVideo = widget.onSettingsChanged;
 
     return SessionGroup(
       children: [
@@ -865,31 +886,63 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
             ),
           ),
         ),
-        _LabeledRow(
-          label: context.l10n.streamResolution,
-          child: SessionSegmented(
-            mono: true,
-            labels: [for (final r in resolutions) r.$3],
-            selected: resolutions.indexWhere(
-              (r) => s.desiredWidth == r.$1 && s.desiredHeight == r.$2,
+        if (Platform.isAndroid) ...[
+          if (widget.onChangeExtendedDisplayResolution case final change?)
+            _LabeledRow(
+              label: context.l10n.extendedDisplayResolution,
+              child: TextButton(
+                onPressed: ctrl.phase == SessionPhase.streaming ? change : null,
+                child: Text(
+                  ctrl.phase == SessionPhase.streaming
+                      ? '${ctrl.hostStatus.nativeWidth}×${ctrl.hostStatus.nativeHeight}'
+                      : context.l10n.extendedDisplayChange,
+                ),
+              ),
+            )
+          else ...[
+            _streamSourceRow(
+              label: context.l10n.streamResolution,
+              source: s.resolutionSource,
+              fixedLabel: '${s.desiredWidth}×${s.desiredHeight}',
+              onSelect: (source) => applyVideo(
+                widget.settings.copyWith(resolutionSource: source),
+              ),
             ),
-            onSelect: (i) => applyVideo(
-              s.copyWith(
-                desiredWidth: resolutions[i].$1,
-                desiredHeight: resolutions[i].$2,
+            _streamSourceRow(
+              label: context.l10n.frameRate,
+              source: s.frameRateSource,
+              fixedLabel: '${s.desiredFps} FPS',
+              onSelect: (source) =>
+                  applyVideo(widget.settings.copyWith(frameRateSource: source)),
+            ),
+          ],
+        ] else ...[
+          _LabeledRow(
+            label: context.l10n.streamResolution,
+            child: SessionSegmented(
+              mono: true,
+              labels: [for (final r in resolutions) r.$3],
+              selected: resolutions.indexWhere(
+                (r) => s.desiredWidth == r.$1 && s.desiredHeight == r.$2,
+              ),
+              onSelect: (i) => applyVideo(
+                s.copyWith(
+                  desiredWidth: resolutions[i].$1,
+                  desiredHeight: resolutions[i].$2,
+                ),
               ),
             ),
           ),
-        ),
-        _LabeledRow(
-          label: context.l10n.frameRate,
-          child: SessionSegmented(
-            mono: true,
-            labels: [for (final f in fps) '$f'],
-            selected: fps.indexOf(s.desiredFps),
-            onSelect: (i) => applyVideo(s.copyWith(desiredFps: fps[i])),
+          _LabeledRow(
+            label: context.l10n.frameRate,
+            child: SessionSegmented(
+              mono: true,
+              labels: [for (final f in fps) '$f'],
+              selected: fps.indexOf(s.desiredFps),
+              onSelect: (i) => applyVideo(s.copyWith(desiredFps: fps[i])),
+            ),
           ),
-        ),
+        ],
         _panelDivider(),
         SessionToggleRow(
           label: context.l10n.autoBitrate,
@@ -899,7 +952,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
               autoBitrate: v,
               desiredBitrateKbps: v
                   ? null
-                  : s.streamBitrateKbps.clamp(2000, s.maxBitrateKbps),
+                  : ctrl.videoBitrateKbps.clamp(2000, s.maxBitrateKbps),
             ),
           ),
         ),

@@ -92,6 +92,9 @@ public unsafe struct OsmiumVirtualDisplayInfo
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 8)]
+public readonly record struct OsmiumVirtualDisplayPlacement(int Left, int Top, int Width, int Height);
+
+[StructLayout(LayoutKind.Sequential, Pack = 8)]
 public unsafe struct OsmiumAudioDeviceInfo
 {
     public int Index;
@@ -484,6 +487,23 @@ public static partial class NativeMethods
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial void Osmium_UnplugAllVirtualDisplays();
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int Osmium_GetVirtualDisplayPlacement(uint slotId, out OsmiumVirtualDisplayPlacement placement);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int Osmium_RestoreVirtualDisplayPlacement(uint slotId, in OsmiumVirtualDisplayPlacement placement);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int Osmium_BeginHostDisplayBehavior(
+        int behavior, int width, int height, int refreshHz, out OsmiumVirtualDisplayInfo outInfo);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int Osmium_EndHostDisplayBehavior(uint slotId);
 
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]

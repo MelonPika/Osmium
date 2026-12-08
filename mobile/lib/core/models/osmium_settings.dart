@@ -15,6 +15,8 @@ enum CursorSizeMode { host, controller }
 enum OsdLevel { off, compact, standard, detailed }
 enum NetworkOsdSize { small, medium, large }
 
+enum StreamDisplaySource { fixed, host, controller }
+
 /// Picture placement inside the session surface (#9).
 enum DisplayMode {
   /// Keep the host aspect ratio and letterbox the extra space.
@@ -89,6 +91,8 @@ class OsmiumSettings {
     this.desiredWidth = 1920,
     this.desiredHeight = 1080,
     this.desiredFps = 60,
+    this.resolutionSource = StreamDisplaySource.fixed,
+    this.frameRateSource = StreamDisplaySource.fixed,
     this.desiredBitrateKbps = 12000,
     this.autoBitrate = true,
     this.unlockBitrate = false,
@@ -133,6 +137,8 @@ class OsmiumSettings {
   final int desiredWidth;
   final int desiredHeight;
   final int desiredFps;
+  final StreamDisplaySource resolutionSource;
+  final StreamDisplaySource frameRateSource;
   final int desiredBitrateKbps;
   final bool autoBitrate;
   final bool unlockBitrate;
@@ -244,6 +250,8 @@ class OsmiumSettings {
     int? desiredWidth,
     int? desiredHeight,
     int? desiredFps,
+    StreamDisplaySource? resolutionSource,
+    StreamDisplaySource? frameRateSource,
     int? desiredBitrateKbps,
     bool? autoBitrate,
     bool? unlockBitrate,
@@ -285,6 +293,8 @@ class OsmiumSettings {
       desiredWidth: desiredWidth ?? this.desiredWidth,
       desiredHeight: desiredHeight ?? this.desiredHeight,
       desiredFps: desiredFps ?? this.desiredFps,
+      resolutionSource: resolutionSource ?? this.resolutionSource,
+      frameRateSource: frameRateSource ?? this.frameRateSource,
       desiredBitrateKbps: desiredBitrateKbps ?? this.desiredBitrateKbps,
       autoBitrate: autoBitrate ?? this.autoBitrate,
       unlockBitrate: unlockBitrate ?? this.unlockBitrate,
@@ -328,6 +338,8 @@ class OsmiumSettings {
     'desiredWidth': desiredWidth,
     'desiredHeight': desiredHeight,
     'desiredFps': desiredFps,
+    'resolutionSource': resolutionSource.name,
+    'frameRateSource': frameRateSource.name,
     'desiredBitrateKbps': desiredBitrateKbps,
     'autoBitrate': autoBitrate,
     'unlockBitrate': unlockBitrate,
@@ -379,6 +391,12 @@ class OsmiumSettings {
       return values[i];
     }
 
+    StreamDisplaySource displaySource(Object? name) =>
+        StreamDisplaySource.values.firstWhere(
+          (source) => source.name == name,
+          orElse: () => StreamDisplaySource.fixed,
+        );
+
     return OsmiumSettings(
       controlMode: enumAt(
         ControlMode.values,
@@ -414,6 +432,8 @@ class OsmiumSettings {
         OsmiumConstants.minStreamFps,
         OsmiumConstants.maxStreamFps,
       ),
+      resolutionSource: displaySource(json['resolutionSource']),
+      frameRateSource: displaySource(json['frameRateSource']),
       desiredBitrateKbps:
           (json['desiredBitrateKbps'] as num?)?.toInt() ?? 12000,
       autoBitrate: json['autoBitrate'] != false,

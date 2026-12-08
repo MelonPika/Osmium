@@ -447,6 +447,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
 
         if (!RefreshMonitorBoundsForGdi())
         {
+            if (!targetDeviceName.empty()) return false;
             m_DesktopRect.left = 0;
             m_DesktopRect.top = 0;
             m_Width = GetSystemMetrics(SM_CXSCREEN);

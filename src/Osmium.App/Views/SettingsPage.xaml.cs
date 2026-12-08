@@ -154,6 +154,7 @@ public sealed partial class SettingsPage : Page
         FixedCodeBox.IsEnabled = !locked && UseFixedCodeSwitch.IsOn;
         FixedCodeBox.AllowReveal = !locked;
         HostFixedFrameRateSwitch.IsEnabled = !locked;
+        HostDisplayBehaviorCombo.IsEnabled = !locked && WindowsCompatibility.SupportsVirtualDisplay;
         HostCaptureAudioSwitch.IsEnabled = !locked;
         HostAllowInputSwitch.IsEnabled = !locked;
         HostCaptureCursorSwitch.IsEnabled = !locked;
@@ -436,6 +437,9 @@ public sealed partial class SettingsPage : Page
         }
 
         SelectByTag(HostDisplayCombo, s.HostDisplayIndex.ToString());
+        HostDisplayBehaviorCombo.SelectedIndex = Enum.IsDefined(s.HostDisplayBehavior)
+            ? (int)s.HostDisplayBehavior
+            : (int)HostDisplayBehavior.Unchanged;
 
         SelectByTag(HostMaxResCombo, $"{s.HostMaxWidth}x{s.HostMaxHeight}");
         HostLimitVideoRatesSwitch.IsOn = s.HostLimitVideoRates;
@@ -628,6 +632,16 @@ public sealed partial class SettingsPage : Page
         SecHostPermissionsTitle.Text = LocalizationService.GetString("Host_SecPermissions");
 
         RowHostDisplay.Title = LocalizationService.GetString("Host_RowDisplay");
+        RowHostDisplayBehavior.Title = LocalizationService.GetString("Host_DisplayBehavior");
+        HostDisplayBehaviorCombo.Items.Clear();
+        HostDisplayBehaviorCombo.Items.Add(LocalizationService.GetString("Host_DisplayBehaviorUnchanged"));
+        HostDisplayBehaviorCombo.Items.Add(LocalizationService.GetString("Host_DisplayBehaviorExtend"));
+        HostDisplayBehaviorCombo.Items.Add(LocalizationService.GetString("Host_DisplayBehaviorPrimary"));
+        HostDisplayBehaviorCombo.Items.Add(LocalizationService.GetString("Host_DisplayBehaviorOnly"));
+        var displayBehavior = App.Engine.SettingsService.Settings.HostDisplayBehavior;
+        HostDisplayBehaviorCombo.SelectedIndex = Enum.IsDefined(displayBehavior)
+            ? (int)displayBehavior
+            : (int)HostDisplayBehavior.Unchanged;
         RowHostMaxRes.Title = LocalizationService.GetString("Host_RowMaxRes");
         RowHostMaxRes.Description = LocalizationService.GetString("Host_RowMaxResDesc");
         RowHostLimitVideoRates.Title = LocalizationService.GetString("Host_LimitVideoRates");
@@ -890,6 +904,15 @@ public sealed partial class SettingsPage : Page
         bool enabled = HostLimitVideoRatesSwitch.IsOn;
         settings.Settings.HostLimitVideoRates = enabled;
         HostVideoRateLimits.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        settings.SaveSettings();
+    }
+
+    private void HostDisplayBehaviorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || App.Engine.Coordinator.IsHostStreaming || HostDisplayBehaviorCombo.SelectedIndex < 0)
+            return;
+        var settings = App.Engine.SettingsService;
+        settings.Settings.HostDisplayBehavior = (HostDisplayBehavior)HostDisplayBehaviorCombo.SelectedIndex;
         settings.SaveSettings();
     }
 

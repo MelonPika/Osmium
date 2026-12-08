@@ -1457,4 +1457,9 @@
   <data name="Peer_RemoteUpdateUnavailable" xml:space="preserve"><value>目标设备已离线或暂不支持远程更新。</value></data>
   <data name="Peer_RemoteUpdateUnconfirmed" xml:space="preserve"><value>未收到目标设备的确认，请稍后查看设备状态。</value></data>
   <data name="Peer_RemoteUpdateFailed" xml:space="preserve"><value>未能启动远程更新，请稍后重试。</value></data>
+  <data name="Host_DisplayBehavior" xml:space="preserve"><value>串流后显示器行为</value></data>
+  <data name="Host_DisplayBehaviorUnchanged" xml:space="preserve"><value>不更改</value></data>
+  <data name="Host_DisplayBehaviorExtend" xml:space="preserve"><value>激活此显示器</value></data>
+  <data name="Host_DisplayBehaviorPrimary" xml:space="preserve"><value>设为主显示器</value></data>
+  <data name="Host_DisplayBehaviorOnly" xml:space="preserve"><value>仅使用此显示器</value></data>
 </root>

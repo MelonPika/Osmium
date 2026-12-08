@@ -2961,7 +2961,11 @@ namespace osmium
         }
 
         m_ActiveLocalPort.store(0);
-        m_Route.store(static_cast<int32_t>(TransportRoute::CloudRelay));
+        const auto relayRoute = static_cast<int32_t>(TransportRoute::CloudRelay);
+        if (m_Route.exchange(relayRoute) == relayRoute)
+        {
+            m_PathMigrations.fetch_add(1, std::memory_order_relaxed);
+        }
         m_RelayMode.store(true, std::memory_order_release);
         m_RelayRebinding.store(false, std::memory_order_release);
         upgradeLock.unlock();

@@ -184,9 +184,17 @@
   "captureExternalMouse": "Capture external mouse",
   "externalMouseSensitivity": "External mouse sensitivity",
   "ime": "IME",
+  "phoneIme": "Phone keyboard",
+  "keyboardShortcuts": "Shortcuts",
+  "expandFloatingKeyboard": "Expand floating keyboard",
+  "collapseFloatingKeyboard": "Collapse floating keyboard",
+  "closeKeyboard": "Close keyboard",
+  "sendDraftText": "Send text",
   "pcKeyboard": "PC keyboard",
   "display2": "Display",
   "streamResolution": "Stream resolution",
+  "followHostDisplay": "Follow host",
+  "followControllerDisplay": "Follow controller",
   "frameRate": "Frame rate",
   "autoBitrate": "Auto bitrate",
   "unlock500MbpsCap": "Unlock 500 Mbps cap",
@@ -807,5 +815,53 @@
         "type": "int"
       }
     }
-  }
+  },
+  "extendedDisplayResolution": "Extended display resolution",
+  "extendedDisplayCustomResolution": "Custom resolution",
+  "extendedDisplayConfigureInvite": "{device} wants to use this phone as a Windows extended display.",
+  "@extendedDisplayConfigureInvite": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "extendedDisplayNativeResolution": "Phone resolution {width}×{height}",
+  "@extendedDisplayNativeResolution": {
+    "placeholders": {
+      "width": {
+        "type": "int"
+      },
+      "height": {
+        "type": "int"
+      }
+    }
+  },
+  "extendedDisplayInvalidResolution": "Enter even pixel values. Width 320–8192, height 320–4320.",
+  "extendedDisplayWidth": "Width (px)",
+  "extendedDisplayHeight": "Height (px)",
+  "extendedDisplayApplyAndReconnect": "Apply and reconnect",
+  "extendedDisplayChange": "Change",
+  "layoutWorkshopCloudQuota": "Cloud quota",
+  "layoutWorkshopCloudUsage": "{used}/{limit} used - {remaining} remaining",
+  "@layoutWorkshopCloudUsage": {
+    "placeholders": {
+      "used": {
+        "type": "int"
+      },
+      "limit": {
+        "type": "int"
+      },
+      "remaining": {
+        "type": "int"
+      }
+    }
+  },
+  "layoutWorkshopQuotaSignIn": "Sign in to see your cloud quota",
+  "layoutWorkshopQuotaLoading": "Checking cloud quota…",
+  "layoutWorkshopQuotaUnavailable": "Cloud quota unavailable",
+  "layoutWorkshopBuiltIn": "Built-in layout",
+  "layoutWorkshopOnCloud": "Saved to cloud",
+  "layoutWorkshopLocalOnly": "Local only",
+  "layoutWorkshopCloudStatusUnknown": "Cloud status unconfirmed"
 }

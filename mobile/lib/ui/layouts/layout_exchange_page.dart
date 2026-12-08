@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -38,6 +39,7 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
   LayoutExchangeView? _view;
   final _local = <TouchLayoutPreset>[];
   final _cloud = <TouchLayoutPreset>[];
+  final _cloudMembership = <String, TouchLayoutPreset?>{};
   final _items = <LayoutExchangeItem>[];
   final _history = <String?>[];
   LayoutGameChoice? _game;
@@ -49,6 +51,7 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
   bool _action = false;
   int _generation = 0;
   int? _cloudRevision;
+  (int, int)? _cloudQuota;
 
   @override
   void initState() {
@@ -123,20 +126,38 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
       }
       final response = await widget.account.fetchTouchLayouts(scope, cursor: cursor);
       if (!mounted || generation != _generation) return;
+      final data = response.data;
       setState(() {
         _loading = false;
-        final data = response.data;
         if (data == null) {
+          _cloudQuota = null;
+          _cloudMembership.clear();
           _notice = layoutExchangeError(context, response);
           return;
         }
         if (cursor != null) _local.clear();
+        if (_cloudRevision != data.revision) _cloudMembership.clear();
         _cloudRevision = data.revision;
+        _cloudQuota = (
+          data.total,
+          data.paged ? TouchLayoutPreset.maxAccountSaved : TouchLayoutPreset.maxSaved,
+        );
         _cloud
           ..clear()
           ..addAll(data.presets);
+        for (final preset in _cloud) {
+          _cloudMembership[preset.id] = preset;
+        }
+        if (cursor == null && data.total == data.presets.length) {
+          for (final preset in _local) {
+            _cloudMembership.putIfAbsent(preset.id, () => null);
+          }
+        }
         _rememberPage(direction, cursor, data.nextCursor);
       });
+      if (data != null && cursor == null && !data.degraded) {
+        unawaited(_checkCloudMembership(scope, data.revision, generation));
+      }
       return;
     }
     if (scope == null) {
@@ -295,7 +316,43 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
   }
 
   TouchLayoutPreset? _cloudPreset(String id) =>
-      _cloud.where((preset) => preset.id == id).firstOrNull;
+      _cloudMembership[id] ?? _cloud.where((preset) => preset.id == id).firstOrNull;
+
+  Future<void> _checkCloudMembership(
+    AccountRequestScope scope,
+    int revision,
+    int generation,
+  ) async {
+    final missing = _local
+        .where((preset) => !preset.builtIn && !_cloudMembership.containsKey(preset.id))
+        .map((preset) => preset.id)
+        .toList();
+    for (var start = 0; start < missing.length; start += 4) {
+      final results = await Future.wait(
+        missing.skip(start).take(4).map((id) async {
+          final result = await widget.account.fetchTouchLayoutVersion(scope, id);
+          return (id, result.data);
+        }),
+      );
+      if (!mounted || generation != _generation || revision != _cloudRevision) return;
+      setState(() {
+        for (final (id, snapshot) in results) {
+          if (snapshot?.revision == revision) _cloudMembership[id] = snapshot!.preset;
+        }
+      });
+    }
+  }
+
+  String _cloudStatus(TouchLayoutPreset preset, AppLocalizations l10n) {
+    if (preset.builtIn) return l10n.layoutWorkshopBuiltIn;
+    if (_cloudQuota != null && _cloudPreset(preset.id) != null) {
+      return l10n.layoutWorkshopOnCloud;
+    }
+    if (widget.scope == null || _cloudMembership.containsKey(preset.id)) {
+      return l10n.layoutWorkshopLocalOnly;
+    }
+    return l10n.layoutWorkshopCloudStatusUnknown;
+  }
 
   Future<void> _openWorkspace(TouchLayoutPreset? preset, {bool copy = false}) async {
     if (preset?.builtIn == true && !copy) return;
@@ -334,6 +391,7 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
       final local = await _store.load();
       if (!mounted) return;
       setState(() {
+        if (preset == null || copy) _cloudMembership[draft.id] = null;
         _local
           ..clear()
           ..addAll(local.presets);
@@ -405,6 +463,7 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
     if (mounted) {
       setState(() {
         _cloudRevision = saved.revision;
+        _cloudMembership[original.id] = replacement;
         _cloud.removeWhere((preset) => preset.id == original.id);
         _local.removeWhere((preset) => preset.id == original.id);
         if (replacement != null) _cloud.insert(0, replacement);
@@ -523,7 +582,7 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final view = _view;
     final ownPresets = {
-      for (final preset in _local) preset.id: preset,
+      for (final preset in _local) preset.id: _cloudMembership[preset.id] ?? preset,
       for (final preset in _cloud) preset.id: preset,
     }.values.toList();
 
@@ -675,6 +734,22 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
                     MobileCard(
                       radius: 14,
                       child: MobileListTile(
+                        icon: Icons.cloud_outlined,
+                        title: l10n.layoutWorkshopCloudQuota,
+                        subtitle: switch (_cloudQuota) {
+                          (final used, final limit) =>
+                            l10n.layoutWorkshopCloudUsage(used, limit, limit - used),
+                          null when widget.scope == null => l10n.layoutWorkshopQuotaSignIn,
+                          null when _loading => l10n.layoutWorkshopQuotaLoading,
+                          null => l10n.layoutWorkshopQuotaUnavailable,
+                        },
+                        showChevron: false,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    MobileCard(
+                      radius: 14,
+                      child: MobileListTile(
                         icon: Icons.add_rounded,
                         title: l10n.touchEditorBlank,
                         enabled: !_action && !_loading,
@@ -722,6 +797,7 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
                             MobileListTile(
                               icon: Icons.keyboard_outlined,
                               title: ownPresets[i].name,
+                              subtitle: _cloudStatus(ownPresets[i], l10n),
                               enabled: !_action && !_loading,
                               showChevron: false,
                               trailing: Icon(

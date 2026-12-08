@@ -52,6 +52,14 @@ typedef struct OsmiumVirtualDisplayInfo
     char deviceName[128];
 } OsmiumVirtualDisplayInfo;
 
+typedef struct OsmiumVirtualDisplayPlacement
+{
+    int32_t left;
+    int32_t top;
+    int32_t width;
+    int32_t height;
+} OsmiumVirtualDisplayPlacement;
+
 typedef struct OsmiumAudioDeviceInfo
 {
     int32_t index;
@@ -276,6 +284,11 @@ OSMIUM_API int32_t Osmium_PlugVirtualDisplay(
     OsmiumVirtualDisplayInfo* outInfo);
 OSMIUM_API int32_t Osmium_UnplugVirtualDisplay(uint32_t slotId);
 OSMIUM_API void Osmium_UnplugAllVirtualDisplays(void);
+OSMIUM_API int32_t Osmium_GetVirtualDisplayPlacement(uint32_t slotId, OsmiumVirtualDisplayPlacement* placement);
+OSMIUM_API int32_t Osmium_RestoreVirtualDisplayPlacement(uint32_t slotId, const OsmiumVirtualDisplayPlacement* placement);
+OSMIUM_API int32_t Osmium_BeginHostDisplayBehavior(
+    int32_t behavior, int32_t width, int32_t height, int32_t refreshHz, OsmiumVirtualDisplayInfo* outInfo);
+OSMIUM_API int32_t Osmium_EndHostDisplayBehavior(uint32_t slotId);
 OSMIUM_API int32_t Osmium_RunSystemService(void);
 OSMIUM_API int32_t Osmium_RunOneShotSasService(void);
 OSMIUM_API int32_t Osmium_RunInputAgent(void);

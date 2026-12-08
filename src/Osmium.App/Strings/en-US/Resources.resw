@@ -1457,4 +1457,9 @@
   <data name="Peer_RemoteUpdateUnavailable" xml:space="preserve"><value>The device is offline or does not support remote updates.</value></data>
   <data name="Peer_RemoteUpdateUnconfirmed" xml:space="preserve"><value>The device did not confirm the request. Check its status again in a moment.</value></data>
   <data name="Peer_RemoteUpdateFailed" xml:space="preserve"><value>The remote update could not be started. Try again later.</value></data>
+  <data name="Host_DisplayBehavior" xml:space="preserve"><value>Display behavior when streaming</value></data>
+  <data name="Host_DisplayBehaviorUnchanged" xml:space="preserve"><value>Do not change</value></data>
+  <data name="Host_DisplayBehaviorExtend" xml:space="preserve"><value>Activate this display</value></data>
+  <data name="Host_DisplayBehaviorPrimary" xml:space="preserve"><value>Make this the primary display</value></data>
+  <data name="Host_DisplayBehaviorOnly" xml:space="preserve"><value>Use only this display</value></data>
 </root>
