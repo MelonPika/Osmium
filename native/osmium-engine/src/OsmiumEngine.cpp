@@ -1778,6 +1778,7 @@ namespace
         unsigned slowHdrFrames = 0;
         bool allowGpuEncoderInput =
             (GetAdvancedTuning().hostGpuZeroCopyEncode.load(std::memory_order_relaxed) != 0);
+        bool allowHdrGpuEncoderInput = allowGpuEncoderInput;
         std::string pipelineFailReason;
 
         const auto endForPipelineFailure = [&]
@@ -1992,8 +1993,8 @@ namespace
                 {
                     return ctx->encoder.Initialize(capW, capH, candidate.width, candidate.height, candidate.fps,
                                                    openBitrateKbps, codecPref, ctx->config.encoderPreference,
-                                                   hdr, settings.yuv444, hdr ? nullptr : ctx->capture.GetDevice(),
-                                                   ctx->preferredEncoderGpuId, allowGpuEncoderInput && !hdr, isWanOrRelay);
+                                                   hdr, settings.yuv444, ctx->capture.GetDevice(), ctx->preferredEncoderGpuId,
+                                                   hdr ? allowHdrGpuEncoderInput : allowGpuEncoderInput, isWanOrRelay);
                 };
                 if (codecPref == 1 ? video::OpenH264VideoMode(mode, open) : video::OpenVideoMode(mode, open))
                     return true;
@@ -2041,10 +2042,11 @@ namespace
                              mode.width, mode.height, mode.fps,
                              attemptedMode.width, attemptedMode.height, attemptedMode.fps);
             }
-            const bool acceptsNv12 = ctx->encoder.AcceptsNv12();
-            ctx->capture.SetNv12OutputSize(acceptsNv12 ? ctx->encoder.GetOutWidth() : 0,
-                                           acceptsNv12 ? ctx->encoder.GetOutHeight() : 0,
-                                           ctx->encoder.GetD3dInputDevice());
+            const auto inputFormat = ctx->encoder.GetYuv420InputFormat();
+            const DXGI_FORMAT captureFormat = inputFormat == AV_PIX_FMT_P010LE ? DXGI_FORMAT_P010 :
+                (inputFormat == AV_PIX_FMT_NV12 ? DXGI_FORMAT_NV12 : DXGI_FORMAT_UNKNOWN);
+            ctx->capture.SetYuv420OutputSize(ctx->encoder.GetOutWidth(), ctx->encoder.GetOutHeight(),
+                                             captureFormat, ctx->encoder.GetD3dInputDevice());
             if (isWanP2p && (!pipelineInitialized || nextWanProfile != activeWanProfile))
             {
                 OSM_LOG_INFO("WAN stream profile: %dx%d @ %d fps, target %d kbps",
@@ -2996,9 +2998,9 @@ namespace
             {
                 ctx->injector.SetTargetDisplayRect(ctx->capture.GetDesktopRect());
                 ctx->textFocus.SetDisplayRect(ctx->capture.GetDesktopRect());
-                const int planeRows = capFrame.height + (capFrame.isNv12 ? capFrame.height / 2 : 0);
+                const int planeRows = capFrame.height + (capFrame.isYuv420 ? capFrame.height / 2 : 0);
                 if (capFrame.width <= 0 || capFrame.height <= 0 || capFrame.stride <= 0 ||
-                    (!capFrame.nv12Texture && capFrame.pixels.size() < static_cast<size_t>(capFrame.stride) *
+                    (!capFrame.yuv420Texture && capFrame.pixels.size() < static_cast<size_t>(capFrame.stride) *
                         planeRows))
                 {
                     continue;
@@ -3015,12 +3017,15 @@ namespace
                         continue;
                     }
                 }
-                const int expectedWidth = capFrame.isNv12 ? ctx->encoder.GetOutWidth() : ctx->encoder.GetSrcWidth();
-                const int expectedHeight = capFrame.isNv12 ? ctx->encoder.GetOutHeight() : ctx->encoder.GetSrcHeight();
+                const int expectedWidth = capFrame.isYuv420 ? ctx->encoder.GetOutWidth() : ctx->encoder.GetSrcWidth();
+                const int expectedHeight = capFrame.isYuv420 ? ctx->encoder.GetOutHeight() : ctx->encoder.GetSrcHeight();
+                const auto inputFormat = capFrame.isHdr10Pq
+                    ? (capFrame.isYuv420 ? AV_PIX_FMT_P010LE : AV_PIX_FMT_X2BGR10LE)
+                    : (capFrame.isYuv420 ? AV_PIX_FMT_NV12 : AV_PIX_FMT_BGRA);
                 if (capFrame.width != expectedWidth || capFrame.height != expectedHeight ||
                     (ctx->encoder.IsPqHdrActive() != capFrame.isHdr10Pq) ||
-                    (capFrame.isNv12 && !ctx->encoder.AcceptsNv12()) ||
-                    (capFrame.nv12Texture && !ctx->encoder.GetD3dInputDevice()))
+                    (capFrame.isYuv420 && inputFormat != ctx->encoder.GetYuv420InputFormat()) ||
+                    (capFrame.yuv420Texture && !ctx->encoder.GetD3dInputDevice()))
                 {
                     continue;
                 }
@@ -3061,12 +3066,9 @@ namespace
                 {
                     lastIdleEncodeMs = NowMillis();
                     uint64_t encStartUs = NowMicros();
-                    const auto inputFormat = capFrame.isNv12
-                                                 ? AV_PIX_FMT_NV12
-                                                 : (capFrame.isHdr10Pq ? AV_PIX_FMT_X2BGR10LE : AV_PIX_FMT_BGRA);
                     const bool encoded = ctx->encoder.EncodeFrame(capFrame.pixels.data(), capFrame.stride,
                                                                   inputFormat, encodedPackets, capFrame.pixelRevision,
-                                                                  capFrame.nv12Texture.Get());
+                                                                  capFrame.yuv420Texture.Get());
                     const uint64_t sendStartUs = NowMicros();
                     encodeTiming.Record(sendStartUs - encStartUs);
                     bool hdrEncodeOverloaded = false;
@@ -3323,6 +3325,11 @@ namespace
                         {
                             OSM_LOG_WARN("Reopening %s with system-memory input and driver-managed rate buffer",
                                          stalledEnc.c_str());
+                        }
+                        else if (recoverEncoder && ctx->encoder.IsPqHdrActive() && ctx->encoder.GetD3dInputDevice())
+                        {
+                            allowHdrGpuEncoderInput = false;
+                            OSM_LOG_WARN("Reopening HDR encoder %s with system-memory P010 input", stalledEnc.c_str());
                         }
                         else if (ctx->encoder.IsPqHdrActive())
                         {
