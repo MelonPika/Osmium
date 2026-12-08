@@ -20,9 +20,9 @@ public sealed partial class P2PCoordinator
         OsmiumHostStatsDelegate Stats, OsmiumHostEndedDelegate Ended);
 
     internal async Task RunLanControllerAsync(LanChannel channel, string hostName, Func<bool> isAuthorized, Action openingWindow,
-        CancellationTokenSource lifetime)
+        CancellationTokenSource lifetime, ClientConnectUiSink? uiSink = null)
     {
-        var launch = LaunchRemoteSessionAsync ?? throw new LanRemoteException("Lan_ErrorUnavailable");
+        var launch = uiSink?.LaunchSessionAsync ?? LaunchRemoteSessionAsync ?? throw new LanRemoteException("Lan_ErrorUnavailable");
         string target = LanSessionPrefix + channel.PeerFingerprint;
         string sessionId = LanSessionPrefix + Guid.NewGuid().ToString("N");
         var state = new ClientSessionState
@@ -47,6 +47,7 @@ public sealed partial class P2PCoordinator
         {
             RemoteSessionStateChanged?.Invoke();
             setup.Token.ThrowIfCancellationRequested();
+            uiSink?.Stage?.Invoke(Tr("Conn_Punching", "Establishing direct connection..."));
             (transport, ushort localPort) = CreateLanMediaTransport(channel.Local.Address);
             var request = new byte[2];
             BinaryPrimitives.WriteUInt16BigEndian(request, localPort);

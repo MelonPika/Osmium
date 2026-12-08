@@ -13,6 +13,7 @@ public sealed partial class LanDevicesPage : Page
     private LanRemoteService Service => App.Engine.LanRemote;
     private DispatcherQueueTimer? _pairingTimer;
     private CancellationTokenSource? _operation;
+    private bool _showOperationInPage;
     private string? _selectedFingerprint;
     private LanPeer? _selectedPeer;
     private bool _loading;
@@ -176,9 +177,10 @@ public sealed partial class LanDevicesPage : Page
         ProbeButton.IsEnabled = !busy;
         PeerActionButton.IsEnabled = !busy && _selectedPeer != null && (_selectedPeer.IsPaired || !beingControlled);
         ForgetPeerButton.IsEnabled = !busy && !beingControlled;
-        CancelButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        bool showProgress = busy && _showOperationInPage;
+        CancelButton.Visibility = showProgress ? Visibility.Visible : Visibility.Collapsed;
         WorkProgress.Visibility = CancelButton.Visibility;
-        WorkProgress.IsActive = busy;
+        WorkProgress.IsActive = showProgress;
     }
 
     private void HostingSwitch_Toggled(object sender, RoutedEventArgs e)
@@ -246,8 +248,28 @@ public sealed partial class LanDevicesPage : Page
         if (_selectedPeer is not { } peer) return;
         if (peer.IsPaired)
         {
-            await RunOperationAsync(operation => Service.ConnectAsync(peer,
-                () => DispatcherQueue.TryEnqueue(() => EndOperation(operation)), operation.Token));
+            if (App.CurrentApp is not { } app) return;
+            await RunOperationAsync(operation => app.RunRemoteConnectionAsync(peer.Name, async (ui, token) =>
+            {
+                try
+                {
+                    await Service.ConnectAsync(peer, () => DispatcherQueue.TryEnqueue(() => EndOperation(operation)), token, ui);
+                    return (true, string.Empty);
+                }
+                catch (LanRemoteException ex)
+                {
+                    return (false, LocalizationService.GetString(ex.ResourceKey));
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                {
+                    return (false, LocalizationService.GetString("Lan_ErrorTimeout"));
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    App.Engine.Logging.Warn($"LAN connection failed ({ex.GetType().Name})");
+                    return (false, LocalizationService.GetString("Lan_ErrorUnavailable"));
+                }
+            }, cancellation: operation.Token), showInPage: false);
         }
         else
         {
@@ -261,11 +283,12 @@ public sealed partial class LanDevicesPage : Page
 
     private void CancelButton_Click(object sender, RoutedEventArgs e) => _operation?.Cancel();
 
-    private async Task RunOperationAsync(Func<CancellationTokenSource, Task> action)
+    private async Task RunOperationAsync(Func<CancellationTokenSource, Task> action, bool showInPage = true)
     {
         if (_operation != null) return;
         using var operation = new CancellationTokenSource();
         _operation = operation;
+        _showOperationInPage = showInPage;
         ShowFeedback(null);
         RefreshHostingControls();
         try

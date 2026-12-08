@@ -197,7 +197,8 @@ public sealed class LanRemoteService : IDisposable
         return paired;
     }
 
-    public async Task ConnectAsync(LanPeer peer, Action? openingWindow, CancellationToken cancellation)
+    public async Task ConnectAsync(LanPeer peer, Action? openingWindow, CancellationToken cancellation,
+        ClientConnectUiSink? uiSink = null)
     {
         var trust = _store.Find(peer.Fingerprint, controller: false) ?? throw new LanRemoteException("Lan_ErrorNotPaired");
         IPEndPoint target = ParseEndpoint(peer.Address, peer.Port);
@@ -217,7 +218,7 @@ public sealed class LanRemoteService : IDisposable
                 _log.Warn($"Could not save the LAN endpoint ({ex.GetType().Name})");
             }
             openingWindow?.Invoke();
-        }, lifetime).ConfigureAwait(false);
+        }, lifetime, uiSink).ConfigureAwait(false);
     }
 
     private async Task<LanChannel> OpenTrustedHostAsync(IPEndPoint target, LanIdentityStore.Trust trust,

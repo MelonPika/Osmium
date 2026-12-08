@@ -482,6 +482,8 @@ public sealed class ClientConnectUiSink
         get;
         init;
     }
+
+    public Func<RemoteSessionLaunchArgs, Task>? LaunchSessionAsync { get; init; }
 }
 
 public sealed partial class P2PCoordinator : IDisposable
@@ -1876,7 +1878,8 @@ public sealed partial class P2PCoordinator : IDisposable
                         automaticEnabled: () => _settings.Settings.AutomaticRelayFallback);
                 }
 
-                if (LaunchRemoteSessionAsync != null)
+                var launchRemoteSession = uiSink?.LaunchSessionAsync ?? LaunchRemoteSessionAsync;
+                if (launchRemoteSession != null)
                 {
                     string sigUrl = SignalingClient.NormalizeServerUrl(s.SignalingServerUrl);
                     string sigHost = new Uri(sigUrl).Host;
@@ -1931,9 +1934,11 @@ public sealed partial class P2PCoordinator : IDisposable
 
                     try
                     {
+                        ct.ThrowIfCancellationRequested();
+                        if (!CanLaunchClientSession(sessionId))
+                            return (false, Tr("Conn_SessionEnded", "Session ended"));
                         ReportStreamStarted();
-                        if (CanLaunchClientSession(sessionId))
-                            await LaunchRemoteSessionAsync(launchArgs);
+                        await launchRemoteSession(launchArgs);
                     }
                     finally
                     {

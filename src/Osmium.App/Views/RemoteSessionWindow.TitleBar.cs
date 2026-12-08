@@ -478,7 +478,7 @@ public sealed partial class RemoteSessionWindow : Window
 
     private void CaptureWindowPlacement()
     {
-        if (_isFullscreen || _appWindow?.Presenter is not OverlappedPresenter presenter) return;
+        if (!_sessionPlacementApplied || _isFullscreen || _appWindow?.Presenter is not OverlappedPresenter presenter) return;
 
         var state = presenter.State;
         if (state == OverlappedPresenterState.Maximized)
@@ -503,7 +503,8 @@ public sealed partial class RemoteSessionWindow : Window
 
     private void TryAdaptWindowSizeToHostAspect(int hostW, int hostH, bool recenter, bool markAdapted)
     {
-        if (_isClosed || _appWindow == null || _hasRememberedWindowSize || _isFullscreen || hostW < 64 || hostH < 64) return;
+        if (!_sessionPlacementApplied || _isClosed || _appWindow == null || _hasRememberedWindowSize ||
+            _isFullscreen || hostW < 64 || hostH < 64) return;
         if ((_viewQuarterTurns & 1) != 0) (hostW, hostH) = (hostH, hostW);
 
         if (_appWindow.Presenter is OverlappedPresenter op && op.State != OverlappedPresenterState.Restored)

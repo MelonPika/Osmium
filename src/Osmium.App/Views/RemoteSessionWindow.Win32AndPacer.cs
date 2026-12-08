@@ -354,6 +354,12 @@ public sealed partial class RemoteSessionWindow : Window
         if (_isClosed) return;
         _isClosed = true;
         _remoteSessionEnded = true;
+        if (!HasAttachedSession)
+        {
+            ClearConnectionProgress();
+            _mousePacerWake.Dispose();
+            return;
+        }
         if (_lastWindowPlacement is { } placement)
         {
             try
