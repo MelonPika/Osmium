@@ -1112,20 +1112,26 @@ public sealed partial class P2PCoordinator : IDisposable
                     _ = Task.Run(() => auxChannel.PublishWindowsFileClipboard());
                 };
 
-                auxChannel.ClipboardTextReceived += text =>
+                auxChannel.ClipboardTextReceived += (text, expectedSequence) =>
                 {
                     if (_hostViewOnlySession) return;
-                    _lastHostSyncedClipboardHash = SHA256.HashData(Encoding.UTF8.GetBytes(text));
-                    WindowsClipboardHelper.TrySetText(text,
-                        seq => Volatile.Write(ref _lastHostWrittenClipboardSeq, seq));
+                    byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(text));
+                    WindowsClipboardHelper.TrySetText(text, seq =>
+                    {
+                        _lastHostSyncedClipboardHash = hash;
+                        Volatile.Write(ref _lastHostWrittenClipboardSeq, seq);
+                    }, expectedSequence);
                 };
 
-                auxChannel.ClipboardImageReceived += dibBytes =>
+                auxChannel.ClipboardImageReceived += (dibBytes, expectedSequence) =>
                 {
                     if (_hostViewOnlySession) return;
-                    _lastHostSyncedClipboardHash = SHA256.HashData(dibBytes);
-                    WindowsClipboardHelper.TrySetDib(dibBytes,
-                        seq => Volatile.Write(ref _lastHostWrittenClipboardSeq, seq));
+                    byte[] hash = SHA256.HashData(dibBytes);
+                    WindowsClipboardHelper.TrySetDib(dibBytes, seq =>
+                    {
+                        _lastHostSyncedClipboardHash = hash;
+                        Volatile.Write(ref _lastHostWrittenClipboardSeq, seq);
+                    }, expectedSequence);
                 };
 
                 auxChannel.AttachWindowsFileClipboard(

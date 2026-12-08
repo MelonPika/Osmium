@@ -642,6 +642,7 @@ public sealed partial class RemoteSessionWindow : Window
         bool isOurFgNow = _hwnd != IntPtr.Zero && IsSessionWindowForeground(out _);
         if (_isWindowFocused != isOurFgNow)
         {
+            if (!isOurFgNow) RememberClipboardOnDeactivation();
             _isWindowFocused = isOurFgNow;
             SyncKeyboardHookAndCursorCapture();
         }
