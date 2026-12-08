@@ -387,6 +387,7 @@ public sealed partial class RemoteSessionWindow : Window
         DisposeAuxTransferChannel();
         VideoInputSurface.CustomCursor = null;
         RootSessionGrid.CustomCursor = null;
+        ClearRemoteCursorImage();
         _winUiBlankCursor?.Dispose();
         _winUiBlankCursor = null;
         foreach (var cur in _remoteInputCursors.Values) cur.Dispose();
@@ -402,6 +403,7 @@ public sealed partial class RemoteSessionWindow : Window
         if (handle != IntPtr.Zero)
         {
             NativeMethods.Osmium_ClientSetCursorShapeCallback(handle, null);
+            NativeMethods.Osmium_ClientSetCursorImageCallback(handle, null);
             _launchArgs.OnClientHandleReady?.Invoke(IntPtr.Zero);
             NativeMethods.Osmium_StopClientEmbedded(handle);
         }
@@ -411,6 +413,7 @@ public sealed partial class RemoteSessionWindow : Window
         _endedDel = null;
         _statusJsonDel = null;
         _cursorShapeDel = null;
+        _cursorImageDel = null;
         _auxDataDel = null;
         _logDel = null;
         _wndProcDel = null;

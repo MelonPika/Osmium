@@ -363,6 +363,10 @@ public delegate void OsmiumClientStatusJsonDelegate([MarshalAs(UnmanagedType.LPU
 public delegate void OsmiumClientCursorShapeDelegate(int shapeId);
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+public delegate void OsmiumClientCursorImageDelegate(int shapeId, int width, int height, int hotX, int hotY,
+    int hasColor, IntPtr pixels, int length);
+
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 public delegate void OsmiumHostStatsDelegate(in OsmiumHostStats stats);
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -817,6 +821,10 @@ public static partial class NativeMethods
         OsmiumClientCursorShapeDelegate? callback) =>
         ClientSetCursorShapeCallbackBinding.Value(clientHandle, callback);
 
+    public static void Osmium_ClientSetCursorImageCallback(IntPtr clientHandle,
+        OsmiumClientCursorImageDelegate? callback) =>
+        ClientSetCursorImageCallbackBinding.Value?.Invoke(clientHandle, callback);
+
     [LibraryImport(DllName, StringMarshalling = StringMarshalling.Utf8)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial void Osmium_ClientSetVirtualAudio(
@@ -1038,6 +1046,15 @@ public static partial class NativeMethods
 
     private static readonly Lazy<ClientSetCursorShapeCallbackExport> ClientSetCursorShapeCallbackBinding =
         new(() => GetEngineExport<ClientSetCursorShapeCallbackExport>(nameof(Osmium_ClientSetCursorShapeCallback)));
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void ClientSetCursorImageCallbackExport(IntPtr clientHandle,
+        OsmiumClientCursorImageDelegate? callback);
+
+    private static readonly Lazy<ClientSetCursorImageCallbackExport?> ClientSetCursorImageCallbackBinding =
+        new(() => NativeLibrary.TryGetExport(EngineModule.Value, nameof(Osmium_ClientSetCursorImageCallback), out var address)
+            ? Marshal.GetDelegateForFunctionPointer<ClientSetCursorImageCallbackExport>(address)
+            : null);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int RunClientSessionExport(

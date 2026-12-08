@@ -838,6 +838,8 @@ public sealed partial class RemoteSessionWindow : Window
             });
         };
         NativeMethods.Osmium_ClientSetCursorShapeCallback(handle, _cursorShapeDel);
+        _cursorImageDel = QueueRemoteCursorImage;
+        NativeMethods.Osmium_ClientSetCursorImageCallback(handle, _cursorImageDel);
         _launchArgs.OnClientHandleReady?.Invoke(handle);
         if (_fpsPreference == OsmiumSettings.LocalDisplayFps)
             UpdateEffectiveFps();

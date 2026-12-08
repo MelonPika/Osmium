@@ -6,6 +6,7 @@
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 #include <atomic>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -24,6 +25,13 @@ namespace osmium
         bool updated = false;
         bool isHdr10Pq = false;
         bool isNv12 = false;
+    };
+
+    struct CapturedCursorShape
+    {
+        DXGI_OUTDUPL_POINTER_SHAPE_INFO info{};
+        std::span<const uint8_t> pixels;
+        uint64_t generation = 0;
     };
 
     class HostCapture
@@ -49,6 +57,7 @@ namespace osmium
         ID3D11Device* GetDevice() const { return m_Device.Get(); }
         bool CaptureNextFrame(CapturedFrame& outFrame, int initialWaitMs, bool preferPqHdr = false,
                               const std::atomic<bool>* privacyScreenActive = nullptr, int cachedFrameWaitMs = -1);
+        CapturedCursorShape GetCursorShape(HCURSOR cursor) const;
         bool OnSecureDesktop() const { return m_OnSecureDesktop.load(std::memory_order_relaxed); }
         bool HasDesktopDuplication() const { return m_Duplication != nullptr; }
         void RefreshOutputHdrState();
@@ -253,6 +262,9 @@ namespace osmium
         int m_DxgiPointerW = 0;
         int m_DxgiPointerH = 0;
         uint64_t m_DxgiPointerShapeGen = 0;
+        DXGI_OUTDUPL_POINTER_SHAPE_INFO m_DxgiPointerShapeInfo{};
+        size_t m_DxgiPointerShapeBytes = 0;
+        HCURSOR m_DxgiPointerHandle = nullptr;
         std::vector<uint8_t> m_DxgiPointerRawBuf;
         std::vector<uint32_t> m_DxgiPointerBlack;
         std::vector<uint32_t> m_DxgiPointerWhite;

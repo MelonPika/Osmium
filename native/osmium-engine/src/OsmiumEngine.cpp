@@ -14,6 +14,7 @@
 #include "VirtualDisplayManager.h"
 #include "HostSystemAgent.h"
 #include "HostCapture.h"
+#include "WindowsCursor.h"
 #include "HostDisplaySettings.h"
 #include "HostPrivacyScreen.h"
 #include "HostSmartMouse.h"
@@ -378,6 +379,7 @@ namespace
         bool lastHostHdr = false;
         int32_t mouseMode = 0;
         bool hideHostCursorInHostMode = true;
+        std::atomic<uint64_t> cursorImageReceived{UINT64_MAX};
         SmartMouseStatus smartMouse;
         SmartMouseInput smartMouseInput;
         int32_t smartMouseDisplayIndex = -1;
@@ -1301,14 +1303,15 @@ namespace
         return (iouMirror >= 0.48) && (iouMirror > iouNormal + 0.12);
     }
 
-    uint16_t QueryHostStandardCursorId()
+    HCURSOR QueryCurrentCursor()
     {
-        CURSORINFO ci{};
-        ci.cbSize = sizeof(ci);
-        if (!GetCursorInfo(&ci) || !(ci.flags & CURSOR_SHOWING) || !ci.hCursor)
-        {
-            return proto::kCursorShapeHidden;
-        }
+        CURSORINFO ci{sizeof(CURSORINFO)};
+        return GetCursorInfo(&ci) && (ci.flags & CURSOR_SHOWING) && !(ci.flags & CURSOR_SUPPRESSED) ? ci.hCursor : nullptr;
+    }
+
+    uint16_t QueryHostStandardCursorId(HCURSOR cursor)
+    {
+        if (!cursor) return proto::kCursorShapeHidden;
 
         static constexpr uint16_t kStdCursorIds[] = {
             proto::kCursorShapeArrow, // 32512 IDC_ARROW
@@ -1334,7 +1337,7 @@ namespace
         {
             HCURSOR hStd = LoadCursorW(nullptr, MAKEINTRESOURCEW(id));
             if (id == proto::kCursorShapeArrow) hStdArrow = hStd;
-            if (hStd && ci.hCursor == hStd)
+            if (hStd && cursor == hStd)
             {
                 return id;
             }
@@ -1365,7 +1368,7 @@ namespace
         const uint64_t nowMs = GetTickCount64();
         for (const auto& e : s_CustomCache)
         {
-            if (e.handle == ci.hCursor &&
+            if (e.handle == cursor &&
                 e.stdArrow == hStdArrow &&
                 (nowMs - e.cachedAtMs) < 5000ULL)
             {
@@ -1375,7 +1378,7 @@ namespace
 
         uint16_t classified = proto::kCursorShapeArrow;
         HostCursorSilhouette cand{};
-        if (ExtractHostCursorSilhouette(ci.hCursor, cand))
+        if (ExtractHostCursorSilhouette(cursor, cand))
         {
             // Lazily refresh standard cursor silhouettes whenever handles change or cache ages out.
             const bool stdStale = (s_StdSilhouettesRefreshedAtMs == 0) ||
@@ -1429,7 +1432,7 @@ namespace
             }
         }
 
-        s_CustomCache[s_CustomCacheNext] = {ci.hCursor, hStdArrow, nowMs, classified};
+        s_CustomCache[s_CustomCacheNext] = {cursor, hStdArrow, nowMs, classified};
         s_CustomCacheNext = (s_CustomCacheNext + 1) % std::size(s_CustomCache);
         return classified;
     }
@@ -2134,6 +2137,7 @@ namespace
         uint64_t lastMonitorTickMs = 0;
         uint64_t lastCursorShapePollMs = 0;
         int32_t lastSentCursorShapeId = -1;
+        cursor::ImageSender cursorImages;
         uint64_t lastEncodedPacketMs = NowMillis();
         uint64_t lastEncoderRecoverMs = 0;
         uint32_t consecutiveEncodeErrors = 0;
@@ -2830,17 +2834,34 @@ namespace
                 }
             }
 
-            if (nowMs - lastCursorShapePollMs >= 33ULL)
+            if (nowMs - lastCursorShapePollMs >= 33ULL && ctx->transport && ctx->transport->IsConnected())
             {
                 lastCursorShapePollMs = nowMs;
-                const uint16_t shapeId = QueryHostStandardCursorId();
-                if (static_cast<int32_t>(shapeId) != lastSentCursorShapeId && ctx->transport &&
-                    ctx->transport->IsConnected())
+                const HCURSOR cursor = QueryCurrentCursor();
+                const uint16_t shapeId = QueryHostStandardCursorId(cursor);
+                const uint64_t receivedRevision = ctx->cursorImageReceived.load(std::memory_order_relaxed);
+                bool sendCursorImage = false;
+                if (receivedRevision != UINT64_MAX)
                 {
-                    lastSentCursorShapeId = static_cast<int32_t>(shapeId);
-                    proto::HostCursorShapePayload cp{};
-                    cp.shapeId = shapeId;
-                    ctx->transport->SendEncrypted(proto::AppPacketType::HostCursorShape, &cp, sizeof(cp));
+                    std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+                    sendCursorImage = ctx->mouseMode == 0 && !ctx->isExtendedDisplay && !ShouldCaptureHostCursor(ctx);
+                }
+                if (sendCursorImage)
+                {
+                    lastSentCursorShapeId = -1;
+                    cursorImages.Update(*ctx->transport, nowMs, cursor, ctx->capture.GetCursorShape(cursor), shapeId,
+                                        receivedRevision);
+                }
+                else
+                {
+                    cursorImages.Deactivate();
+                    if (shapeId != lastSentCursorShapeId)
+                    {
+                        proto::HostCursorShapePayload cp{};
+                        cp.shapeId = shapeId;
+                        if (ctx->transport->SendEncrypted(proto::AppPacketType::HostCursorShape, &cp, sizeof(cp)))
+                            lastSentCursorShapeId = shapeId;
+                    }
                 }
             }
 
@@ -3736,6 +3757,12 @@ namespace
                         else ctx->reconfigNeeded.store(true);
                     }
                 }
+                else if (type == proto::AppPacketType::ClientCursorImageState &&
+                         plain.size() == sizeof(proto::ClientCursorImageStatePayload))
+                {
+                    const auto* state = reinterpret_cast<const proto::ClientCursorImageStatePayload*>(plain.data());
+                    ctx->cursorImageReceived.store(state->receivedRevision, std::memory_order_relaxed);
+                }
                 else if (type == proto::AppPacketType::ControlMouseMode && plain.size() >= sizeof(
                     proto::ControlMouseModePayload))
                 {
@@ -4593,6 +4620,9 @@ namespace
         bool hasPendingCursorShape = false;
         int32_t pendingCursorShape = 32512;
         OsmiumClientCursorShapeCallback cursorShapeCallback = nullptr;
+        std::atomic<bool> acceptsCursorImages{false};
+        std::optional<cursor::Image> pendingCursorImage;
+        OsmiumClientCursorImageCallback cursorImageCallback = nullptr;
         std::deque<std::vector<uint8_t>> pendingAuxData;
 
         std::thread recvThread;
@@ -4745,6 +4775,8 @@ namespace
             int32_t cursorShape = 32512;
             bool hasCursorShape = false;
             OsmiumClientCursorShapeCallback cursorCb = nullptr;
+            std::optional<cursor::Image> cursorImage;
+            OsmiumClientCursorImageCallback cursorImageCb = nullptr;
             std::vector<uint8_t> auxPkt;
             bool hasAux = false;
 
@@ -4756,11 +4788,17 @@ namespace
                         ctx->hasPendingStatusJson ||
                         !ctx->pendingDisplaySettingsJson.empty() ||
                         ctx->hasPendingCursorShape ||
+                        ctx->pendingCursorImage.has_value() ||
                         !ctx->pendingAuxData.empty();
                 });
                 if (ctx->stopFlag.load(std::memory_order_acquire)) break;
 
-                if (ctx->hasPendingCursorShape)
+                if (ctx->pendingCursorImage)
+                {
+                    cursorImage.swap(ctx->pendingCursorImage);
+                    cursorImageCb = ctx->cursorImageCallback;
+                }
+                else if (ctx->hasPendingCursorShape)
                 {
                     cursorShape = ctx->pendingCursorShape;
                     cursorCb = ctx->cursorShapeCallback;
@@ -4791,6 +4829,12 @@ namespace
             {
                 cursorCb(cursorShape);
             }
+            if (cursorImage && cursorImageCb)
+            {
+                cursorImageCb(cursorImage->shapeId, cursorImage->width, cursorImage->height,
+                              cursorImage->hotX, cursorImage->hotY, cursorImage->hasColor ? 1 : 0,
+                              cursorImage->pixels.data(), static_cast<int32_t>(cursorImage->pixels.size()));
+            }
             if (hasStatus && ctx->callbacks.onStatusJson)
             {
                 ctx->callbacks.onStatusJson(statusJson.c_str());
@@ -4809,6 +4853,7 @@ namespace
     {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
         std::map<uint32_t, PendingFrameChunks> pending;
+        cursor::ImageReceiver cursorImages;
         CompletedFrameRing completedFrames;
         uint32_t lastCompletedKeyFrameId = 0;
         uint32_t maxSeenFrameId = 0;
@@ -4850,6 +4895,13 @@ namespace
                 }
                 ping.timestampUs = NowMicros();
                 ctx->transport->SendEncrypted(proto::AppPacketType::Ping, &ping, sizeof(ping));
+                if (ctx->acceptsCursorImages.load(std::memory_order_relaxed) &&
+                    ctx->mouseMode.load(std::memory_order_relaxed) == 0)
+                {
+                    proto::ClientCursorImageStatePayload state{};
+                    state.receivedRevision = cursorImages.GetReceivedRevision();
+                    ctx->transport->SendEncrypted(proto::AppPacketType::ClientCursorImageState, &state, sizeof(state));
+                }
             }
 
             if (!ctx->audioTransport.load(std::memory_order_acquire) &&
@@ -5053,6 +5105,19 @@ namespace
                             plain.size() - sizeof(proto::AppPacketHeader));
                     }
                     ctx->callbackCv.notify_one();
+                }
+                else if (type == proto::AppPacketType::HostCursorImage &&
+                         ctx->acceptsCursorImages.load(std::memory_order_relaxed) &&
+                         ctx->mouseMode.load(std::memory_order_relaxed) == 0)
+                {
+                    if (auto image = cursorImages.Receive(plain))
+                    {
+                        {
+                            std::lock_guard<std::mutex> lock(ctx->callbackMutex);
+                            ctx->pendingCursorImage = std::move(image);
+                        }
+                        ctx->callbackCv.notify_one();
+                    }
                 }
                 else if (type == proto::AppPacketType::HostCursorShape &&
                     plain.size() >= sizeof(proto::HostCursorShapePayload))
@@ -7373,6 +7438,16 @@ OSMIUM_API void Osmium_ClientSetCursorShapeCallback(void* clientHandle, OsmiumCl
     {
         ctx->callbackCv.notify_one();
     }
+}
+
+OSMIUM_API void Osmium_ClientSetCursorImageCallback(void* clientHandle, OsmiumClientCursorImageCallback cb)
+{
+    if (!clientHandle) return;
+    auto* ctx = static_cast<EmbeddedClientContext*>(clientHandle);
+    std::lock_guard<std::mutex> lock(ctx->callbackMutex);
+    ctx->cursorImageCallback = cb;
+    if (!cb) ctx->pendingCursorImage.reset();
+    ctx->acceptsCursorImages.store(cb != nullptr, std::memory_order_release);
 }
 
 OSMIUM_API void Osmium_ClientSetVirtualAudio(

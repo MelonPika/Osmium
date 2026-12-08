@@ -505,6 +505,8 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         m_DxgiPointerW = 0;
         m_DxgiPointerH = 0;
         m_DxgiPointerShapeGen = 0;
+        m_DxgiPointerShapeBytes = 0;
+        m_DxgiPointerHandle = nullptr;
         m_DxgiPointerRawBuf.clear();
         m_DxgiPointerBlack.clear();
         m_DxgiPointerWhite.clear();
@@ -729,6 +731,13 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         return m_GdiAniStep;
     }
 
+    CapturedCursorShape HostCapture::GetCursorShape(HCURSOR cursor) const
+    {
+        if (!cursor || cursor != m_DxgiPointerHandle || !m_DxgiPointerVisible || m_DxgiPointerShapeBytes == 0)
+            return {};
+        return {m_DxgiPointerShapeInfo, {m_DxgiPointerRawBuf.data(), m_DxgiPointerShapeBytes}, m_DxgiPointerShapeGen};
+    }
+
     void HostCapture::UpdateDxgiPointer(const DXGI_OUTDUPL_FRAME_INFO& frameInfo)
     {
         if (!m_Duplication || frameInfo.LastMouseUpdateTime.QuadPart == 0)
@@ -746,6 +755,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             return;
         }
 
+        m_DxgiPointerShapeBytes = 0;
         m_DxgiPointerRawBuf.resize(frameInfo.PointerShapeBufferSize);
         UINT requiredSize = 0;
         DXGI_OUTDUPL_POINTER_SHAPE_INFO shapeInfo{};
@@ -763,7 +773,8 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                 &requiredSize,
                 &shapeInfo);
         }
-        if (FAILED(hr) || requiredSize == 0 || shapeInfo.Width == 0 || shapeInfo.Height == 0)
+        if (FAILED(hr) || requiredSize == 0 || requiredSize > m_DxgiPointerRawBuf.size() ||
+            shapeInfo.Width == 0 || shapeInfo.Height == 0)
         {
             return;
         }
@@ -777,14 +788,16 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         }
 
         const size_t pixelCount = static_cast<size_t>(curW) * static_cast<size_t>(curH);
+        const size_t pitch = shapeInfo.Pitch;
+        const size_t minPitch = isMono ? (static_cast<size_t>(curW) + 7U) / 8U : static_cast<size_t>(curW) * 4U;
+        const size_t rows = static_cast<size_t>(curH) * (isMono ? 2U : 1U);
+        if (pitch < minPitch || pitch > requiredSize / rows || (isMono && (shapeInfo.Height & 1U))) return;
         m_DxgiPointerBlack.assign(pixelCount, 0xFF000000U);
         m_DxgiPointerWhite.assign(pixelCount, 0xFFFFFFFFU);
 
         const uint8_t* raw = m_DxgiPointerRawBuf.data();
-        const size_t pitch = shapeInfo.Pitch;
         if (isMono)
         {
-            if (pitch * static_cast<size_t>(curH) * 2U > requiredSize) return;
             for (int y = 0; y < curH; ++y)
             {
                 const uint8_t* andRow = raw + static_cast<size_t>(y) * pitch;
@@ -804,7 +817,6 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         }
         else if (shapeInfo.Type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR)
         {
-            if (pitch * static_cast<size_t>(curH) > requiredSize) return;
             for (int y = 0; y < curH; ++y)
             {
                 const uint8_t* row = raw + static_cast<size_t>(y) * pitch;
@@ -829,7 +841,6 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         }
         else if (shapeInfo.Type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MASKED_COLOR)
         {
-            if (pitch * static_cast<size_t>(curH) > requiredSize) return;
             for (int y = 0; y < curH; ++y)
             {
                 const uint8_t* row = raw + static_cast<size_t>(y) * pitch;
@@ -865,6 +876,13 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         m_DxgiPointerH = curH;
         m_DxgiPointerHasShape = true;
         ++m_DxgiPointerShapeGen;
+        CURSORINFO cursor{sizeof(CURSORINFO)};
+        if (GetCursorInfo(&cursor) && (cursor.flags & CURSOR_SHOWING) && !(cursor.flags & CURSOR_SUPPRESSED))
+        {
+            m_DxgiPointerShapeInfo = shapeInfo;
+            m_DxgiPointerShapeBytes = requiredSize;
+            m_DxgiPointerHandle = cursor.hCursor;
+        }
     }
 
     bool HostCapture::RefreshMonitorBoundsForGdi()

@@ -70,6 +70,8 @@ namespace osmium::proto
         ControlKeyboard = 0x49,
         InputMouseClick = 0x4A,
         ControlSessionVirtualDisplay = 0x4B,
+        HostCursorImage = 0x4C,
+        ClientCursorImageState = 0x4D,
         KcpSegment = 0x50,
         P2pUpgradeControl = 0x51,
         P2pPathProbe = 0x52
@@ -523,6 +525,30 @@ namespace osmium::proto
         uint16_t reserved2;
     };
 
+    constexpr uint16_t kMaxCursorImageSide = 512;
+    constexpr size_t kCursorImageChunkBytes = 1024;
+    constexpr uint8_t kCursorImageHasColor = 0x01;
+    constexpr uint8_t kCursorImageCompressed = 0x02;
+
+    struct HostCursorImageHeader
+    {
+        AppPacketHeader hdr;
+        uint64_t revision;
+        uint32_t encodedBytes;
+        uint16_t shapeId;
+        uint16_t width;
+        uint16_t height;
+        uint16_t hotX;
+        uint16_t hotY;
+        uint16_t chunkIndex;
+    };
+
+    struct ClientCursorImageStatePayload
+    {
+        AppPacketHeader hdr;
+        uint64_t receivedRevision;
+    };
+
     struct HostGamepadRumblePayload
     {
         AppPacketHeader hdr;
@@ -536,6 +562,7 @@ namespace osmium::proto
 
     constexpr int kMaxAudioOpusBytes = 1080;
     static_assert(kMaxAudioOpusBytes + sizeof(AudioFrameHeader) + sizeof(EncryptedFrameHeader) + 48 <= 1200);
+    static_assert(kCursorImageChunkBytes + sizeof(HostCursorImageHeader) + sizeof(EncryptedFrameHeader) + 48 <= 1200);
 
     inline uint16_t EarlierAudioRepairBytes(const AudioFrameHeader& frame, size_t packetBytes)
     {
