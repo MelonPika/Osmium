@@ -108,6 +108,7 @@ class OsmiumSettings {
     this.signalingServerOverride = '',
     this.osdLevel = OsdLevel.compact,
     this.showNetworkOsd = false,
+    this.osdPositionLocked = false,
     this.networkOsdSize = NetworkOsdSize.medium,
     this.themePreference = ThemePreference.system,
     this.languagePreference = AppLanguage.system,
@@ -219,6 +220,7 @@ class OsmiumSettings {
   final String signalingServerOverride;
   final OsdLevel osdLevel;
   final bool showNetworkOsd;
+  final bool osdPositionLocked;
   final NetworkOsdSize networkOsdSize;
 
   String get signalingServerUrl => signalingServerOverride.trim().isEmpty
@@ -269,6 +271,7 @@ class OsmiumSettings {
     String? signalingServerOverride,
     OsdLevel? osdLevel,
     bool? showNetworkOsd,
+    bool? osdPositionLocked,
     NetworkOsdSize? networkOsdSize,
     ThemePreference? themePreference,
     AppLanguage? languagePreference,
@@ -314,6 +317,7 @@ class OsmiumSettings {
           signalingServerOverride ?? this.signalingServerOverride,
       osdLevel: osdLevel ?? this.osdLevel,
       showNetworkOsd: showNetworkOsd ?? this.showNetworkOsd,
+      osdPositionLocked: osdPositionLocked ?? this.osdPositionLocked,
       networkOsdSize: networkOsdSize ?? this.networkOsdSize,
       themePreference: themePreference ?? this.themePreference,
       languagePreference: languagePreference ?? this.languagePreference,
@@ -360,6 +364,7 @@ class OsmiumSettings {
     'signalingServerOverride': signalingServerOverride,
     'osdLevel': osdLevel.index,
     'showNetworkOsd': showNetworkOsd,
+    'osdPositionLocked': osdPositionLocked,
     'networkOsdSize': networkOsdSize.index,
     'themePreference': themePreference.index,
     'languagePreference': languagePreference.name,
@@ -460,6 +465,7 @@ class OsmiumSettings {
           (json['signalingServerOverride'] ?? '').toString().trim(),
       osdLevel: enumAt(OsdLevel.values, json['osdLevel'], OsdLevel.compact),
       showNetworkOsd: json['showNetworkOsd'] == true,
+      osdPositionLocked: json['osdPositionLocked'] == true,
       networkOsdSize: enumAt(
         NetworkOsdSize.values, json['networkOsdSize'], NetworkOsdSize.medium,
       ),

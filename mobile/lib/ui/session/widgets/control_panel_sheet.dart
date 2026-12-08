@@ -361,6 +361,15 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
             _buildVolumeGroup(),
           ],
           SessionSectionTitle(context.l10n.controls),
+          if (Platform.isAndroid) ...[
+            SessionGroupButton(
+              icon: Icons.keyboard_alt_outlined,
+              label: context.l10n.floatingKeyboard,
+              onTap: () =>
+                  widget.onOpenKeyboard(KeyboardOverlayMode.floatingIme),
+            ),
+            const SizedBox(height: 12),
+          ],
           _buildKeyMappingCard(isZh),
           const SizedBox(height: 12),
           _buildControlModeCard(isZh),
@@ -832,18 +841,17 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
     required ValueChanged<StreamDisplaySource> onSelect,
   }) => _LabeledRow(
     label: label,
-    child: SessionGroupButton(
-      icon: Icons.expand_more_rounded,
-      label: streamDisplaySourceLabel(context, source, fixedLabel),
-      onTap: () async {
-        final selected = await showStreamDisplaySourcePicker(
-          context: context,
-          title: label,
-          source: source,
-          fixedLabel: fixedLabel,
-        );
-        if (mounted && selected != null) onSelect(selected);
-      },
+    child: MobileOptionDropdown<StreamDisplaySource>(
+      options: streamDisplaySourceOptions(source),
+      value: source,
+      labelFor: (option) => streamDisplaySourceLabel(context, option, fixedLabel),
+      onSelected: onSelect,
+      darkPopup: true,
+      anchorBuilder: (open) => SessionGroupButton(
+        icon: Icons.expand_more_rounded,
+        label: streamDisplaySourceLabel(context, source, fixedLabel),
+        onTap: open,
+      ),
     ),
   );
 
@@ -1012,6 +1020,13 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
           value: s.showNetworkOsd,
           onChanged: (value) => widget.onSettingsChanged(
             s.copyWith(showNetworkOsd: value),
+          ),
+        ),
+        SessionToggleRow(
+          label: context.l10n.lockOsdPosition,
+          value: s.osdPositionLocked,
+          onChanged: (locked) => widget.onSettingsChanged(
+            widget.settings.copyWith(osdPositionLocked: locked),
           ),
         ),
         if (s.showNetworkOsd)

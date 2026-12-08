@@ -1176,6 +1176,7 @@ abstract class AppLocalizations {
   String get ime;
 
   String get phoneIme;
+  String get floatingKeyboard;
   String get keyboardShortcuts;
   String get expandFloatingKeyboard;
   String get collapseFloatingKeyboard;
@@ -2640,6 +2641,8 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Performance overlay'**
   String get performanceOverlay;
+
+  String get lockOsdPosition;
 
   String get networkOsd;
 

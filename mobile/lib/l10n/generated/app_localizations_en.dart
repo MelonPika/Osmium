@@ -601,6 +601,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get phoneIme => 'Phone keyboard';
 
   @override
+  String get floatingKeyboard => 'Floating keyboard';
+
+  @override
   String get keyboardShortcuts => 'Shortcuts';
 
   @override
@@ -1426,6 +1429,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get performanceOverlay => 'Performance overlay';
+
+  @override
+  String get lockOsdPosition => 'Lock OSD position';
 
   @override
   String get networkOsd => 'Network status OSD';

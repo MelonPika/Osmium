@@ -592,6 +592,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get phoneIme => '手机输入法';
 
   @override
+  String get floatingKeyboard => '悬浮键盘';
+
+  @override
   String get keyboardShortcuts => '快捷键';
 
   @override
@@ -1390,6 +1393,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get performanceOverlay => '性能浮窗';
+
+  @override
+  String get lockOsdPosition => '锁定OSD位置';
 
   @override
   String get networkOsd => '网络状态OSD';
