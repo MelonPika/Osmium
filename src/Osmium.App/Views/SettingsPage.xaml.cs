@@ -853,6 +853,7 @@ public sealed partial class SettingsPage : Page
         AboutPlatformWindowsText.Text = LocalizationService.GetString("About_PlatformWindows");
         AboutPlatformAndroidText.Text = LocalizationService.GetString("About_PlatformAndroid");
         AboutPlatformMacText.Text = LocalizationService.GetString("About_PlatformMac");
+        AboutPlatformIosText.Text = LocalizationService.GetString("About_PlatformIos");
         AboutFooterCopyrightText.Text = LocalizationService.GetString("About_Copyright");
         AboutVersionText.Text = LocalizationService.Format("About_VersionFmt", AppVersionInfo.Current);
         RowAboutVersion.Title = LocalizationService.GetString("About_RowVersion");
@@ -860,7 +861,6 @@ public sealed partial class SettingsPage : Page
         RowAboutCheckUpdate.Title = LocalizationService.GetString("About_RowCheckUpdate");
         BtnAboutCheckUpdate.Content = LocalizationService.GetString("About_CheckUpdateBtn");
         AboutPlatformsSupportedText.Text = LocalizationService.GetString("About_PlatformsSupported");
-        AboutPlatformsUpcomingText.Text = LocalizationService.GetString("About_PlatformsUpcoming");
         AboutPlatformLinuxText.Text = LocalizationService.GetString("About_PlatformLinuxLabel");
         ApplyAdvancedLocalization();
         RenderDeviceManagementPanel();

@@ -1126,7 +1126,6 @@
   <data name="About_UpToDate" xml:space="preserve"><value>Up to date</value></data>
   <data name="About_CheckUpdateFailed" xml:space="preserve"><value>Check failed. Try again later.</value></data>
   <data name="About_PlatformsSupported" xml:space="preserve"><value>Available Now</value></data>
-  <data name="About_PlatformsUpcoming" xml:space="preserve"><value>Coming Soon</value></data>
   <data name="About_PlatformLinuxLabel" xml:space="preserve"><value>Linux (Ubuntu, Debian, etc.)</value></data>
   <data name="Acc_RowRecoveryEmail" xml:space="preserve"><value>Recovery Email</value></data>
   <data name="Acc_RowRecoveryEmailDesc" xml:space="preserve"><value>Reset password or sign in when locked out</value></data>
@@ -1472,6 +1471,7 @@
   <data name="About_PlatformWindows" xml:space="preserve"><value>Windows</value></data>
   <data name="About_PlatformAndroid" xml:space="preserve"><value>Android</value></data>
   <data name="About_PlatformMac" xml:space="preserve"><value>macOS</value></data>
+  <data name="About_PlatformIos" xml:space="preserve"><value>iOS</value></data>
   <data name="About_Copyright" xml:space="preserve"><value>A project of Osmium Dev Team &amp; CodeCubist © All rights reserved.</value></data>
   <data name="Settings_MegabytesFmt" xml:space="preserve"><value>{0} MB</value></data>
   <data name="Settings_FrameRateFmt" xml:space="preserve"><value>{0} FPS</value></data>
