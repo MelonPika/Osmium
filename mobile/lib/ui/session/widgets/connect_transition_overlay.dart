@@ -116,7 +116,6 @@ class _ConnectTransitionOverlayState extends State<ConnectTransitionOverlay>
         animation: Listenable.merge([
           widget.signals.phase,
           widget.signals.statusText,
-          widget.signals.relayCountdownSeconds,
           widget.signals.errorMessage,
           widget.signals.hostName,
           widget.signals.firstFrame,
@@ -196,7 +195,6 @@ class _ConnectTransitionOverlayState extends State<ConnectTransitionOverlay>
                   : _ProgressBody(
                       key: const ValueKey('progress'),
                       status: status,
-                      relaySeconds: widget.signals.relayCountdownSeconds.value,
                       onCancel: widget.onCancel,
                     ),
             ),
@@ -211,18 +209,14 @@ class _ProgressBody extends StatelessWidget {
   const _ProgressBody({
     super.key,
     required this.status,
-    required this.relaySeconds,
     required this.onCancel,
   });
 
   final String status;
-  final int? relaySeconds;
   final VoidCallback onCancel;
 
   @override
   Widget build(BuildContext context) {
-    final seconds = relaySeconds;
-    final isChinese = Localizations.localeOf(context).languageCode == 'zh';
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -252,7 +246,7 @@ class _ProgressBody extends StatelessWidget {
           ),
           child: Text(
             status,
-            key: ValueKey(status),
+            key: ValueKey(status.split('\n').first),
             style: const TextStyle(
               fontFamily: OsmiumTheme.fontFamily,
               fontSize: 13.5,
@@ -260,15 +254,6 @@ class _ProgressBody extends StatelessWidget {
             ),
           ),
         ),
-        if (seconds != null) ...[
-          const SizedBox(height: 6),
-          Text(
-            isChinese
-                ? '距超时还有 $seconds 秒'
-                : 'Times out in $seconds ${seconds == 1 ? 'second' : 'seconds'}',
-            style: const TextStyle(fontSize: 12, color: Colors.white54),
-          ),
-        ],
         const SizedBox(height: 28),
         MiuixButton(
           onPressed: onCancel,

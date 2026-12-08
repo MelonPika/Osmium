@@ -47,12 +47,9 @@ class CommunityRelayConnection {
 
     final sid = first.sessionId.toUpperCase();
     _subscription = signaling.relayFallbackStream.listen((route) {
-      if (route.sessionId.toUpperCase() == sid && route.channel == first.channel) {
-        if (!_initial.isCompleted && !route.unavailable &&
-            route.routeId.isNotEmpty && !_seen.contains(route.routeId)) {
-          reportRelayWait(progress, RelayWaitPhase.connecting, deadlineMs: deadlineMs);
-        }
-        _switch(route);
+      if (route.sessionId.toUpperCase() == sid && route.channel == first.channel &&
+          _switch(route) && !_initial.isCompleted) {
+        reportRelayWait(progress, RelayWaitPhase.connecting, deadlineMs: deadlineMs);
       }
     });
     _queueSubscription = signaling.relayQueueStream.listen((queue) {
@@ -107,13 +104,13 @@ class CommunityRelayConnection {
     );
   }
 
-  void _switch(RelayFallbackEvent route) {
-    if (_closed) return;
+  bool _switch(RelayFallbackEvent route) {
+    if (_closed) return false;
     if (route.unavailable) {
       if (!_wasConnected) close();
-      return;
+      return false;
     }
-    if (route.routeId.isEmpty || !_seen.add(route.routeId)) return;
+    if (route.routeId.isEmpty || !_seen.add(route.routeId)) return false;
     final attempt = Object();
     void activate() {
       _activeRoute = attempt;
@@ -171,6 +168,7 @@ class CommunityRelayConnection {
       _deadline?.cancel();
       if (!_initial.isCompleted) _initial.complete(true);
     }());
+    return true;
   }
 
   void close() {
@@ -199,10 +197,9 @@ Future<WebSocket> openVerifiedRelaySocket(
   Uri endpoint,
   String? address,
   Future<WebSocket> Function() legacy,
-  Map<String, dynamic>? headers, {
-  RelayWaitSink? progress,
-}) async {
-  if (address == null || address.isEmpty) return openRelaySocket(legacy(), progress: progress);
+  Map<String, dynamic>? headers,
+) async {
+  if (address == null || address.isEmpty) return openRelaySocket(legacy());
   final target = InternetAddress.tryParse(address);
   if (target == null || target.type != InternetAddressType.IPv4) {
     throw const FormatException('Invalid relay address');
@@ -221,7 +218,7 @@ Future<WebSocket> openVerifiedRelaySocket(
       endpoint.toString(),
       headers: headers,
       customClient: client,
-    ), progress: progress);
+    ));
   } finally {
     client.close();
   }

@@ -293,9 +293,6 @@ class RemoteSessionController extends ChangeNotifier {
   String _statusText = '';
   String get statusText => _statusText;
   Timer? _relayCountdown;
-  int? _relayCountdownSeconds;
-  int? get relayCountdownSeconds =>
-      _phase == SessionPhase.connectingRelay ? _relayCountdownSeconds : null;
 
   String? _errorMessage;
   String? get errorMessage => _errorMessage;
@@ -1104,15 +1101,18 @@ class RemoteSessionController extends ChangeNotifier {
         void updateStatus() {
           if (aborted()) return;
           final now = relayNowMs;
-          final ms = (deadlineMs ?? now) - now;
-          final seconds = now >= (showAfterMs ?? now) && ms > 0
-              ? (ms + 999) ~/ 1000
-              : null;
-          if (_phase != SessionPhase.connectingRelay || label != _statusText) {
-            _relayCountdownSeconds = seconds;
-            _setPhase(SessionPhase.connectingRelay, label);
-          } else if (_relayCountdownSeconds != seconds) {
-            _relayCountdownSeconds = seconds;
+          final remaining = (deadlineMs ?? now) - now;
+          var status = label;
+          if (remaining > 0 && now >= (showAfterMs ?? now)) {
+            final seconds = (remaining + 999) ~/ 1000;
+            final countdown = text('距超时还有 $seconds 秒',
+                'Times out in $seconds ${seconds == 1 ? 'second' : 'seconds'}');
+            status = '$label\n$countdown';
+          }
+          if (_phase != SessionPhase.connectingRelay) {
+            _setPhase(SessionPhase.connectingRelay, status);
+          } else if (_statusText != status) {
+            _statusText = status;
             notifyListeners();
           }
         }
@@ -1141,7 +1141,6 @@ class RemoteSessionController extends ChangeNotifier {
           updateStatus();
         }
 
-        reportRelayWait(reportWait, RelayWaitPhase.allocating);
         RelayFallbackEvent? allocation;
         var relayToken = bridge.relayToken;
         if (relayToken.trim().isEmpty && !relayFallbackComp.isCompleted) {
@@ -1670,7 +1669,7 @@ class RemoteSessionController extends ChangeNotifier {
     WebSocket? opened;
     try {
       if (aborted() || canOpen?.call() == false) return false;
-      relayUri = _buildRelayUri(
+      final targetUri = relayUri = _buildRelayUri(
         relayPath: relayPath,
         sessionId: sessionId,
         relayToken: relayToken,
@@ -1678,10 +1677,10 @@ class RemoteSessionController extends ChangeNotifier {
       );
 
       final headers = relayAdmissionHeaders(allocation, relayToken);
-      final ws = await openVerifiedRelaySocket(
-        relayUri, allocation?.node?.address, () => WebSocket.connect(relayUri.toString(), headers: headers), headers,
-        progress: progress,
-      );
+      Future<WebSocket> openSocket() => WebSocket.connect(targetUri.toString(), headers: headers);
+      final ws = allocation != null || progress == null
+          ? await openVerifiedRelaySocket(targetUri, allocation?.node?.address, openSocket, headers)
+          : await openRelaySocket(openSocket(), progress: progress);
       if (aborted() || canOpen?.call() == false || _transportHandle == null) {
         await ws.close();
         return false;
@@ -3081,7 +3080,6 @@ class RemoteSessionController extends ChangeNotifier {
   void _stopRelayCountdown() {
     _relayCountdown?.cancel();
     _relayCountdown = null;
-    _relayCountdownSeconds = null;
   }
 
   Future<void> _cleanupNative({required bool notifySignaling}) {

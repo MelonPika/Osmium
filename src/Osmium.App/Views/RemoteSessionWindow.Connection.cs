@@ -13,7 +13,7 @@ public sealed partial class RemoteSessionWindow
 {
     private TextBlock? _connectionHeading;
     private TextBlock? _connectionStage;
-    private TextBlock? _connectionTimeRemaining;
+    private string _connectionStageLabel = string.Empty;
     private DispatcherQueueTimer? _connectionCountdown;
     private long? _connectionDeadlineMs;
     private long? _countdownVisibleAtMs;
@@ -62,13 +62,9 @@ public sealed partial class RemoteSessionWindow
         var statusRow = new Grid { ColumnSpacing = 12 };
         statusRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         statusRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        _connectionTimeRemaining = new TextBlock { Opacity = 0.72, Visibility = Visibility.Collapsed };
-        var status = new StackPanel { Spacing = 4 };
-        status.Children.Add(_connectionStage);
-        status.Children.Add(_connectionTimeRemaining);
-        Grid.SetColumn(status, 1);
+        Grid.SetColumn(_connectionStage, 1);
         statusRow.Children.Add(_connectionProgress);
-        statusRow.Children.Add(status);
+        statusRow.Children.Add(_connectionStage);
 
         var body = new StackPanel { Spacing = 12 };
         body.Children.Add(_connectionHeading);
@@ -125,23 +121,11 @@ public sealed partial class RemoteSessionWindow
         long reportedAt = Environment.TickCount64;
         void Apply()
         {
-            if (_isClosed || _connectionFailed || _connectionStage is not { } status) return;
-            status.Text = stage;
+            if (_isClosed || _connectionFailed || _connectionStage == null) return;
+            _connectionStageLabel = stage;
             _connectionDeadlineMs = deadlineMs;
-            if (deadlineMs != null)
-            {
-                _countdownVisibleAtMs ??= reportedAt + 5000;
-                if (_connectionCountdown == null)
-                {
-                    _connectionCountdown = DispatcherQueue.CreateTimer();
-                    _connectionCountdown.Interval = TimeSpan.FromMilliseconds(250);
-                    _connectionCountdown.Tick += (_, _) => UpdateConnectionCountdown();
-                }
-            }
-
+            if (deadlineMs != null) _countdownVisibleAtMs ??= reportedAt + 5000;
             UpdateConnectionCountdown();
-            if (deadlineMs > Environment.TickCount64 && _connectionCountdown is { IsRunning: false } timer)
-                timer.Start();
         }
 
         if (DispatcherQueue.HasThreadAccess) Apply();
@@ -150,21 +134,27 @@ public sealed partial class RemoteSessionWindow
 
     private void UpdateConnectionCountdown()
     {
-        if (_connectionTimeRemaining is not { } text) return;
-        if (_connectionDeadlineMs is not long deadline)
+        if (_connectionStage is not { } text) return;
+        long now = Environment.TickCount64;
+        long remaining = (_connectionDeadlineMs ?? now) - now;
+        bool visible = remaining > 0 && now >= _countdownVisibleAtMs;
+        text.Text = visible
+            ? _connectionStageLabel + "\n" + LocalizationService.Format("Conn_StageCountdownFmt", (remaining + 999) / 1000)
+            : _connectionStageLabel;
+
+        if (remaining <= 0)
         {
             _connectionCountdown?.Stop();
-            text.Visibility = Visibility.Collapsed;
             return;
         }
 
-        long now = Environment.TickCount64;
-        bool expired = now >= deadline;
-        if (expired) _connectionCountdown?.Stop();
-        text.Visibility = !expired && now >= _countdownVisibleAtMs
-            ? Visibility.Visible : Visibility.Collapsed;
-        if (text.Visibility == Visibility.Visible)
-            text.Text = LocalizationService.Format("Conn_StageCountdownFmt", (deadline - now + 999) / 1000);
+        if (_connectionCountdown == null)
+        {
+            _connectionCountdown = DispatcherQueue.CreateTimer();
+            _connectionCountdown.Interval = TimeSpan.FromMilliseconds(250);
+            _connectionCountdown.Tick += (_, _) => UpdateConnectionCountdown();
+        }
+        if (!_connectionCountdown.IsRunning) _connectionCountdown.Start();
     }
 
     internal void ShowConnectionFailure(string message)
@@ -190,7 +180,6 @@ public sealed partial class RemoteSessionWindow
         _countdownVisibleAtMs = null;
         _connectionCountdown?.Stop();
         _connectionCountdown = null;
-        _connectionTimeRemaining = null;
         if (_connectionProgress != null) _connectionProgress.IsActive = false;
         _connectionProgress = null;
         _connectionHeading = null;
