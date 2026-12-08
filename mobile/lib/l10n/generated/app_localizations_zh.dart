@@ -1370,7 +1370,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sessionAutomaticRelayFallbackHint => '公网直连持续不可用时自动切换中转。关闭后，建立新连接失败时仍可使用中转。';
 
   @override
-  String get sessionLanDirectOnlyHint => '局域网连接始终保持直连。';
+  String get sessionLanDirectOnlyHint => '局域网不可用';
 
   @override
   String get sessionRelaySwitching => '正在连接中转';

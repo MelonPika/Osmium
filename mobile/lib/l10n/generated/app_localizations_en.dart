@@ -1407,7 +1407,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sessionAutomaticRelayFallbackHint => 'Switch automatically if the internet connection remains unusable. Relay can still be used if a new connection fails.';
 
   @override
-  String get sessionLanDirectOnlyHint => 'Local connections stay direct.';
+  String get sessionLanDirectOnlyHint => 'Unavailable on LAN';
 
   @override
   String get sessionRelaySwitching => 'Connecting to a relay';
