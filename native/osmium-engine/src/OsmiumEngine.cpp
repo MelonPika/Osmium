@@ -1917,6 +1917,11 @@ namespace
                 mode.fps = std::min(mode.fps, h264RecoveryLimit.fps);
             }
             const auto attemptedMode = mode;
+            {
+                std::lock_guard<std::mutex> lock(ctx->keyNackMutex);
+                ctx->pendingKeyNacks.clear();
+                ctx->lastKeyCache = {};
+            }
             const auto openEncoder = [&](bool hdr)
             {
                 const auto open = [&](const video::VideoMode& candidate)
@@ -1948,7 +1953,7 @@ namespace
                 }
                 return false;
             };
-            const bool tryHdr = settings.hdr && hostHdr && !hdrCaptureFallback && !hdrEncoderFallback;
+            const bool tryHdr = settings.hdr && hostHdr && codecPref != 1 && !hdrCaptureFallback && !hdrEncoderFallback;
             bool opened = openEncoder(tryHdr);
             if (tryHdr && (!opened || !ctx->encoder.IsPqHdrActive()))
             {
@@ -2325,11 +2330,6 @@ namespace
                 decoderRecovery.height == ctx->encoder.GetOutHeight() &&
                 reduceH264Resolution("decoder errors"))
             {
-                {
-                    std::lock_guard<std::mutex> lock(ctx->keyNackMutex);
-                    ctx->pendingKeyNacks.clear();
-                    ctx->lastKeyCache = {};
-                }
                 ctx->idrRecoveryPending.store(true, std::memory_order_release);
                 if (!reconfigurePipeline(false, effectiveBitrateKbps))
                 {
@@ -2761,7 +2761,6 @@ namespace
                     bool curHostHdr = ctx->capture.IsOutputHdr();
                     if (curHostHdr != ctx->lastHostHdr)
                     {
-                        ctx->lastHostHdr = curHostHdr;
                         ctx->cachedHostHdr.store(curHostHdr, std::memory_order_relaxed);
                         ctx->reconfigNeeded.store(true);
                         NotifyHostStatusDirty(ctx);
@@ -3183,18 +3182,24 @@ namespace
                         OSM_LOG_WARN(
                             "Host video encoder %s stalled/failed (errors=%u, no output=%u); recovering pipeline",
                             stalledEnc.c_str(), consecutiveEncodeErrors, consecutiveEncodesWithoutOutput);
-                        if (ctx->encoder.GetD3dInputDevice())
+                        const bool qsvFailed = codecFailed && stalledEnc.ends_with("_qsv");
+                        if (qsvFailed && ctx->encoder.EnableQsvCompatibility())
+                        {
+                            OSM_LOG_WARN("Reopening %s with system-memory input and driver-managed rate buffer",
+                                         stalledEnc.c_str());
+                        }
+                        else if (qsvFailed && ctx->encoder.IsPqHdrActive())
+                        {
+                            hdrEncoderFallback = true;
+                            OSM_LOG_WARN("QSV HDR encoder failed in compatibility mode; reopening with SDR");
+                        }
+                        else if (ctx->encoder.GetD3dInputDevice())
                         {
                             allowGpuEncoderInput = false;
                         }
                         else if (!reduceH264Resolution("encoder errors"))
                         {
                             ctx->encoder.ExcludeEncoderForSession(stalledEnc);
-                        }
-                        {
-                            std::lock_guard<std::mutex> lock(ctx->keyNackMutex);
-                            ctx->pendingKeyNacks.clear();
-                            ctx->lastKeyCache = {};
                         }
                         ctx->idrRecoveryPending.store(true, std::memory_order_release);
                         if (!reconfigurePipeline(false, effectiveBitrateKbps))

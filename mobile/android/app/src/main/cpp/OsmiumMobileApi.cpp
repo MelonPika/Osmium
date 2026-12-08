@@ -111,6 +111,10 @@ namespace
         std::atomic<bool> audioMuted{false};
         OsmiumMobileClientConfig config{};
         PlatformVideoDecoder decoder;
+#if defined(__ANDROID__)
+        std::mutex videoParamsMutex;
+        uint64_t lastHdrFallbackRequestMs = 0;
+#endif
         AndroidAudioEngine audio;
         VideoReassembler reassembler;
 
@@ -192,6 +196,22 @@ namespace
                 transport->SendEncrypted(type, payload, payloadLen);
             }
         }
+
+#if defined(__ANDROID__)
+        void RequestSdrStreamForHdr(uint64_t nowMs)
+        {
+            std::lock_guard<std::mutex> lock(videoParamsMutex);
+            if (lastHdrFallbackRequestMs != 0 && nowMs - lastHdrFallbackRequestMs < 1500) return;
+            if (lastHdrFallbackRequestMs == 0)
+                LOGW("Android decoder cannot tone map HDR for the video texture; requesting SDR from the host");
+            lastHdrFallbackRequestMs = nowMs;
+            osmium::proto::ControlVideoParamsPayload params{};
+            params.targetWidth = -1;
+            params.targetHeight = -1;
+            params.enableYuv444 = config.enableYuv444;
+            SendMustExecuteAction(osmium::proto::AppPacketType::ControlVideoParams, &params, sizeof(params));
+        }
+#endif
 
         // Caller holds inputStateMutex.
         void ScheduleInputSyncBurstLocked()
@@ -868,6 +888,9 @@ namespace
                 }
 
                 const uint64_t nowMs = MobileTransport::NowMillis();
+#if defined(__ANDROID__)
+                if (ctx->decoder.RequiresSdrStream()) ctx->RequestSdrStreamForHdr(nowMs);
+#endif
                 const uint64_t lastChunk = ctx->lastVideoChunkMs.load(std::memory_order_relaxed);
                 const uint64_t lastRender = ctx->lastRenderedMs.load(std::memory_order_relaxed);
                 const bool keyNackActive = nowMs < ctx->activeKeyNackUntilMs.load(std::memory_order_relaxed);
@@ -920,6 +943,7 @@ namespace
             uint32_t decUs = 0;
             uint64_t renderedCaptureUs = 0;
             bool h264DecodeFailure = false;
+            bool needsSdrStream = false;
 #if defined(__ANDROID__)
             lastDecodableFrameMs = MobileTransport::NowMillis();
 #endif
@@ -928,6 +952,8 @@ namespace
 #if defined(__ANDROID__)
             const uint32_t rendered = ctx->decoder.DecodeAndRender(
                 frame, decUs, queuedAfterPop > 0, &renderedCaptureUs, &h264DecodeFailure);
+            needsSdrStream = ctx->decoder.RequiresSdrStream();
+            if (needsSdrStream) ctx->RequestSdrStreamForHdr(MobileTransport::NowMillis());
 #else
             const uint32_t rendered = ctx->decoder.DecodeAndRender(
                 frame, decUs, queuedAfterPop > 0, &renderedCaptureUs);
@@ -938,11 +964,11 @@ namespace
                     (!gateWaiting && queuedAfterPop <= osmium::kVideoMaxOrderedBacklog);
                 onRendered(rendered, decUs, renderedCaptureUs > 0 ? renderedCaptureUs : frame.captureTimeUs, resetBackoff);
             }
-            if (h264DecodeFailure || (rendered == 0 && ctx->decoder.IsWaitingForKeyFrame()))
+            if (h264DecodeFailure || needsSdrStream || (rendered == 0 && ctx->decoder.IsWaitingForKeyFrame()))
             {
                 {
                     std::lock_guard<std::mutex> lock(ctx->frameQueueMutex);
-                    if (h264DecodeFailure) ctx->decodeGate.RequireKeyframe();
+                    if (h264DecodeFailure || needsSdrStream) ctx->decodeGate.RequireKeyframe();
                     else ctx->decodeGate.waitingForKeyframe = true;
                 }
 #if defined(__ANDROID__)
@@ -1318,6 +1344,10 @@ extern "C"
     {
         if (!transport || !profile) return 0;
         std::string err;
+        int32_t hdr = profile->enableHdr;
+#if defined(__ANDROID__)
+        if (!AndroidVideoDecoder::CanRequestHdrToneMapping()) hdr = 0;
+#endif
         int32_t status = static_cast<MobileTransport*>(transport)->AuthenticateClient(
             authTag32,
             profile->desiredWidth,
@@ -1325,7 +1355,7 @@ extern "C"
             profile->desiredFps,
             profile->desiredBitrateKbps,
             profile->codecPreference,
-            profile->enableHdr,
+            hdr,
             timeoutMs,
             err);
         if (status <= 0 && outErrorMsg && errorCap > 0)
@@ -1830,6 +1860,12 @@ extern "C"
         pkt.bitrateKbps = bitrateKbps;
         pkt.enableHdr = hdr;
         pkt.enableYuv444 = yuv444;
+#if defined(__ANDROID__)
+        std::lock_guard<std::mutex> lock(ctx->videoParamsMutex);
+        ctx->config.enableYuv444 = yuv444;
+        if (ctx->lastHdrFallbackRequestMs != 0 || !AndroidVideoDecoder::CanRequestHdrToneMapping())
+            pkt.enableHdr = 0;
+#endif
         ctx->SendMustExecuteAction(osmium::proto::AppPacketType::ControlVideoParams, &pkt, sizeof(pkt));
     }
 

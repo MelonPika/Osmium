@@ -82,6 +82,7 @@ namespace osmium
         bool CaptureSecureDesktop(CapturedFrame& outFrame, bool captureCursor);
         void OverlayCursor(CapturedFrame& frame);
         bool EnsureHdrTonemapPipeline(UINT width, UINT height, DXGI_FORMAT srcFmt, DXGI_FORMAT dstFmt);
+        bool IsHdrCaptureFormat(DXGI_FORMAT format) const;
         bool ConvertAcquiredTexture(ID3D11Texture2D* srcTex, const D3D11_TEXTURE2D_DESC& srcDesc, bool outputPqHdr,
                                     bool copyToStaging = true);
         bool PrepareNv12Conversion(int sourceWidth, int sourceHeight);
@@ -141,7 +142,9 @@ namespace osmium
 
         Microsoft::WRL::ComPtr<ID3D11Device> m_Device;
         Microsoft::WRL::ComPtr<ID3D11DeviceContext> m_Context;
+        Microsoft::WRL::ComPtr<IDXGIOutput6> m_CaptureOutput;
         Microsoft::WRL::ComPtr<IDXGIOutputDuplication> m_Duplication;
+        bool m_DuplicationOpenedForHdr = false;
         bool m_DuplicationFrameHeld = false;
         Microsoft::WRL::ComPtr<ID3D11Texture2D> m_StagingTex;
         DXGI_FORMAT m_StagingFmt = DXGI_FORMAT_UNKNOWN;
@@ -151,6 +154,7 @@ namespace osmium
         UINT m_SrcCopyW = 0;
         UINT m_SrcCopyH = 0;
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_SrcCopySrv;
+        bool m_HasTonemapSource = false;
         Microsoft::WRL::ComPtr<ID3D11Texture2D> m_TonemapRtTex;
         DXGI_FORMAT m_TonemapFmt = DXGI_FORMAT_UNKNOWN;
         UINT m_TonemapW = 0;

@@ -13,6 +13,14 @@
 
 namespace osmium::mobile
 {
+    namespace
+    {
+        constexpr char kColorTransferRequest[] = "color-transfer-request";
+        constexpr int32_t kSdrVideoTransfer = 3;
+        constexpr int32_t kPqTransfer = 6;
+        constexpr int32_t kHlgTransfer = 7;
+    }
+
     AndroidVideoDecoder::~AndroidVideoDecoder()
     {
         Release();
@@ -27,6 +35,12 @@ namespace osmium::mobile
             case proto::VideoCodecId::AV1:  return "video/av01";
             default: return "video/avc";
         }
+    }
+
+    bool AndroidVideoDecoder::CanRequestHdrToneMapping()
+    {
+        if (__builtin_available(android 31, *)) return true;
+        return false;
     }
 
     void AndroidVideoDecoder::SetSurface(ANativeWindow* window)
@@ -127,6 +141,12 @@ namespace osmium::mobile
         if (!m_Window || width == 0 || height == 0) return false;
 
         const bool isHdr = (colorFlags & proto::kVideoFlagHdr) != 0;
+        if (isHdr && (!CanRequestHdrToneMapping() || RequiresSdrStream()))
+        {
+            m_RequiresSdrStream.store(true, std::memory_order_relaxed);
+            m_WaitForKeyFrame.store(true, std::memory_order_relaxed);
+            return false;
+        }
         if (m_Codec &&
             m_CodecId.load(std::memory_order_relaxed) == codecId &&
             m_Width.load(std::memory_order_relaxed) == width &&
@@ -175,12 +195,11 @@ namespace osmium::mobile
             }
             if (profile <= 1 || isHdr)
             {
-                // Explicitly tag surface dataspace so SDR<->HDR transitions configure
-                // BT.2020 PQ (6/6) or BT.709 SDR (1/3) cleanly without washed-out grey output.
                 AMediaFormat_setInt32(fmt, "color-standard", isHdr ? 6 : 1);
-                AMediaFormat_setInt32(fmt, "color-transfer", isHdr ? 6 : 3);
+                AMediaFormat_setInt32(fmt, "color-transfer", isHdr ? kPqTransfer : kSdrVideoTransfer);
                 AMediaFormat_setInt32(fmt, "color-range", 2);
             }
+            if (isHdr) AMediaFormat_setInt32(fmt, kColorTransferRequest, kSdrVideoTransfer);
             if (profile == 0)
             {
                 AMediaFormat_setInt32(fmt, "low-latency", 1);
@@ -194,7 +213,19 @@ namespace osmium::mobile
 
             media_status_t st = AMediaCodec_configure(m_Codec, fmt, m_Window, nullptr, 0);
             AMediaFormat_delete(fmt);
-            if (st != AMEDIA_OK)
+            bool transferAccepted = !isHdr;
+            if (st == AMEDIA_OK && isHdr)
+            {
+                if (__builtin_available(android 31, *))
+                {
+                    AMediaFormat* input = AMediaCodec_getInputFormat(m_Codec);
+                    int32_t transfer = 0;
+                    transferAccepted = input && AMediaFormat_getInt32(input, kColorTransferRequest, &transfer) &&
+                        transfer == kSdrVideoTransfer;
+                    if (input) AMediaFormat_delete(input);
+                }
+            }
+            if (st != AMEDIA_OK || !transferAccepted)
             {
                 AMediaCodec_delete(m_Codec);
                 m_Codec = nullptr;
@@ -229,7 +260,8 @@ namespace osmium::mobile
         if (!configured)
         {
             LOGE("AMediaCodec failed all configure profiles for %s (%ux%u)", mime, width, height);
-            m_SurfaceStale.store(true, std::memory_order_release);
+            if (isHdr) m_RequiresSdrStream.store(true, std::memory_order_relaxed);
+            else m_SurfaceStale.store(true, std::memory_order_release);
             return false;
         }
 
@@ -292,13 +324,21 @@ namespace osmium::mobile
                 if (outFmt)
                 {
                     int32_t w = 0, h = 0;
+                    int32_t transfer = 0;
                     AMediaFormat_getInt32(outFmt, AMEDIAFORMAT_KEY_WIDTH, &w);
                     AMediaFormat_getInt32(outFmt, AMEDIAFORMAT_KEY_HEIGHT, &h);
+                    AMediaFormat_getInt32(outFmt, "color-transfer", &transfer);
                     LOGI("Output format: %dx%d (stream %ux%u)",
                          w, h,
                          m_Width.load(std::memory_order_relaxed),
                          m_Height.load(std::memory_order_relaxed));
                     AMediaFormat_delete(outFmt);
+                    if (m_IsHdr && (transfer == kPqTransfer || transfer == kHlgTransfer))
+                    {
+                        m_RequiresSdrStream.store(true, std::memory_order_relaxed);
+                        outFatalError = true;
+                        break;
+                    }
                 }
             }
             else if (outIdx == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED)
@@ -363,6 +403,7 @@ namespace osmium::mobile
                 *outH264DecodeFailure = isH264 && m_Window && frame.isKeyFrame;
             return 0;
         }
+        if (!m_IsHdr) m_RequiresSdrStream.store(false, std::memory_order_relaxed);
 
         if (m_WaitForKeyFrame.load(std::memory_order_relaxed))
         {

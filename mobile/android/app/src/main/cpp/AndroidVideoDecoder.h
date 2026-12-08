@@ -23,6 +23,8 @@ namespace osmium::mobile
         void SetSurface(ANativeWindow* window);
         void SetRequestedFps(int fps);
         void Release();
+        static bool CanRequestHdrToneMapping();
+        bool RequiresSdrStream() const { return m_RequiresSdrStream.load(std::memory_order_relaxed); }
 
         // Returns the number of decoded frames submitted to the output surface.
         uint32_t DecodeAndRender(const AssembledVideoFrame& frame, uint32_t& outDecodeTimeUs,
@@ -57,6 +59,7 @@ namespace osmium::mobile
         std::atomic<bool> m_WaitForKeyFrame{true};
         std::atomic<bool> m_HasSurface{false};
         std::atomic<bool> m_SurfaceStale{false};
+        std::atomic<bool> m_RequiresSdrStream{false};
         std::atomic<int32_t> m_InFlightFrames{0};
         std::atomic<int> m_RequestedFps{60};
 
