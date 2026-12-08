@@ -145,9 +145,7 @@ class _SessionViewState extends State<SessionView>
   final Map<PhysicalKeyboardKey, WinKeySpec> _heldPhysicalKeys = {};
 
   bool get _androidKeyboard => defaultTargetPlatform == TargetPlatform.android;
-  KeyboardOverlayMode get _automaticKeyboardMode => _androidKeyboard
-      ? KeyboardOverlayMode.floatingIme
-      : KeyboardOverlayMode.systemIme;
+  KeyboardOverlayMode get _automaticKeyboardMode => KeyboardOverlayMode.systemIme;
 
   @override
   void initState() {
@@ -527,9 +525,12 @@ class _SessionViewState extends State<SessionView>
                   label: context.l10n.keyboard,
                   onTap: () => _setKeyboardMode(
                     _androidKeyboard
-                        ? KeyboardOverlayMode.floatingIme
+                        ? KeyboardOverlayMode.systemIme
                         : KeyboardOverlayMode.pcFull,
                   ),
+                  onLongPress: _androidKeyboard
+                      ? () => _setKeyboardMode(KeyboardOverlayMode.pcFull)
+                      : null,
                 ),
                 if (widget.onOpenTouchSchemePicker != null)
                   SessionRailAction(

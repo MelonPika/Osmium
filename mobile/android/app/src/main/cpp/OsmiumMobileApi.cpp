@@ -1794,9 +1794,21 @@ extern "C"
     {
         if (!session || !utf8Text || len <= 0) return;
         auto* ctx = static_cast<MobileSessionContext*>(session);
-        std::vector<uint8_t> buf(sizeof(osmium::proto::AppPacketHeader) + static_cast<size_t>(len), 0);
-        std::memcpy(buf.data() + sizeof(osmium::proto::AppPacketHeader), utf8Text, static_cast<size_t>(len));
-        ctx->SendMustExecuteAction(osmium::proto::AppPacketType::InputUnicodeText, buf.data(), buf.size());
+        constexpr size_t maxChunk = 1024;
+        constexpr size_t headerSize = sizeof(osmium::proto::AppPacketHeader);
+        const size_t length = static_cast<size_t>(len);
+        std::vector<uint8_t> buf(headerSize + std::min(maxChunk, length), 0);
+        for (size_t offset = 0; offset < length;)
+        {
+            size_t end = std::min(offset + maxChunk, length);
+            while (end < length && end > offset &&
+                   (static_cast<uint8_t>(utf8Text[end]) & 0xC0) == 0x80) --end;
+            if (end == offset) return;
+            const size_t count = end - offset;
+            std::memcpy(buf.data() + headerSize, utf8Text + offset, count);
+            ctx->SendMustExecuteAction(osmium::proto::AppPacketType::InputUnicodeText, buf.data(), headerSize + count);
+            offset = end;
+        }
     }
 
     void OsmiumMobile_SendGamepad(void* session, const OsmiumMobileGamepadState* state)

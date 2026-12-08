@@ -711,11 +711,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           return;
         }
         if (_keyboardMode != KeyboardOverlayMode.none) {
-          _setKeyboardMode(
-            Platform.isAndroid && _keyboardMode == KeyboardOverlayMode.systemIme
-                ? KeyboardOverlayMode.floatingIme
-                : KeyboardOverlayMode.none,
-          );
+          _setKeyboardMode(KeyboardOverlayMode.none);
           return;
         }
         if (_touchEditing) {
