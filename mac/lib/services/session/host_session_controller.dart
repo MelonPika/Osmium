@@ -180,6 +180,7 @@ class HostSessionController extends ChangeNotifier {
   int? _remainingMacPermissions = 0;
   bool _requestingPortal = false;
   ({bool screen, bool input})? _portalPermissions;
+  Timer? _portalPermissionCheck;
   String? _controllerTargetId;
   String _code = '';
   String? _error;
@@ -499,12 +500,13 @@ class HostSessionController extends ChangeNotifier {
   Future<void> refreshAuthorization() async {
     if (_changing || _disposed) return;
     _changing = true;
+    _stopPortalPermissionCheck();
     final status = await _platform.hostPermissionStatus();
     if (_disposed) return;
     switch (status['wayland']) {
       case true:
         _authorization = _HostAuthorization.waylandPortal;
-        _readPortalPermissions(status);
+        _portalPermissions = _readPortalPermissions(status) ?? _portalPermissions;
       case false:
         _authorization = _HostAuthorization.x11;
     }
@@ -514,10 +516,8 @@ class HostSessionController extends ChangeNotifier {
     } else if (_usesSystemSettings || _authorization == _HostAuthorization.x11) {
       await _checkHostAuthorization(request: false);
       return;
-    } else if (_portalPermissions case (screen: final screen, input: final input)) {
-      final permissionsReady =
-          screen && (!_settings().hostAllowInputControl || input);
-      final ready = permissionsReady && _engine.isAvailable;
+    } else if (_usesWaylandPortal) {
+      final ready = _portalReady && _engine.isAvailable;
       if (ready) _error = null;
       _updateEnabled(ready);
     }
@@ -532,15 +532,61 @@ class HostSessionController extends ChangeNotifier {
     );
   }
 
-  void _readPortalPermissions(Map<Object?, Object?> status) {
+  ({bool screen, bool input})? _readPortalPermissions(
+    Map<Object?, Object?> status,
+  ) {
     final screen = status['screen'];
     final input = status['input'];
-    _portalPermissions = screen is bool && input is bool
+    return screen is bool && input is bool
         ? (screen: screen, input: input)
         : null;
   }
 
+  bool get _portalReady =>
+      _portalPermissions?.screen == true &&
+      (!_settings().hostAllowInputControl || _portalPermissions?.input == true);
+
+  void _schedulePortalPermissionCheck() {
+    if (!_usesWaylandPortal || !_enabled || _disposed) return;
+    _portalPermissionCheck ??= Timer(
+      const Duration(seconds: 1),
+      _pollPortalPermissions,
+    );
+  }
+
+  void _stopPortalPermissionCheck() {
+    _portalPermissionCheck?.cancel();
+    _portalPermissionCheck = null;
+  }
+
+  Future<void> _pollPortalPermissions() async {
+    final check = _portalPermissionCheck;
+    if (check == null) return;
+    try {
+      if (_changing || _disposed) return;
+      final status = await _platform.hostPermissionStatus();
+      if (_changing || _disposed || !identical(_portalPermissionCheck, check)) {
+        return;
+      }
+      final permissions = _readPortalPermissions(status);
+      if (permissions == null) return;
+      final previous = _portalPermissions;
+      _portalPermissions = permissions;
+      final ready =
+          _portalReady && _engine.isAvailable && _settings().allowRemoteControl;
+      if (previous == permissions && _enabled == ready) return;
+      _updateEnabled(ready);
+      _changed();
+    } finally {
+      if (identical(_portalPermissionCheck, check)) {
+        _portalPermissionCheck = null;
+        _schedulePortalPermissionCheck();
+      }
+    }
+  }
+
   Future<void> _releaseRemotePermissions() async {
+    _stopPortalPermissionCheck();
     if (_usesWaylandPortal) _portalPermissions = (screen: false, input: false);
     await _platform.releaseHostPermissions();
   }
@@ -609,7 +655,7 @@ class HostSessionController extends ChangeNotifier {
       await _releaseRemotePermissions();
     } else if (_usesWaylandPortal) {
       final status = await _platform.hostPermissionStatus();
-      if (!_disposed) _readPortalPermissions(status);
+      if (!_disposed) _portalPermissions = _readPortalPermissions(status);
     }
     if (_disposed) return;
     _requestingPortal = false;
@@ -618,13 +664,23 @@ class HostSessionController extends ChangeNotifier {
       await refreshAuthorization();
       return;
     }
-    _updateEnabled(_error == null && _settings().allowRemoteControl);
+    _updateEnabled(
+      _error == null &&
+          _settings().allowRemoteControl &&
+          (!_usesWaylandPortal || _portalReady),
+    );
     _changed();
   }
 
   void _updateEnabled(bool enabled) {
-    if (_enabled == enabled) return;
+    final changed = _enabled != enabled;
     _enabled = enabled;
+    if (enabled) {
+      _schedulePortalPermissionCheck();
+    } else {
+      _stopPortalPermissionCheck();
+    }
+    if (!changed) return;
     if (enabled) {
       if (_code.isEmpty) _rotateCode();
     } else {
