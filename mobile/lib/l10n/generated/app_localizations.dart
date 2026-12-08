@@ -354,6 +354,10 @@ abstract class AppLocalizations {
 
   String get sessionDebugLogShareFailed;
 
+  String get sessionDebugLogDelete;
+
+  String get sessionDebugLogDeleteFailed;
+
   /// No description provided for @importDialogTitle.
   ///
   /// In en, this message translates to:
@@ -4746,6 +4750,10 @@ abstract class AppLocalizations {
   String get layoutWorkshopLocalOnly;
 
   String get layoutWorkshopCloudStatusUnknown;
+  String get layoutWorkshopUploadToCloud;
+  String get layoutWorkshopRemoveFromCloud;
+  String get layoutWorkshopRemoveFromCloudHint;
+  String get layoutWorkshopRemovedFromCloud;
 }
 
 class _AppLocalizationsDelegate

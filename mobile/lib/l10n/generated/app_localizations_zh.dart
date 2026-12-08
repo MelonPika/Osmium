@@ -139,7 +139,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sessionDebugLogs => '远程调试日志';
 
   @override
-  String get sessionDebugLogsHint => '查看和分享已保存的会话日志';
+  String get sessionDebugLogsHint => '查看、分享或删除已保存的会话日志';
 
   @override
   String get sessionDebugLogsEmpty => '暂无远程调试日志';
@@ -152,6 +152,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sessionDebugLogShareFailed => '无法打开系统分享';
+
+  @override
+  String get sessionDebugLogDelete => '删除日志';
+
+  @override
+  String get sessionDebugLogDeleteFailed => '无法删除这份日志';
 
   @override
   String get importDialogTitle => '选择键位配置文件';
@@ -2655,4 +2661,16 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get layoutWorkshopCloudStatusUnknown => '上云状态待确认';
+
+  @override
+  String get layoutWorkshopUploadToCloud => '一键上云';
+
+  @override
+  String get layoutWorkshopRemoveFromCloud => '从云端移除';
+
+  @override
+  String get layoutWorkshopRemoveFromCloudHint => '移除后，这台设备仍可使用本地副本。';
+
+  @override
+  String get layoutWorkshopRemovedFromCloud => '已从云端移除并保留本地副本';
 }

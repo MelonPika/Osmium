@@ -42,11 +42,13 @@
   "sessionDebugMode": "Debug mode",
   "sessionDebugModeHint": "Automatically record remote session diagnostics and save them on this device.",
   "sessionDebugLogs": "Remote session logs",
-  "sessionDebugLogsHint": "View and share saved session logs",
+  "sessionDebugLogsHint": "View, share or delete saved session logs",
   "sessionDebugLogsEmpty": "No remote session logs yet",
   "sessionDebugLogsLoadFailed": "Couldn't read the remote session logs",
   "sessionDebugLogShare": "Share log",
   "sessionDebugLogShareFailed": "Couldn't open the system share sheet",
+  "sessionDebugLogDelete": "Delete log",
+  "sessionDebugLogDeleteFailed": "Couldn't delete this log",
   "exportDialogTitle": "Save key layout",
   "importDialogTitle": "Choose a key layout file",
   "configFileName": "osmium-touch-layout.json",
@@ -870,5 +872,9 @@
   "layoutWorkshopBuiltIn": "Built-in layout",
   "layoutWorkshopOnCloud": "Saved to cloud",
   "layoutWorkshopLocalOnly": "Local only",
-  "layoutWorkshopCloudStatusUnknown": "Cloud status unconfirmed"
+  "layoutWorkshopCloudStatusUnknown": "Cloud status unconfirmed",
+  "layoutWorkshopUploadToCloud": "Upload to cloud",
+  "layoutWorkshopRemoveFromCloud": "Remove from cloud",
+  "layoutWorkshopRemoveFromCloudHint": "This device will keep a copy you can use locally.",
+  "layoutWorkshopRemovedFromCloud": "Removed from cloud. A local copy is saved."
 }

@@ -42,11 +42,13 @@
   "sessionDebugMode": "调试模式",
   "sessionDebugModeHint": "开启后自动记录远程会话诊断信息并保存到本机。",
   "sessionDebugLogs": "远程调试日志",
-  "sessionDebugLogsHint": "查看和分享已保存的会话日志",
+  "sessionDebugLogsHint": "查看、分享或删除已保存的会话日志",
   "sessionDebugLogsEmpty": "暂无远程调试日志",
   "sessionDebugLogsLoadFailed": "无法读取远程调试日志",
   "sessionDebugLogShare": "分享日志",
   "sessionDebugLogShareFailed": "无法打开系统分享",
+  "sessionDebugLogDelete": "删除日志",
+  "sessionDebugLogDeleteFailed": "无法删除这份日志",
   "exportDialogTitle": "保存键位配置",
   "importDialogTitle": "选择键位配置文件",
   "configFileName": "osmium-touch-layout.json",
@@ -869,5 +871,9 @@
   "layoutWorkshopBuiltIn": "系统内置",
   "layoutWorkshopOnCloud": "已上云",
   "layoutWorkshopLocalOnly": "未上云",
-  "layoutWorkshopCloudStatusUnknown": "上云状态待确认"
+  "layoutWorkshopCloudStatusUnknown": "上云状态待确认",
+  "layoutWorkshopUploadToCloud": "一键上云",
+  "layoutWorkshopRemoveFromCloud": "从云端移除",
+  "layoutWorkshopRemoveFromCloudHint": "移除后，这台设备仍可使用本地副本。",
+  "layoutWorkshopRemovedFromCloud": "已从云端移除并保留本地副本"
 }

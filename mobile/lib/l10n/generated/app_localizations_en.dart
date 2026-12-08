@@ -141,7 +141,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sessionDebugLogs => 'Remote session logs';
 
   @override
-  String get sessionDebugLogsHint => 'View and share saved session logs';
+  String get sessionDebugLogsHint => 'View, share or delete saved session logs';
 
   @override
   String get sessionDebugLogsEmpty => 'No remote session logs yet';
@@ -154,6 +154,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sessionDebugLogShareFailed => 'Couldn\'t open the system share sheet';
+
+  @override
+  String get sessionDebugLogDelete => 'Delete log';
+
+  @override
+  String get sessionDebugLogDeleteFailed => 'Couldn\'t delete this log';
 
   @override
   String get importDialogTitle => 'Choose a key layout file';
@@ -2774,4 +2780,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get layoutWorkshopCloudStatusUnknown => 'Cloud status unconfirmed';
+
+  @override
+  String get layoutWorkshopUploadToCloud => 'Upload to cloud';
+
+  @override
+  String get layoutWorkshopRemoveFromCloud => 'Remove from cloud';
+
+  @override
+  String get layoutWorkshopRemoveFromCloudHint =>
+      'This device will keep a copy you can use locally.';
+
+  @override
+  String get layoutWorkshopRemovedFromCloud =>
+      'Removed from cloud. A local copy is saved.';
 }
