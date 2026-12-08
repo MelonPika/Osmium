@@ -55,6 +55,8 @@ class SessionConnectRequest {
     this.extendedDisplayHeight = 0,
     this.extendedDisplayRefreshRate = 0,
     this.extendedDisplayInviteId = '',
+    this.extendedDisplayPhysicalWidthMm = 0,
+    this.extendedDisplayPhysicalHeightMm = 0,
   });
 
   final String targetDeviceId;
@@ -67,6 +69,8 @@ class SessionConnectRequest {
   final int extendedDisplayHeight;
   final int extendedDisplayRefreshRate;
   final String extendedDisplayInviteId;
+  final int extendedDisplayPhysicalWidthMm;
+  final int extendedDisplayPhysicalHeightMm;
 }
 
 /// Runs one FFI call that owns a native transport. Production defers it to a
@@ -766,7 +770,32 @@ class RemoteSessionController extends ChangeNotifier {
                   : nativeExtSpec!.refreshRate)
               .clamp(30, OsmiumConstants.maxStreamFps)
           : 0;
+      var extPhysicalWidthMm = 0;
+      var extPhysicalHeightMm = 0;
       if (req.extendedDisplay) {
+        if (req.extendedDisplayPhysicalWidthMm > 0 &&
+            req.extendedDisplayPhysicalHeightMm > 0) {
+          extPhysicalWidthMm =
+              req.extendedDisplayPhysicalWidthMm.clamp(0, 1500);
+          extPhysicalHeightMm =
+              req.extendedDisplayPhysicalHeightMm.clamp(0, 1000);
+        } else {
+          final metrics = await platformBridge.getDisplayMetrics();
+          if (aborted()) return;
+          if (metrics != null) {
+            var physW = metrics.physicalWidthMm.round();
+            var physH = metrics.physicalHeightMm.round();
+            if (metrics.isPortrait != (extHeight > extWidth) &&
+                physW > 0 &&
+                physH > 0) {
+              final swap = physW;
+              physW = physH;
+              physH = swap;
+            }
+            extPhysicalWidthMm = physW.clamp(0, 1500);
+            extPhysicalHeightMm = physH.clamp(0, 1000);
+          }
+        }
         _extendedDisplaySpec = (
           width: extWidth,
           height: extHeight,
@@ -801,6 +830,10 @@ class RemoteSessionController extends ChangeNotifier {
                 'width': extWidth,
                 'height': extHeight,
                 'refreshRate': extRefreshHz,
+                if (extPhysicalWidthMm > 0)
+                  'physicalWidthMm': extPhysicalWidthMm,
+                if (extPhysicalHeightMm > 0)
+                  'physicalHeightMm': extPhysicalHeightMm,
                 if (req.extendedDisplayInviteId.isNotEmpty)
                   'inviteId': req.extendedDisplayInviteId,
               }
