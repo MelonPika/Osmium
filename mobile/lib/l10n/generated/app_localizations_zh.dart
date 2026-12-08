@@ -631,6 +631,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get autoBitrate => '自动码率';
 
   @override
+  String get androidHdrToneMapping => '被控端对HDR画面做色调映射，安卓以SDR显示。';
+
+  @override
+  String get yuv420DecodeFallback => 'YUV 4:4:4解码失败，此会话改用4:2:0。';
+
+  @override
   String get unlock500MbpsCap => '解锁 500M 上限';
 
   @override

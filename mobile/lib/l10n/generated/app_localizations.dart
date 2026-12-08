@@ -1216,6 +1216,9 @@ abstract class AppLocalizations {
   /// **'Auto bitrate'**
   String get autoBitrate;
 
+  String get androidHdrToneMapping;
+  String get yuv420DecodeFallback;
+
   /// No description provided for @unlock500MbpsCap.
   ///
   /// In en, this message translates to:

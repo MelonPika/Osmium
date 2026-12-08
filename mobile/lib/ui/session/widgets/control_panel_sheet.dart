@@ -990,13 +990,29 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
             onChanged: (v) =>
                 applyVideo(s.copyWith(desiredBitrateKbps: v.round() * 1000)),
           ),
-        SessionToggleRow(
-          label: 'HDR',
-          value: s.enableHdr,
-          onChanged: (v) => applyVideo(s.copyWith(enableHdr: v)),
-        ),
+        if (Platform.isAndroid)
+          _LabeledRow(
+            label: 'HDR',
+            child: Text(
+              context.l10n.androidHdrToneMapping,
+              style: TextStyle(
+                fontFamily: OsmiumTheme.fontFamily,
+                fontSize: 12,
+                color: Colors.white.withValues(alpha: 0.68),
+              ),
+            ),
+          )
+        else
+          SessionToggleRow(
+            label: 'HDR',
+            value: s.enableHdr,
+            onChanged: (v) => applyVideo(s.copyWith(enableHdr: v)),
+          ),
         SessionToggleRow(
           label: 'YUV 4:4:4',
+          subtitle: s.enableYuv444 && ctrl.stats.yuv420FallbackActive
+              ? context.l10n.yuv420DecodeFallback
+              : null,
           value: s.enableYuv444,
           onChanged: (v) => applyVideo(s.copyWith(enableYuv444: v)),
         ),

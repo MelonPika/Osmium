@@ -640,6 +640,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get autoBitrate => 'Auto bitrate';
 
   @override
+  String get androidHdrToneMapping => 'The host tone-maps HDR to SDR for Android.';
+
+  @override
+  String get yuv420DecodeFallback =>
+      'YUV 4:4:4 decoding failed. Switching this session to 4:2:0.';
+
+  @override
   String get unlock500MbpsCap => 'Unlock 500 Mbps cap';
 
   @override

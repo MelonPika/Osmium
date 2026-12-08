@@ -553,7 +553,8 @@ class RemoteSessionController extends ChangeNotifier {
           'requestedBitrateKbps': _settings.streamBitrateKbps,
           'codecPreference': _settings.codecPref.name,
           'extendedDisplay': req.extendedDisplay,
-          'hdrRequested': _settings.enableHdr,
+          'hdrRequested': !Platform.isAndroid && _settings.enableHdr,
+          'yuv444Requested': _settings.enableYuv444,
         });
     }
     var relayOnly = connectionMode == RemoteConnectionMode.relayOnly;
@@ -570,6 +571,7 @@ class RemoteSessionController extends ChangeNotifier {
     _errorMessage = null;
     _pendingCaptcha = null;
     _hasReceivedFirstFrame = false;
+    _stats = const SessionStatsSnapshot();
     _profileRestored = false;
     _hostStatus = const HostSessionStatusDto();
     _extendedDisplaySpec = null;
@@ -808,6 +810,7 @@ class RemoteSessionController extends ChangeNotifier {
               desiredWidth: extWidth,
               desiredHeight: extHeight,
               desiredFps: extRefreshHz,
+              enableHdr: !Platform.isAndroid && _settings.enableHdr,
             )
           : _resolveVideoSettings();
 
@@ -1896,6 +1899,9 @@ class RemoteSessionController extends ChangeNotifier {
       'width': stats.videoWidth,
       'height': stats.videoHeight,
       'codecId': stats.codecId,
+      'hdr': stats.isHdr,
+      'yuv444': stats.isYuv444,
+      'yuv420Fallback': stats.yuv420FallbackActive,
       'receivedFrames': stats.receivedFrames,
       'droppedFrames': stats.droppedFrames,
       'firstFrameRendered': stats.firstFrameRendered,
@@ -2137,6 +2143,8 @@ class RemoteSessionController extends ChangeNotifier {
     _statsTimer = Timer.periodic(const Duration(milliseconds: 300), (_) {
       if (_sessionHandle == null || _disposed) return;
       final next = engine.getStats(_sessionHandle);
+      final yuvFallbackStarted =
+          next.yuv420FallbackActive && !_stats.yuv420FallbackActive;
       final debugLog = _sessionDebugLog;
       if (debugLog != null) {
         final routeChanged = next.transportRoute != _stats.transportRoute;
@@ -2146,7 +2154,11 @@ class RemoteSessionController extends ChangeNotifier {
             'current': next.transportRoute,
           });
         }
-        _recordDebugSample(debugLog, next, force: routeChanged);
+        _recordDebugSample(
+          debugLog,
+          next,
+          force: routeChanged || next.colorFlags != _stats.colorFlags,
+        );
       }
       final relaySession = _sessionId;
       if (relaySession.isNotEmpty && next.transportRoute == 4 &&
@@ -2160,6 +2172,7 @@ class RemoteSessionController extends ChangeNotifier {
       _stats = next.transportRoute == 4 && _videoRelayLocation.isNotEmpty
           ? next.withRelayLocation(_videoRelayLocation)
           : next;
+      if (yuvFallbackStarted) _emitToast(OsmiumI18n.current.yuv420DecodeFallback);
       final now = networkClock.elapsedMilliseconds;
       final hasNetworkData = _phase == SessionPhase.streaming &&
           _hasReceivedFirstFrame && next.sessionActive &&
@@ -2620,6 +2633,7 @@ class RemoteSessionController extends ChangeNotifier {
         desiredWidth: extended.width,
         desiredHeight: extended.height,
         desiredFps: extended.refreshRate,
+        enableHdr: false,
       );
     }
     final local = _controllerDisplay;
@@ -2647,6 +2661,7 @@ class RemoteSessionController extends ChangeNotifier {
       desiredWidth: width,
       desiredHeight: height,
       desiredFps: fps,
+      enableHdr: false,
     );
     if (!settings.autoBitrate ||
         settings.resolutionSource != StreamDisplaySource.host) {

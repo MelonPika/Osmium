@@ -594,11 +594,18 @@ class VideoSettingsPage extends ConsumerWidget {
                                 update(s.copyWith(codecPref: codec)),
                           ),
                           const MobileDivider(),
-                          _SwitchRow(
-                            title: 'HDR',
-                            value: s.enableHdr,
-                            onChanged: (v) => update(s.copyWith(enableHdr: v)),
-                          ),
+                          if (Platform.isAndroid)
+                            MobileListTile(
+                              title: 'HDR',
+                              subtitle: context.l10n.androidHdrToneMapping,
+                              showChevron: false,
+                            )
+                          else
+                            _SwitchRow(
+                              title: 'HDR',
+                              value: s.enableHdr,
+                              onChanged: (v) => update(s.copyWith(enableHdr: v)),
+                            ),
                           const MobileDivider(),
                           _SwitchRow(
                             title: 'YUV 4:4:4',
