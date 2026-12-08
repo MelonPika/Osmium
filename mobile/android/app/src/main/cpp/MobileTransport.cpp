@@ -1278,11 +1278,15 @@ namespace osmium::mobile
         const uint16_t effectivePeerAlt =
             (peerSrflxPort != 0 && peerSrflxPort != effectivePeerBase) ? peerSrflxPort : 0;
         const natpunch::PunchBudgetProfile budgetProfile = natpunch::GetEffectivePunchProfile(tStart);
-        const natpunch::PunchPlan plan =
-            !m_BackgroundProbe && peerPublicIp != 0
-                ? natpunch::PlanPunch(m_LocalNat, peerNat, peerNatDelta, effectivePeerBase,
-                                      effectivePeerAlt, budgetProfile, peerPortPreserving)
-                : natpunch::PunchPlan{};
+        natpunch::PunchPlan plan;
+        if (peerPublicIp != 0)
+        {
+            plan = m_BackgroundProbe
+                ? natpunch::PlanBackgroundPunch(m_LocalNat, peerNat, peerNatDelta, effectivePeerBase,
+                                                effectivePeerAlt)
+                : natpunch::PlanPunch(m_LocalNat, peerNat, peerNatDelta, effectivePeerBase,
+                                      effectivePeerAlt, budgetProfile, peerPortPreserving);
+        }
         const int sweepBudget = natpunch::SweepPortsForAttempt(plan, attempt);
         if (!plan.IsDefault())
         {
@@ -1301,8 +1305,9 @@ namespace osmium::mobile
                     }
                     else
                     {
-                        const bool prioritizeObservedRange =
-                            plan.mode == natpunch::PunchMode::SymToSymHard && peerNat == natpunch::NatKind::SymHard;
+                        const bool prioritizeObservedRange = peerNat == natpunch::NatKind::SymHard &&
+                            (plan.mode == natpunch::PunchMode::SymToSymHard ||
+                             (m_BackgroundProbe && plan.mode == natpunch::PunchMode::SymToCone_ConeSide));
                         m_PortSweep = std::make_unique<natpunch::PortSweep>(
                             h1, h2, std::vector<uint16_t>{}, prioritizeObservedRange);
                     }
