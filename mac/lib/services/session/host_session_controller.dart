@@ -21,6 +21,8 @@ import 'host_port_mapping.dart';
 import 'relay_packets.dart';
 import 'session_clipboard.dart';
 
+enum _HostAuthorization { systemSettings, waylandPortal, x11, unavailable }
+
 class ExtendedDisplaySessionInfo {
   const ExtendedDisplaySessionInfo({
     required this.sessionId,
@@ -170,7 +172,14 @@ class HostSessionController extends ChangeNotifier {
   _HostAttempt? _attempt;
   final Map<String, _ExtendedDisplayRuntime> _extendedDisplays = {};
   bool _enabled = false, _changing = false, _disposed = false;
+  _HostAuthorization _authorization = Platform.isMacOS
+      ? _HostAuthorization.systemSettings
+      : Platform.isLinux
+      ? _HostAuthorization.x11
+      : _HostAuthorization.unavailable;
   int? _remainingMacPermissions = 0;
+  bool _requestingPortal = false;
+  ({bool screen, bool input})? _portalPermissions;
   String? _controllerTargetId;
   String _code = '';
   String? _error;
@@ -202,8 +211,33 @@ class HostSessionController extends ChangeNotifier {
   bool get enabled => _enabled;
   bool get canAcceptConnection => _enabled && _attempt == null;
   bool get changing => _changing;
-  // Null keeps the authorization button visible when the count is unknown.
-  int? get remainingMacPermissions => _remainingMacPermissions;
+  bool get _usesSystemSettings =>
+      _authorization == _HostAuthorization.systemSettings;
+  bool get _usesWaylandPortal =>
+      _authorization == _HostAuthorization.waylandPortal;
+  bool get usesManualAuthorization =>
+      _usesWaylandPortal || _authorization == _HostAuthorization.x11;
+
+  String? get authorizationPrompt {
+    if (_usesSystemSettings) {
+      return switch (_remainingMacPermissions) {
+        0 => null,
+        2 => '授权远程连接（还需 2 项权限）',
+        1 => '授权远程连接（已获得 1 项权限，还需 1 项权限）',
+        _ => '授权远程连接',
+      };
+    }
+    if (!_usesWaylandPortal) return null;
+    if (_requestingPortal) return '正在等待系统授权…';
+    final permissions = _portalPermissions;
+    if (permissions == null) return _enabled ? null : '授权远程连接';
+    final missing = [
+      if (!permissions.screen) '屏幕共享',
+      if (_settings().hostAllowInputControl && !permissions.input) '键鼠控制',
+    ];
+    if (missing.isEmpty) return _enabled ? null : '授权远程连接';
+    return '授权远程连接（还需 ${missing.length} 项权限 · ${missing.join('、')}）';
+  }
   String get code => _enabled ? _code : '';
   String? get error => _error;
   String? get controllerName => _attempt?.request.clientName;
@@ -444,19 +478,59 @@ class HostSessionController extends ChangeNotifier {
     if (_changing || enabled == _enabled || _disposed) return;
     _error = null;
     if (!enabled) {
+      final releasePermissions = usesManualAuthorization;
+      _changing = releasePermissions;
       _updateEnabled(false);
       _changed();
-      if (Platform.isLinux) await _platform.releaseHostPermissions();
+      if (releasePermissions) {
+        await _releaseRemotePermissions();
+        _changing = false;
+        _changed();
+      }
       return;
     }
     await _checkHostAuthorization(request: true);
   }
 
-  Future<void> refreshMacAuthorization({bool openSettings = false}) =>
-      _checkHostAuthorization(request: false, openSettings: openSettings);
+  Future<void> refreshAuthorization() async {
+    if (_changing || _disposed) return;
+    _changing = true;
+    final status = await _platform.hostPermissionStatus();
+    if (_disposed) return;
+    switch (status['wayland']) {
+      case true:
+        _authorization = _HostAuthorization.waylandPortal;
+        _readPortalPermissions(status);
+        if (_portalPermissions?.screen == false) _updateEnabled(false);
+      case false:
+        _authorization = _HostAuthorization.x11;
+    }
+    _changing = false;
+    if (_usesSystemSettings) {
+      await _checkHostAuthorization(request: false);
+    } else {
+      _changed();
+    }
+  }
+
+  Future<void> authorizeRemoteAccess() => _usesWaylandPortal
+      ? _checkHostAuthorization(request: true)
+      : _checkHostAuthorization(request: false, openSettings: true);
+
+  void _readPortalPermissions(Map<Object?, Object?> status) {
+    final screen = status['screen'];
+    final input = status['input'];
+    _portalPermissions = screen is bool && input is bool
+        ? (screen: screen, input: input)
+        : null;
+  }
+
+  Future<void> _releaseRemotePermissions() async {
+    if (_usesWaylandPortal) _portalPermissions = (screen: false, input: false);
+    await _platform.releaseHostPermissions();
+  }
 
   Future<int?> _countMissingMacPermissions(String? permission) async {
-    if (!Platform.isMacOS) return 0;
     return switch (permission) {
       'input' => 1,
       'screen' => switch ((await _platform.hostPermissionStatus())['input']) {
@@ -474,6 +548,8 @@ class HostSessionController extends ChangeNotifier {
   }) async {
     if (_changing || _disposed) return;
     _changing = true;
+    _requestingPortal = request && _usesWaylandPortal;
+    if (_requestingPortal) _updateEnabled(false);
     _changed();
     final permission = await _platform.hostPermissions(
       request: request,
@@ -481,14 +557,16 @@ class HostSessionController extends ChangeNotifier {
       remember: request && _settings().hostRememberAuthorization,
     );
     if (_disposed) return;
-    final remaining = await _countMissingMacPermissions(permission);
-    if (_disposed) return;
+    if (_usesSystemSettings && permission != null) {
+      _remainingMacPermissions = await _countMissingMacPermissions(permission);
+      if (_disposed) return;
+    }
     if (openSettings && (permission == 'screen' || permission == 'input')) {
       await _platform.openHostPermissionSettings(permission!);
       if (_disposed) return;
     }
-    _changing = false;
-    if (permission == null && Platform.isMacOS) {
+    if (permission == null && _usesSystemSettings) {
+      _changing = false;
       if (!_enabled && _remainingMacPermissions == 0) {
         debugPrint('macOS remote authorization check did not return a result');
         _remainingMacPermissions = null;
@@ -497,25 +575,30 @@ class HostSessionController extends ChangeNotifier {
       _changed();
       return;
     }
-    _remainingMacPermissions = remaining;
     _error = switch (permission) {
       'ready' when _engine.isAvailable => null,
       'screen' => '请在系统设置中允许 Osmium 屏幕录制。',
       'input' => '请在系统设置中允许 Osmium 使用辅助功能。',
-      'wayland_cancelled' => '已取消共享授权。点击「允许远程控制」可以重新申请。',
+      'wayland_cancelled' => '已取消共享授权。点击「授权远程连接」可以重新申请。',
       'wayland_screen' => '请在系统弹窗中选择要共享的屏幕。',
       'wayland_input' => '请在系统弹窗中同时允许键盘和鼠标控制。',
       'wayland_error' => '无法开启 Wayland 屏幕共享。请检查当前桌面的远程控制门户，再重试。',
       'unsupported' =>
-        Platform.isLinux
-            ? '当前桌面缺少远程控制支持。请使用 X11 或支持远程控制门户的 Wayland 桌面。'
-            : '受控需要 macOS 12.3 或更新版本。',
+        _usesSystemSettings
+            ? '受控需要 macOS 12.3 或更新版本。'
+            : '当前桌面缺少远程控制支持。请使用 X11 或支持远程控制门户的 Wayland 桌面。',
       _ => '受控引擎不可用。',
     };
-    _updateEnabled(_error == null);
-    if (_error != null && Platform.isLinux) {
-      unawaited(_platform.releaseHostPermissions());
+    if (_error != null && usesManualAuthorization) {
+      await _releaseRemotePermissions();
+    } else if (_usesWaylandPortal) {
+      final status = await _platform.hostPermissionStatus();
+      if (!_disposed) _readPortalPermissions(status);
     }
+    if (_disposed) return;
+    _requestingPortal = false;
+    _changing = false;
+    _updateEnabled(_error == null);
     _changed();
   }
 
@@ -683,19 +766,21 @@ class HostSessionController extends ChangeNotifier {
       final permission = await _platform.hostPermissions(input: !viewOnly);
       if (permission != 'ready') {
         if (!attempt.active) return;
-        if (permission == null && Platform.isMacOS) {
+        if (permission == null && _usesSystemSettings) {
           debugPrint('macOS remote authorization unavailable for this connection');
           return _reject(request, 'REMOTE_DISABLED', 'Could not verify Mac host permissions');
         }
-        final remaining = await _countMissingMacPermissions(permission);
-        if (!attempt.active) return;
+        if (_usesSystemSettings) {
+          final remaining = await _countMissingMacPermissions(permission);
+          if (!attempt.active) return;
+          _remainingMacPermissions = remaining;
+        }
         _enabled = false;
-        _remainingMacPermissions = remaining;
         _signaling.setAllowRemote(false);
-        _error = Platform.isLinux
+        _error = _authorization == _HostAuthorization.x11
             ? '受控权限已失效，请重新开启「允许远程控制」。'
             : '受控权限已失效，请点击「授权远程连接」。';
-        if (Platform.isLinux) unawaited(_platform.releaseHostPermissions());
+        if (usesManualAuthorization) unawaited(_releaseRemotePermissions());
         return _reject(
           request,
           'REMOTE_DISABLED',
@@ -1906,7 +1991,7 @@ class HostSessionController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _enabled = false;
-    if (Platform.isLinux) unawaited(_platform.releaseHostPermissions());
+    if (usesManualAuthorization) unawaited(_releaseRemotePermissions());
     _signaling.setAllowRemote(false);
     disconnectAllExtendedDisplays(notifyPeers: true);
     _end();

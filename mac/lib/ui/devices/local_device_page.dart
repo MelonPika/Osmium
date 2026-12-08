@@ -133,7 +133,7 @@ class _LocalDevicePageState extends ConsumerState<LocalDevicePage> {
                 },
               ),
               const MacosPulldownMenuDivider(),
-              if (!Platform.isMacOS)
+              if (host.usesManualAuthorization)
                 MacosPulldownMenuItem(
                   title: Text(
                     host.enabled ? '关闭允许远程协助' : '开启允许远程协助',
@@ -287,13 +287,11 @@ class _LocalDevicePageState extends ConsumerState<LocalDevicePage> {
                   ref.read(platformBridgeProvider).openDisplaySettings(),
               onDisconnect: host.disconnectExtendedDisplay,
             );
-            final remaining = host.remainingMacPermissions;
-            if (!Platform.isMacOS || remaining == 0) {
-              return extendedDisplays;
-            }
-            final authorize = host.changing
+            final prompt = host.authorizationPrompt;
+            if (prompt == null) return extendedDisplays;
+            final authorize = !app.initialized || host.changing
                 ? null
-                : () => unawaited(host.refreshMacAuthorization(openSettings: true));
+                : () => unawaited(host.authorizeRemoteAccess());
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 18,
@@ -305,13 +303,14 @@ class _LocalDevicePageState extends ConsumerState<LocalDevicePage> {
                     style: GlassButtonStyle.primary,
                     size: GlassControlSize.large,
                     expand: true,
-                    child: Text(switch (remaining) {
-                      2 => '授权远程连接（还需 2 项权限）',
-                      1 => '授权远程连接（已获得 1 项权限，还需 1 项权限）',
-                      _ => '授权远程连接',
-                    }),
+                    child: Text(prompt),
                   ),
                 ),
+                if (!host.changing && host.error != null)
+                  Text(
+                    host.error!,
+                    style: const TextStyle(color: OsmiumMacTheme.danger),
+                  ),
                 extendedDisplays,
               ],
             );

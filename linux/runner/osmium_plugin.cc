@@ -159,8 +159,10 @@ void Methods(FlMethodChannel*, FlMethodCall* call, gpointer data) {
     Respond(call);
   } else if (method == "hostPermissionStatus") {
     using namespace osmium::linux_desktop;
-    const auto permissions = IsWaylandSession() ? WaylandPermissions() : X11Permissions();
+    const bool wayland = IsWaylandSession();
+    const auto permissions = wayland ? WaylandPermissions() : X11Permissions();
     g_autoptr(FlValue) value = fl_value_new_map();
+    fl_value_set_string_take(value, "wayland", fl_value_new_bool(wayland));
     fl_value_set_string_take(value, "screen", fl_value_new_bool(permissions & 1));
     fl_value_set_string_take(value, "input", fl_value_new_bool(permissions & 2));
     Respond(call, value);

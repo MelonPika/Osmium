@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io' show Platform;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
@@ -63,7 +62,7 @@ class _LocalAccessCardState extends State<LocalAccessCard> {
           );
         }
 
-        final toggle = !Platform.isMacOS && app.initialized && !host.changing
+        final toggle = app.initialized && !host.changing
             ? host.setEnabled
             : null;
         Future<void> copy() async {
@@ -184,7 +183,7 @@ class _LocalAccessCardState extends State<LocalAccessCard> {
                     '本设备',
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                   ),
-                  if (!Platform.isMacOS) ...[
+                  if (host.usesManualAuthorization) ...[
                     const SizedBox(width: 16),
                     const Text('允许他人远程协助', style: TextStyle(fontSize: 13)),
                     const SizedBox(width: 10),
