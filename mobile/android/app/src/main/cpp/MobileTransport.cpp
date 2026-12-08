@@ -5,6 +5,7 @@
 #include <arpa/inet.h>
 #include <cerrno>
 #include <chrono>
+#include <cstddef>
 #include <cstring>
 #include <fcntl.h>
 #include <ifaddrs.h>
@@ -51,6 +52,25 @@ namespace osmium::mobile
                        a6->sin6_port == b6->sin6_port;
             }
             return false;
+        }
+
+        void AddInterfaceIPv6Network(std::vector<natpunch::IPv6OnLinkNetwork>& networks, const ifaddrs& iface,
+                                     const in6_addr& address)
+        {
+            if (!iface.ifa_netmask || (iface.ifa_flags & IFF_POINTOPOINT) != 0) return;
+            const auto* netmask = reinterpret_cast<const sockaddr_in6*>(iface.ifa_netmask);
+#ifdef __APPLE__
+            constexpr size_t offset = offsetof(sockaddr_in6, sin6_addr);
+            if (netmask->sin6_len <= offset) return;
+            std::array<uint8_t, 16> mask{};
+            const size_t maskLength = netmask->sin6_len - offset;
+            std::memcpy(mask.data(), reinterpret_cast<const uint8_t*>(netmask) + offset,
+                        std::min(mask.size(), maskLength));
+            natpunch::AddIPv6OnLinkNetwork(networks, address.s6_addr, mask.data());
+#else
+            if (netmask->sin6_family != AF_INET6) return;
+            natpunch::AddIPv6OnLinkNetwork(networks, address.s6_addr, netmask->sin6_addr.s6_addr);
+#endif
         }
 
         std::string SummarizeCandidateTypes(const std::vector<CandidateEndpoint>& list)
@@ -321,6 +341,7 @@ namespace osmium::mobile
         std::vector<CandidateEndpoint> vpnList;
         m_LocalLanIps.clear();
         m_LocalPublicIps.clear();
+        m_IPv6OnLinkNetworks.clear();
         m_HasPublicV6 = false;
 
         auto appendUnique = [](std::vector<CandidateEndpoint>& dst, const CandidateEndpoint& ep)
@@ -375,6 +396,7 @@ namespace osmium::mobile
                 {
                     auto* sa6 = reinterpret_cast<sockaddr_in6*>(ifa->ifa_addr);
                     const bool isVirtualMesh = natpunch::IsVirtualMeshInterfaceName(ifa->ifa_name);
+                    if (!isVirtualMesh) AddInterfaceIPv6Network(m_IPv6OnLinkNetworks, *ifa, sa6->sin6_addr);
                     const char* candType = nullptr;
                     int candTier = 0;
                     if (!natpunch::ClassifyLocalIPv6Candidate(sa6->sin6_addr.s6_addr, isVirtualMesh, candType, candTier))
@@ -1095,6 +1117,13 @@ namespace osmium::mobile
         return result;
     }
 
+    bool MobileTransport::IsOnLinkIPv6Peer(const sockaddr_storage& addr) const
+    {
+        if (addr.ss_family != AF_INET6) return false;
+        const auto* addr6 = reinterpret_cast<const sockaddr_in6*>(&addr);
+        return natpunch::IsIPv6OnLink(m_IPv6OnLinkNetworks, addr6->sin6_addr.s6_addr);
+    }
+
     bool MobileTransport::ConnectPeerP2P(
         const uint8_t sessionToken[16],
         const char* peerCandidatesJson,
@@ -1122,6 +1151,12 @@ namespace osmium::mobile
             LOGW("No valid peer candidates for direct P2P");
             return false;
         }
+        const size_t onLinkIPv6Count = std::erase_if(peerCandidates, [this](const CandidateEndpoint& candidate)
+        {
+            return IsOnLinkIPv6Peer(candidate.addr);
+        });
+        if (onLinkIPv6Count > 0)
+            LOGI("Excluded %zu on-link IPv6 candidates; LAN uses IPv4", onLinkIPv6Count);
 
         if (attempt >= 2)
         {
@@ -1251,6 +1286,7 @@ namespace osmium::mobile
         }
         const bool serverSamePublic = m_ServerSamePublicNet.load(std::memory_order_acquire);
         const bool likelySameLan =
+            onLinkIPv6Count > 0 ||
             serverSamePublic ||
             samePublicIp ||
             (sameLanSubnet && !knownDifferentPublicIp) ||
@@ -1827,6 +1863,7 @@ namespace osmium::mobile
                             std::memcmp(buf + 8, m_SessionToken, 16) == 0 &&
                             buf[6] == static_cast<uint8_t>(RemoteRole()))
                         {
+                            if (IsOnLinkIPv6Peer(from)) continue;
                             int tier = ClassifySockAddrTier(from);
                             for (const auto& c : peerCandidates)
                             {
@@ -2970,7 +3007,7 @@ namespace osmium::mobile
                 if (sel < 0) return m_Closed.load(std::memory_order_acquire) ? -1 : 0;
                 continue;
             }
-            if (n == 0) continue;
+            if (n == 0 || (!udpConn && IsOnLinkIPv6Peer(from))) continue;
             if (n >= 24 && std::memcmp(wireBuf, proto::kMagic, 4) == 0 && wireBuf[4] == proto::kVersion)
             {
                 auto wireType = static_cast<proto::WireMsgType>(wireBuf[5]);
@@ -3548,7 +3585,7 @@ namespace osmium::mobile
     bool MobileTransport::PromoteFromProbeTransport(MobileTransport& probe, int32_t fromRoute, uint16_t round)
     {
         std::lock_guard<std::mutex> lock(m_UpgradeMutex);
-        if (m_UpgradeDeclined || m_UpgradeStop || m_Closed.load(std::memory_order_acquire) ||
+        if (m_UpgradeDeclined || m_UpgradeStop || m_Closed.load(std::memory_order_acquire) || IsLanPath() ||
             (m_RelayPreferred && fromRoute == static_cast<int32_t>(TransportRoute::CloudRelay)) ||
             GetRoute() != fromRoute)
         {

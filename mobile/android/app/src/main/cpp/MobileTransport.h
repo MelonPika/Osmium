@@ -213,6 +213,7 @@ namespace osmium::mobile
         static std::string BuildCandidatesJson(const std::vector<CandidateEndpoint>& list);
         static std::vector<CandidateEndpoint> ParseCandidatesJson(const char* jsonStr);
         static std::string SockAddrToString(const sockaddr_storage& ss);
+        bool IsOnLinkIPv6Peer(const sockaddr_storage& addr) const;
 
         int m_Sock4 = -1;
         int m_Sock6 = -1;
@@ -227,6 +228,7 @@ namespace osmium::mobile
         bool m_HasPublicV6 = false;
         std::vector<uint32_t> m_LocalLanIps;
         std::vector<uint32_t> m_LocalPublicIps;
+        std::vector<natpunch::IPv6OnLinkNetwork> m_IPv6OnLinkNetworks;
         std::vector<int> m_ExtraSocks; // symmetric-NAT punch sockets, kept across attempts
         std::vector<BoundV6Socket> m_ExtraV6Socks; // per-IPv6 explicit source-bound punch sockets
         portmap::PortMapResult m_PortMap;          // active UPnP IGD / NAT-PMP UDP mapping

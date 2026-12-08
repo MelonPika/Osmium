@@ -211,6 +211,7 @@ namespace osmium
             portmap::PortMapResult& outPortMap);
         std::vector<CandidateEndpoint> ParseCandidatesJson(const char* jsonStr);
         std::string BuildCandidatesJson(const std::vector<CandidateEndpoint>& list);
+        bool IsOnLinkIPv6Peer(const sockaddr_storage& addr) const;
         bool RawSendTo(SOCKET sock, const sockaddr_storage& target, int addrLen, const void* data, size_t len);
 
 
@@ -247,6 +248,7 @@ namespace osmium
         natpunch::NatInfo m_LocalNat;
         std::vector<uint32_t> m_LocalLanIps;
         std::vector<uint32_t> m_LocalPublicIps;
+        std::vector<natpunch::IPv6OnLinkNetwork> m_IPv6OnLinkNetworks;
         std::vector<SOCKET> m_ExtraSocks;
         std::vector<BoundV6Socket> m_ExtraV6Socks;
         portmap::PortMapResult m_PortMap;
