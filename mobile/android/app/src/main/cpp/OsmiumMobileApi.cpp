@@ -203,7 +203,7 @@ namespace
             std::lock_guard<std::mutex> lock(videoParamsMutex);
             if (lastHdrFallbackRequestMs != 0 && nowMs - lastHdrFallbackRequestMs < 1500) return;
             if (lastHdrFallbackRequestMs == 0)
-                LOGW("Android decoder cannot tone map HDR for the video texture; requesting SDR from the host");
+                LOGW("Android HDR playback unavailable; requesting SDR from the host");
             lastHdrFallbackRequestMs = nowMs;
             osmium::proto::ControlVideoParamsPayload params{};
             params.targetWidth = -1;

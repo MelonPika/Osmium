@@ -1582,17 +1582,22 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         size_t len,
         const OsmiumClientStats& statsSnapshot,
         double& outDecodeMs,
-        bool& outH264DecodeFailure,
+        bool& outVideoFailure,
+        bool& outPresented,
         bool forceImmediatePresent)
     {
         std::lock_guard<std::mutex> lock(m_RenderMutex);
         outDecodeMs = 0.0;
-        outH264DecodeFailure = false;
+        outVideoFailure = false;
+        outPresented = false;
         const bool isH264 = codecId == proto::VideoCodecId::H264;
+        const bool srcHdr = (colorFlags & proto::kVideoFlagHdr) != 0;
+        const bool reportVideoFailure = isH264 || srcHdr;
+        const uint32_t noOutputLimit = srcHdr ? 8 : 4;
 
         if (!EnsureDecoder(codecId, width, height, colorFlags, isKeyFrame))
         {
-            outH264DecodeFailure = isH264 && isKeyFrame;
+            outVideoFailure = reportVideoFailure && isKeyFrame;
             return false;
         }
 
@@ -1628,7 +1633,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         int err = avcodec_send_packet(m_CodecCtx, m_Pkt);
         if (err < 0)
         {
-            outH264DecodeFailure = isH264 && err != AVERROR(EAGAIN);
+            outVideoFailure = reportVideoFailure && err != AVERROR(EAGAIN);
             m_DiagLastSendErr.store(err, std::memory_order_relaxed);
             const uint32_t sErrs = m_DiagSendPktErrors.fetch_add(1, std::memory_order_relaxed) + 1;
             const uint64_t nowMs = NowMillis();
@@ -1639,8 +1644,9 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
                              err, sErrs, isKeyFrame ? 1 : 0, len);
             }
             m_ConsecutiveNoOutput++;
-            if (outH264DecodeFailure || m_ConsecutiveNoOutput >= 4)
+            if (outVideoFailure || m_ConsecutiveNoOutput >= noOutputLimit)
             {
+                if (srcHdr) outVideoFailure = true;
                 const uint32_t fl = flushDecoder();
                 OSM_LOG_WARN("ClientVideoDecoder flushed after send errors (flushes=%u, lastErr=%d)", fl, err);
             }
@@ -1657,7 +1663,6 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         }
 
         bool decodedAny = false;
-        bool renderedAny = false;
         while (err >= 0)
         {
             err = avcodec_receive_frame(m_CodecCtx, m_Frame);
@@ -1668,7 +1673,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             if (err < 0)
             {
                 m_DiagLastRecvErr.store(err, std::memory_order_relaxed);
-                outH264DecodeFailure = isH264;
+                outVideoFailure = reportVideoFailure;
                 const uint32_t rErrs = m_DiagRecvFrameErrors.fetch_add(1, std::memory_order_relaxed) + 1;
                 const uint64_t nowMs = NowMillis();
                 if (rErrs <= 5 || (nowMs - m_LastErrLogMs) >= 2000ULL)
@@ -1678,29 +1683,29 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
                                  err, rErrs, isKeyFrame ? 1 : 0);
                 }
                 m_ConsecutiveNoOutput++;
-                if (outH264DecodeFailure || m_ConsecutiveNoOutput >= 4)
+                if (outVideoFailure || m_ConsecutiveNoOutput >= noOutputLimit)
                 {
                     const uint32_t fl = flushDecoder();
                     OSM_LOG_WARN("ClientVideoDecoder flushed after receive errors (flushes=%u, lastErr=%d)", fl, err);
                 }
-                return renderedAny;
+                return outPresented;
             }
 
-            if (isH264 && ((m_Frame->flags & AV_FRAME_FLAG_CORRUPT) != 0 || m_Frame->decode_error_flags != 0))
+            if (reportVideoFailure && ((m_Frame->flags & AV_FRAME_FLAG_CORRUPT) != 0 ||
+                                       m_Frame->decode_error_flags != 0))
             {
                 const uint32_t failures = m_DiagRecvFrameErrors.fetch_add(1, std::memory_order_relaxed) + 1;
                 if (failures <= 5 || (failures % 60) == 0)
-                    OSM_LOG_WARN("Discarding damaged H.264 frame (%dx%d, decode flags=%d)",
-                                 width, height, m_Frame->decode_error_flags);
+                    OSM_LOG_WARN("Discarding damaged %s frame (%dx%d, decode flags=%d)",
+                                 m_CodecName.c_str(), width, height, m_Frame->decode_error_flags);
                 av_frame_unref(m_Frame);
                 flushDecoder();
-                outH264DecodeFailure = true;
-                return renderedAny;
+                outVideoFailure = true;
+                return outPresented;
             }
 
             decodedAny = true;
             bool presented = false;
-            const bool srcHdr = (colorFlags & proto::kVideoFlagHdr) != 0;
             m_LastSrcHdr = srcHdr;
 
             outDecodeMs = static_cast<double>(NowMicros() - t0) / 1000.0;
@@ -1772,7 +1777,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
                     }
                 }
             }
-            renderedAny = renderedAny || presented;
+            outPresented = outPresented || presented;
             av_frame_unref(m_Frame);
         }
 
@@ -1781,21 +1786,24 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             m_ConsecutiveNoOutput = 0;
             m_NeedsKeyframe = false;
             m_DiagNeedsKeyframe.store(false, std::memory_order_relaxed);
-            return renderedAny;
+            outVideoFailure = srcHdr && !outPresented;
+            return outPresented;
         }
         if (err == AVERROR(EAGAIN))
         {
             const uint32_t eag = m_DiagEagainNoOutputs.fetch_add(1, std::memory_order_relaxed) + 1;
             m_ConsecutiveNoOutput++;
-            if (m_ConsecutiveNoOutput >= 4)
+            if (m_ConsecutiveNoOutput >= noOutputLimit)
             {
                 const uint32_t fl = flushDecoder();
-                OSM_LOG_WARN("ClientVideoDecoder flushed after 4x EAGAIN no-output (flushes=%u, eagainTotal=%u, key=%d, len=%zu)",
-                             fl, eag, isKeyFrame ? 1 : 0, len);
+                outVideoFailure = srcHdr;
+                OSM_LOG_WARN("ClientVideoDecoder flushed after %u no-output calls (flushes=%u, eagainTotal=%u, key=%d, len=%zu)",
+                             noOutputLimit, fl, eag, isKeyFrame ? 1 : 0, len);
                 return false;
             }
             return true;
         }
+        outVideoFailure = srcHdr && err == AVERROR_EOF;
         return false;
     }
 

@@ -95,6 +95,22 @@ namespace osmium::mobile
         m_InFlightFrames.store(0, std::memory_order_relaxed);
     }
 
+    void AndroidVideoDecoder::RebuildAfterDecodeFailureLocked()
+    {
+        if (m_IsHdr)
+        {
+            const uint64_t nowMs = MobileTransport::NowMillis();
+            if (m_HdrRebuildWindowMs == 0 || nowMs - m_HdrRebuildWindowMs >= 8000)
+            {
+                m_HdrRebuildWindowMs = nowMs;
+                m_HdrRebuilds = 0;
+            }
+            if (++m_HdrRebuilds >= 2) m_RequiresSdrStream.store(true, std::memory_order_relaxed);
+        }
+        DestroyCodecLocked();
+        m_WaitForKeyFrame.store(true, std::memory_order_relaxed);
+    }
+
     void AndroidVideoDecoder::RecoverCodec(bool hardRebuild)
     {
         std::lock_guard<std::mutex> lock(m_Mutex);
@@ -122,7 +138,7 @@ namespace osmium::mobile
             // If low-latency mode wedged repeatedly on this SoC, fall back to standard mode.
             m_ForceStandardMode = true;
         }
-        DestroyCodecLocked();
+        RebuildAfterDecodeFailureLocked();
     }
 
     void AndroidVideoDecoder::SetRequestedFps(int fps)
@@ -269,6 +285,11 @@ namespace osmium::mobile
         m_Width.store(width, std::memory_order_relaxed);
         m_Height.store(height, std::memory_order_relaxed);
         m_IsHdr = isHdr;
+        if (!isHdr)
+        {
+            m_HdrRebuildWindowMs = 0;
+            m_HdrRebuilds = 0;
+        }
         m_ConfiguredMaxInput = (usedProfile <= 1) ? static_cast<size_t>(maxInputSize) : 0;
         m_ConsecutiveNoOutput = 0;
         m_FlushAttempts = 0;
@@ -369,8 +390,7 @@ namespace osmium::mobile
         if (outRenderedCaptureUs && lastPtsUs > 0) *outRenderedCaptureUs = lastPtsUs;
         if (fatalError)
         {
-            DestroyCodecLocked();
-            m_WaitForKeyFrame.store(true, std::memory_order_relaxed);
+            RebuildAfterDecodeFailureLocked();
             return rendered;
         }
         if (rendered > 0)
@@ -404,7 +424,6 @@ namespace osmium::mobile
             return 0;
         }
         if (!m_IsHdr) m_RequiresSdrStream.store(false, std::memory_order_relaxed);
-
         if (m_WaitForKeyFrame.load(std::memory_order_relaxed))
         {
             if (!frame.isKeyFrame) return 0;
@@ -417,8 +436,7 @@ namespace osmium::mobile
         const auto rebuildAfterCodecError = [&]()
         {
             if (outH264DecodeFailure) *outH264DecodeFailure = isH264;
-            DestroyCodecLocked();
-            m_WaitForKeyFrame.store(true, std::memory_order_relaxed);
+            RebuildAfterDecodeFailureLocked();
         };
 
         // Drain any ready output surfaces BEFORE dequeuing an input buffer so the

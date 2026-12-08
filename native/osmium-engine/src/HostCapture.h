@@ -85,10 +85,13 @@ namespace osmium
         bool IsHdrCaptureFormat(DXGI_FORMAT format) const;
         bool ConvertAcquiredTexture(ID3D11Texture2D* srcTex, const D3D11_TEXTURE2D_DESC& srcDesc, bool outputPqHdr,
                                     bool copyToStaging = true);
+        bool QueueHdrReadback(ID3D11Texture2D* source, const D3D11_TEXTURE2D_DESC& desc);
+        HRESULT ReadPendingHdrFrame();
         bool PrepareNv12Conversion(int sourceWidth, int sourceHeight);
         bool CaptureNv12(ID3D11Texture2D* source, bool keepOnGpu, bool captureCursor);
         bool FlushPendingNv12Readback();
         bool ReadStagingPixels(ID3D11Texture2D* texture, size_t rowBytes, size_t rows);
+        HRESULT MapStagingPixels(ID3D11Texture2D* texture, size_t rowBytes, size_t rows, UINT flags);
         void QueryOutputHdrStateAndWhite(const wchar_t* gdiDeviceName, DXGI_COLOR_SPACE_TYPE dxgiColorSpace,
                                          bool& outIsHdr, float& outSdrScale) const;
 
@@ -148,6 +151,7 @@ namespace osmium
         bool m_DuplicationFrameHeld = false;
         Microsoft::WRL::ComPtr<ID3D11Texture2D> m_StagingTex;
         DXGI_FORMAT m_StagingFmt = DXGI_FORMAT_UNKNOWN;
+        uint64_t m_HdrReadbackQueuedUs = 0;
 
         Microsoft::WRL::ComPtr<ID3D11Texture2D> m_SrcCopyTex;
         DXGI_FORMAT m_SrcCopyFmt = DXGI_FORMAT_UNKNOWN;

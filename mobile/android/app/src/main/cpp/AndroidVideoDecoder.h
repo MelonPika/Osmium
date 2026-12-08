@@ -50,6 +50,7 @@ namespace osmium::mobile
         bool EnsureConfiguredLocked(uint8_t codecId, uint16_t width, uint16_t height, uint8_t colorFlags,
                                     size_t minInputBytes, bool isKeyFrame);
         void DestroyCodecLocked();
+        void RebuildAfterDecodeFailureLocked();
         uint32_t DrainOutputsLocked(int64_t firstTimeoutUs, bool& outFatalError, uint64_t& outLastPtsUs);
         static const char* CodecMimeFromId(uint8_t codecId);
 
@@ -69,6 +70,8 @@ namespace osmium::mobile
         size_t m_ConfiguredMaxInput = 0;
         uint32_t m_ConsecutiveNoOutput = 0;
         uint32_t m_FlushAttempts = 0;
+        uint64_t m_HdrRebuildWindowMs = 0;
+        uint32_t m_HdrRebuilds = 0;
         bool m_ForceStandardMode = false;
         bool m_IsHdr = false;
     };

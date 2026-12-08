@@ -86,6 +86,7 @@ namespace osmium::proto
     constexpr uint8_t kVideoFlagYuv444 = 0x02;
     constexpr uint8_t kAppFlagHasActionSeq = 0x01;
     constexpr uint8_t kVideoIdrFlagDecoderFailure = 0x02;
+    constexpr uint8_t kVideoIdrFlagHdrPlaybackFailure = 0x04;
     constexpr uint8_t kMouseMotionFlagModeChange = 0x01;
     constexpr uint8_t kMouseButtonCount = 8;
     constexpr size_t kKeyboardKeyCount = 1024;

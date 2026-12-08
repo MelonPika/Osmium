@@ -94,7 +94,8 @@ namespace osmium
             size_t len,
             const OsmiumClientStats& statsSnapshot,
             double& outDecodeMs,
-            bool& outH264DecodeFailure,
+            bool& outVideoFailure,
+            bool& outPresented,
             bool forceImmediatePresent = false);
 
         void UpdateOverlayStats(const OsmiumClientStats& statsSnapshot);

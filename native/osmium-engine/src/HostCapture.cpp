@@ -495,6 +495,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         m_HasLastFrame = false;
         m_StagingTex.Reset();
         m_StagingFmt = DXGI_FORMAT_UNKNOWN;
+        m_HdrReadbackQueuedUs = 0;
         m_Nv12 = {};
         m_DxgiPointerSeen = false;
         m_DxgiPointerVisible = false;
@@ -1994,8 +1995,19 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
 
     bool HostCapture::ReadStagingPixels(ID3D11Texture2D* texture, size_t rowBytes, size_t rows)
     {
+        return SUCCEEDED(MapStagingPixels(texture, rowBytes, rows, 0));
+    }
+
+    HRESULT HostCapture::MapStagingPixels(ID3D11Texture2D* texture, size_t rowBytes, size_t rows, UINT flags)
+    {
         D3D11_MAPPED_SUBRESOURCE mapped{};
-        if (FAILED(m_Context->Map(texture, 0, D3D11_MAP_READ, 0, &mapped))) return false;
+        const HRESULT hr = m_Context->Map(texture, 0, D3D11_MAP_READ, flags, &mapped);
+        if (FAILED(hr)) return hr;
+        if (mapped.RowPitch < rowBytes)
+        {
+            m_Context->Unmap(texture, 0);
+            return E_FAIL;
+        }
         const auto* source = static_cast<const uint8_t*>(mapped.pData);
         m_LastFramePixels.resize(rowBytes * rows);
         if (mapped.RowPitch == rowBytes)
@@ -2010,7 +2022,43 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             }
         }
         m_Context->Unmap(texture, 0);
+        return S_OK;
+    }
+
+    bool HostCapture::QueueHdrReadback(ID3D11Texture2D* source, const D3D11_TEXTURE2D_DESC& desc)
+    {
+        m_HasTonemapSource = ConvertAcquiredTexture(source, desc, true);
+        if (!m_HasTonemapSource) return false;
+        m_HdrReadbackQueuedUs = NowMicros();
+        m_Context->Flush();
         return true;
+    }
+
+    HRESULT HostCapture::ReadPendingHdrFrame()
+    {
+        if (m_HdrReadbackQueuedUs == 0) return S_FALSE;
+        D3D11_TEXTURE2D_DESC desc{};
+        if (m_StagingTex) m_StagingTex->GetDesc(&desc);
+        if (desc.Format != DXGI_FORMAT_R10G10B10A2_UNORM ||
+            desc.Width != static_cast<UINT>(m_Width) || desc.Height != static_cast<UINT>(m_Height))
+        {
+            m_HdrReadbackQueuedUs = 0;
+            return E_FAIL;
+        }
+        const HRESULT hr = MapStagingPixels(m_StagingTex.Get(), static_cast<size_t>(desc.Width) * 4,
+                                            desc.Height, D3D11_MAP_FLAG_DO_NOT_WAIT);
+        if (hr == DXGI_ERROR_WAS_STILL_DRAWING) return hr;
+        m_HdrReadbackQueuedUs = 0;
+        if (FAILED(hr)) return hr;
+
+        ++m_LastFrameRevision;
+        m_LastFrameIsHdr10Pq = true;
+        m_LastFrameIsNv12 = false;
+        m_LastFrameInGpu = false;
+        m_LastFrameWidth = m_Width;
+        m_LastFrameHeight = m_Height;
+        m_HasLastFrame = true;
+        return S_OK;
     }
 
     bool HostCapture::CaptureNextFrame(CapturedFrame& outFrame, int initialWaitMs, bool preferPqHdr,
@@ -2091,6 +2139,20 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         }
 
         const bool wantPq = preferPqHdr && m_OutputIsHdr;
+        if (!wantPq) m_HdrReadbackQueuedUs = 0;
+        const uint64_t hdrCaptureUs = m_HdrReadbackQueuedUs;
+        const HRESULT hdrReadback = ReadPendingHdrFrame();
+        const bool newHdrFrame = hdrReadback == S_OK;
+        if (hdrReadback == DXGI_ERROR_WAS_STILL_DRAWING)
+        {
+            if (NowMicros() - hdrCaptureUs >= 300000) return false;
+        }
+        else if (FAILED(hdrReadback))
+        {
+            OSM_LOG_WARN("HDR desktop readback failed (hr=0x%08X)", static_cast<uint32_t>(hdrReadback));
+            m_HasLastFrame = false;
+            return false;
+        }
         // Enable zero-copy GPU NV12 conversion whenever client wants SDR — including when
         // the host monitor is HDR (GPU tonemap -> m_TonemapRtTex BGRA -> GPU NV12 -> NVENC).
         const bool wantNv12 = !wantPq &&
@@ -2122,6 +2184,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             outFrame.updated = updated;
             outFrame.isHdr10Pq = m_LastFrameIsHdr10Pq;
             outFrame.isNv12 = m_LastFrameIsNv12;
+            if (newHdrFrame && outFrame.isHdr10Pq) outFrame.captureTimeUs = hdrCaptureUs;
             if (captureCursor && !m_LastFrameIsNv12) OverlayCursor(outFrame);
             return true;
         };
@@ -2198,7 +2261,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                 ++m_DiagPointerOnly;
                 // [PATCH] DWM 的 pointer-only 更新（桌面内容没变、只有光标位置/形状变了）。
                 // 开着光标捕获时，光标位置变了就是用户可见的画面变化：刷进缓存并标记为 updated。
-                if (captureCursor)
+                if (captureCursor || newHdrFrame)
                 {
                     m_TimeoutsSinceFrame = 0;
                     if (m_LastFrameIsNv12)
@@ -2292,18 +2355,23 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                         return true;
                     }
                 }
-                return copyCachedFrame(false);
+                return copyCachedFrame(newHdrFrame);
             }
             if (m_HasLastFrame && m_HasTonemapSource && m_SrcCopyTex && m_LastFrameIsHdr10Pq != wantPq)
             {
                 auto source = m_SrcCopyTex;
                 D3D11_TEXTURE2D_DESC desc{};
                 source->GetDesc(&desc);
-                if (IsHdrCaptureFormat(desc.Format) && ConvertAcquiredTexture(source.Get(), desc, wantPq) &&
+                if (wantPq && IsHdrCaptureFormat(desc.Format))
+                {
+                    if (m_HdrReadbackQueuedUs == 0) QueueHdrReadback(source.Get(), desc);
+                    return false;
+                }
+                if (!wantPq && IsHdrCaptureFormat(desc.Format) && ConvertAcquiredTexture(source.Get(), desc, false) &&
                     ReadStagingPixels(m_StagingTex.Get(), static_cast<size_t>(m_Width) * 4, m_Height))
                 {
                     ++m_LastFrameRevision;
-                    m_LastFrameIsHdr10Pq = wantPq;
+                    m_LastFrameIsHdr10Pq = false;
                     m_LastFrameIsNv12 = false;
                     m_LastFrameInGpu = false;
                     m_LastFrameWidth = m_Width;
@@ -2347,7 +2415,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
 
         if (frameInfo.LastPresentTime.QuadPart == 0 && !m_HasLastFrame)
         {
-            return captureGdi(true);
+            return m_HdrReadbackQueuedUs == 0 && captureGdi(true);
         }
 
         bool mapSucceeded = false;
@@ -2381,9 +2449,15 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                 return captureGdi(true);
             }
 
+            if (m_HdrReadbackQueuedUs != 0) return hasUsableCache && copyCachedFrame(newHdrFrame);
+            if (wantPq && IsHdrCaptureFormat(acqDesc.Format))
+            {
+                if (!QueueHdrReadback(acquiredTex.Get(), acqDesc)) return false;
+                return hasUsableCache && copyCachedFrame(newHdrFrame);
+            }
+
             bool outputNv12 = false;
             bool copied = false;
-            bool outputPq = false;
             m_HasTonemapSource = false;
             const bool rotated = m_DuplicationRotation >= DXGI_MODE_ROTATION_ROTATE90;
             const bool bgra = acqDesc.Format == DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -2396,8 +2470,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             else if ((bgra && rotated) || acqDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT ||
                 acqDesc.Format == DXGI_FORMAT_R10G10B10A2_UNORM)
             {
-                outputPq = wantPq && IsHdrCaptureFormat(acqDesc.Format);
-                if (!outputPq && wantNv12)
+                if (wantNv12)
                 {
                     // Zero-copy GPU HDR->SDR tonemap directly into GPU NV12 texture!
                     if (ConvertAcquiredTexture(acquiredTex.Get(), acqDesc, false, false) && m_TonemapRtTex)
@@ -2417,7 +2490,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                 }
                 else
                 {
-                    copied = ConvertAcquiredTexture(acquiredTex.Get(), acqDesc, outputPq, true);
+                    copied = ConvertAcquiredTexture(acquiredTex.Get(), acqDesc, false);
                     m_HasTonemapSource = copied;
                 }
             }
@@ -2448,7 +2521,6 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                     m_Context->CopyResource(m_StagingTex.Get(), acquiredTex.Get());
                     copied = true;
                 }
-                outputPq = false;
             }
 
             if (copied)
@@ -2458,7 +2530,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             if (mapSucceeded)
             {
                 ++m_LastFrameRevision;
-                m_LastFrameIsHdr10Pq = outputPq;
+                m_LastFrameIsHdr10Pq = false;
                 m_LastFrameIsNv12 = outputNv12;
                 m_LastFrameInGpu = outputNv12 && wantGpuFrame;
                 m_LastFrameWidth = outputNv12 ? m_Nv12Width : m_Width;

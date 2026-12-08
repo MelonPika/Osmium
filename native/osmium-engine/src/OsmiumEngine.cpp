@@ -416,6 +416,7 @@ namespace
             bool operator==(const StreamSize&) const = default;
         };
         std::atomic<StreamSize> h264DecoderRecoverySize{};
+        std::atomic<StreamSize> hdrDecoderRecoverySize{};
         std::atomic<uint64_t> lastKeyFrameEmitMs{0};
         std::atomic<bool> emergencyIdrShrinkPending{false};
         std::atomic<bool> clientSupportsFec{false};
@@ -1738,9 +1739,12 @@ namespace
         bool lastEncodedSecureDesktop = false;
         bool lastRequestedHdr = false;
         int lastHdrDisplay = -1;
-        bool hdrCaptureFallback = false;
-        bool hdrEncoderFallback = false;
-        uint64_t nextHdrCaptureRetryMs = 0;
+        video::VideoMode lastHdrRequestMode{};
+        bool hdrFallback = false;
+        int hdrFpsLimit = 0;
+        uint64_t hdrUnavailableSinceMs = 0;
+        uint64_t hdrSlowSinceUs = 0;
+        unsigned slowHdrFrames = 0;
         bool allowGpuEncoderInput =
             (GetAdvancedTuning().hostGpuZeroCopyEncode.load(std::memory_order_relaxed) != 0);
         std::string pipelineFailReason;
@@ -1818,14 +1822,20 @@ namespace
             ctx->capture.RefreshOutputHdrState();
             const bool hostHdr = ctx->capture.IsOutputHdr();
             const int hdrDisplay = ctx->capture.GetDisplayIndex();
-            if (settings.hdr != lastRequestedHdr || hostHdr != ctx->lastHostHdr || hdrDisplay != lastHdrDisplay)
+            const video::VideoMode hdrRequestMode{settings.width, settings.height, settings.fps};
+            if (settings.hdr != lastRequestedHdr || hostHdr != ctx->lastHostHdr || hdrDisplay != lastHdrDisplay ||
+                hdrRequestMode.width != lastHdrRequestMode.width || hdrRequestMode.height != lastHdrRequestMode.height ||
+                hdrRequestMode.fps != lastHdrRequestMode.fps)
             {
-                hdrCaptureFallback = false;
-                hdrEncoderFallback = false;
-                nextHdrCaptureRetryMs = 0;
+                hdrFallback = false;
+                hdrFpsLimit = 0;
+                hdrUnavailableSinceMs = 0;
+                hdrSlowSinceUs = 0;
+                slowHdrFrames = 0;
             }
             lastRequestedHdr = settings.hdr;
             lastHdrDisplay = hdrDisplay;
+            lastHdrRequestMode = hdrRequestMode;
             ctx->lastHostHdr = hostHdr;
 
             int capW = ctx->capture.GetWidth();
@@ -1953,12 +1963,14 @@ namespace
                 }
                 return false;
             };
-            const bool tryHdr = settings.hdr && hostHdr && codecPref != 1 && !hdrCaptureFallback && !hdrEncoderFallback;
+            const bool tryHdr = settings.hdr && hostHdr && codecPref != 1 && !hdrFallback;
+            if (tryHdr && hdrFpsLimit > 0) mode.fps = std::min(mode.fps, hdrFpsLimit);
             bool opened = openEncoder(tryHdr);
-            if (tryHdr && (!opened || !ctx->encoder.IsPqHdrActive()))
+            if (tryHdr && !opened)
             {
-                hdrEncoderFallback = true;
-                if (!opened) opened = openEncoder(false);
+                hdrFallback = true;
+                mode = attemptedMode;
+                opened = openEncoder(false);
             }
             if (!opened)
             {
@@ -2843,10 +2855,7 @@ namespace
             }
 
             const uint64_t frameIntervalUs = 1000000ULL / static_cast<uint64_t>(activeFps);
-            const bool probeHdrCapture = hdrCaptureFallback && !hdrEncoderFallback && lastRequestedHdr &&
-                ctx->lastHostHdr && nowMs >= nextHdrCaptureRetryMs;
-            if (probeHdrCapture) nextHdrCaptureRetryMs = nowMs + 2000;
-            const bool wantPqCapture = ctx->encoder.IsPqHdrActive() || probeHdrCapture;
+            const bool wantPqCapture = ctx->encoder.IsPqHdrActive();
 
             // Cover one full frame interval plus scheduling jitter so AcquireNextFrame does not
             // time out just before DWM's VSync Present (e.g. 60Hz = 16.67ms needs >= 19ms).
@@ -2861,26 +2870,40 @@ namespace
             captureTiming.Record(NowMicros() - captureStartUs);
             if (captured && capFrame.updated) ++freshCaptureCount;
             ctx->captureUsesDuplication.store(ctx->capture.HasDesktopDuplication());
+            const bool hostHdrChanged = ctx->capture.IsOutputHdr() != ctx->lastHostHdr;
+            const auto hdrRecovery = ctx->hdrDecoderRecoverySize.exchange({});
+            const bool hdrPlaybackStalled = wantPqCapture && hdrRecovery.width != 0 &&
+                hdrRecovery.width == ctx->encoder.GetOutWidth() && hdrRecovery.height == ctx->encoder.GetOutHeight();
+            bool hdrCaptureStalled = false;
+            if (!hostHdrChanged && wantPqCapture && (!captured || !capFrame.isHdr10Pq))
+            {
+                const uint64_t captureEndMs = NowMillis();
+                if (hdrUnavailableSinceMs == 0) hdrUnavailableSinceMs = captureEndMs;
+                hdrCaptureStalled = captureEndMs - hdrUnavailableSinceMs >= 1200;
+            }
+            else
+            {
+                hdrUnavailableSinceMs = 0;
+            }
+            if (hostHdrChanged || hdrCaptureStalled || hdrPlaybackStalled)
+            {
+                if (hdrCaptureStalled || hdrPlaybackStalled)
+                {
+                    hdrFallback = true;
+                    OSM_LOG_WARN("HDR %s stopped delivering frames; reopening with SDR",
+                                 hdrPlaybackStalled ? "playback" : "capture");
+                }
+                if (!reconfigurePipeline(false, effectiveBitrateKbps))
+                {
+                    endForPipelineFailure();
+                    return;
+                }
+                consecutiveEncodeErrors = 0;
+                consecutiveEncodesWithoutOutput = 0;
+                lastEncodedPacketMs = lastBitrateReopenMs = NowMillis();
+            }
             if (captured)
             {
-                const bool curHostHdr = ctx->capture.IsOutputHdr();
-                if (curHostHdr != ctx->lastHostHdr)
-                {
-                    ctx->statusDirty.store(true);
-                    reconfigurePipeline(false);
-                }
-                else if (probeHdrCapture && capFrame.isHdr10Pq)
-                {
-                    hdrCaptureFallback = false;
-                    reconfigurePipeline(false);
-                }
-                else if (ctx->encoder.IsPqHdrActive() && !capFrame.isHdr10Pq)
-                {
-                    hdrCaptureFallback = true;
-                    nextHdrCaptureRetryMs = nowMs + 2000;
-                    reconfigurePipeline(false);
-                }
-
                 ctx->injector.SetTargetDisplayRect(ctx->capture.GetDesktopRect());
                 ctx->textFocus.SetDisplayRect(ctx->capture.GetDesktopRect());
                 const int planeRows = capFrame.height + (capFrame.isNv12 ? capFrame.height / 2 : 0);
@@ -2956,6 +2979,18 @@ namespace
                                                                   capFrame.nv12Texture.Get());
                     const uint64_t sendStartUs = NowMicros();
                     encodeTiming.Record(sendStartUs - encStartUs);
+                    bool hdrEncodeOverloaded = false;
+                    if (capFrame.isHdr10Pq && capFrame.updated && encoded &&
+                        (sendStartUs - encStartUs) * 2 > frameIntervalUs * 3)
+                    {
+                        if (hdrSlowSinceUs == 0) hdrSlowSinceUs = encStartUs;
+                        hdrEncodeOverloaded = ++slowHdrFrames >= 4 && sendStartUs - hdrSlowSinceUs >= 750000;
+                    }
+                    else if (!capFrame.isHdr10Pq || capFrame.updated)
+                    {
+                        hdrSlowSinceUs = 0;
+                        slowHdrFrames = 0;
+                    }
                     ++consecutiveEncodesWithoutOutput;
                     if (encoded)
                     {
@@ -3175,23 +3210,33 @@ namespace
                     const bool codecFailed = ctx->encoder.RequiresImmediateRecovery();
                     const bool encoderStalled = consecutiveEncodeErrors >= 8 ||
                         (consecutiveEncodesWithoutOutput >= 4 && encNowMs - lastEncodedPacketMs >= 1000);
-                    if (codecFailed || (encoderStalled && encNowMs - lastEncoderRecoverMs >= 1500))
+                    const bool recoverEncoder = codecFailed ||
+                        (encoderStalled && encNowMs - lastEncoderRecoverMs >= 1500);
+                    if (recoverEncoder || hdrEncodeOverloaded)
                     {
                         lastEncoderRecoverMs = encNowMs;
+                        hdrSlowSinceUs = 0;
+                        slowHdrFrames = 0;
                         const std::string stalledEnc = ctx->encoder.GetEncoderName();
-                        OSM_LOG_WARN(
-                            "Host video encoder %s stalled/failed (errors=%u, no output=%u); recovering pipeline",
-                            stalledEnc.c_str(), consecutiveEncodeErrors, consecutiveEncodesWithoutOutput);
+                        if (recoverEncoder)
+                            OSM_LOG_WARN("Host video encoder %s stalled/failed (errors=%u, no output=%u); recovering pipeline",
+                                         stalledEnc.c_str(), consecutiveEncodeErrors, consecutiveEncodesWithoutOutput);
                         const bool qsvFailed = codecFailed && stalledEnc.ends_with("_qsv");
-                        if (qsvFailed && ctx->encoder.EnableQsvCompatibility())
+                        if (!recoverEncoder && activeFps > 30)
+                        {
+                            hdrFpsLimit = activeFps > 60 ? 60 : 30;
+                            OSM_LOG_WARN("HDR encoder %s overloaded at %d fps; retrying at %d fps",
+                                         stalledEnc.c_str(), activeFps, hdrFpsLimit);
+                        }
+                        else if (qsvFailed && ctx->encoder.EnableQsvCompatibility())
                         {
                             OSM_LOG_WARN("Reopening %s with system-memory input and driver-managed rate buffer",
                                          stalledEnc.c_str());
                         }
-                        else if (qsvFailed && ctx->encoder.IsPqHdrActive())
+                        else if (ctx->encoder.IsPqHdrActive())
                         {
-                            hdrEncoderFallback = true;
-                            OSM_LOG_WARN("QSV HDR encoder failed in compatibility mode; reopening with SDR");
+                            hdrFallback = true;
+                            OSM_LOG_WARN("HDR encoder %s could not sustain output; reopening with SDR", stalledEnc.c_str());
                         }
                         else if (ctx->encoder.GetD3dInputDevice())
                         {
@@ -3312,6 +3357,7 @@ namespace
         uint64_t decoderFailureSinceMs = 0;
         uint32_t lastDecoderFailureFrame = 0;
         unsigned decoderFailures = 0;
+        bool hdrDecoderFailureWindow = false;
 
 
         const uint64_t clientKeepaliveTimeoutMs = ctx->transport->GetTransportRoute() ==
@@ -3488,22 +3534,26 @@ namespace
                         lastIdrRequestMs = idrBurstStartMs = 0;
                         decoderFailureSinceMs = 0;
                     }
-                    const bool decoderFailure = (appHdr->flags & proto::kVideoIdrFlagDecoderFailure) != 0 &&
+                    const bool hdrPlaybackFailure = (appHdr->flags & proto::kVideoIdrFlagHdrPlaybackFailure) != 0;
+                    const bool decoderFailure = (hdrPlaybackFailure ||
+                        (appHdr->flags & proto::kVideoIdrFlagDecoderFailure) != 0) &&
                         plain.size() == sizeof(proto::VideoDecoderFailurePayload);
                     if (decoderFailure)
                     {
                         const auto& report = *reinterpret_cast<const proto::VideoDecoderFailurePayload*>(plain.data());
                         const HostSessionContext::StreamSize size{report.width, report.height};
                         const bool currentSize = size.width > 0 && size.height > 0 &&
+                            (!hdrPlaybackFailure || ctx->cachedPqHdr.load(std::memory_order_relaxed)) &&
                             size.width == ctx->cachedStreamW.load(std::memory_order_relaxed) &&
                             size.height == ctx->cachedStreamH.load(std::memory_order_relaxed);
                         if (currentSize && ctx->clientFeedbackLossPermille.load(std::memory_order_relaxed) < 20)
                         {
                             if (decoderFailureSinceMs == 0 || nowMs - decoderFailureSinceMs >= 8000 ||
-                                size != decoderFailureSize)
+                                size != decoderFailureSize || hdrPlaybackFailure != hdrDecoderFailureWindow)
                             {
                                 decoderFailureSinceMs = nowMs;
                                 decoderFailureSize = size;
+                                hdrDecoderFailureWindow = hdrPlaybackFailure;
                                 decoderFailures = 1;
                                 lastDecoderFailureFrame = report.frameId;
                             }
@@ -3512,7 +3562,8 @@ namespace
                                 lastDecoderFailureFrame = report.frameId;
                                 if (++decoderFailures >= 3)
                                 {
-                                    ctx->h264DecoderRecoverySize.store(size);
+                                    if (hdrPlaybackFailure) ctx->hdrDecoderRecoverySize.store(size);
+                                    else ctx->h264DecoderRecoverySize.store(size);
                                     decoderFailures = 0;
                                     decoderFailureSinceMs = nowMs;
                                 }
@@ -4597,7 +4648,8 @@ namespace
         size_t requestSize = sizeof(idrReq.hdr);
         if (rejectedFrame)
         {
-            idrReq.hdr.flags = proto::kVideoIdrFlagDecoderFailure;
+            idrReq.hdr.flags = (rejectedFrame->colorFlags & proto::kVideoFlagHdr) != 0
+                ? proto::kVideoIdrFlagHdrPlaybackFailure : proto::kVideoIdrFlagDecoderFailure;
             idrReq.frameId = rejectedFrame->frameId;
             idrReq.width = static_cast<uint16_t>(rejectedFrame->width);
             idrReq.height = static_cast<uint16_t>(rejectedFrame->height);
@@ -4611,8 +4663,8 @@ namespace
         }
     }
 
-    bool ReportH264DecodeFailure(OsmiumTransport* transport, const AssembledVideoFrame& frame,
-                                 uint64_t nowMs, uint64_t& lastReportMs)
+    bool ReportVideoDecodeFailure(OsmiumTransport* transport, const AssembledVideoFrame& frame,
+                                  uint64_t nowMs, uint64_t& lastReportMs)
     {
         if (lastReportMs != 0 && nowMs - lastReportMs < 250) return false;
         lastReportMs = nowMs;
@@ -5483,6 +5535,7 @@ namespace
         uint32_t renderedWindow = 0;
         double avgDecodeMs = 0.0;
         bool firedStarted = false;
+        bool hasAcceptedFrame = false;
         bool hasRenderedFirstFrame = false;
         uint64_t lastIdrReqMs = 0;
         uint64_t lastDecodeFailureReportMs = 0;
@@ -5500,7 +5553,7 @@ namespace
                                      const AssembledVideoFrame* rejectedFrame = nullptr)
         {
             if (rejectedFrame &&
-                ReportH264DecodeFailure(ctx->transport, *rejectedFrame, curMs, lastDecodeFailureReportMs))
+                ReportVideoDecodeFailure(ctx->transport, *rejectedFrame, curMs, lastDecodeFailureReportMs))
             {
                 lastIdrReqMs = curMs;
                 ++idrRetryCount;
@@ -5638,7 +5691,7 @@ namespace
             }
             else
             {
-                if (!hasRenderedFirstFrame && !nextFrame.isKeyFrame)
+                if (!hasAcceptedFrame && !nextFrame.isKeyFrame)
                 {
                     requestIdrBackoff(nowMs, rttMs);
                 }
@@ -5653,7 +5706,8 @@ namespace
                     stats.droppedFrames = ctx->droppedFrames.load();
                     stats.rttMs = ctx->transport->GetLastRttMs();
 
-                    bool h264DecodeFailure = false;
+                    bool videoFailure = false;
+                    bool presented = false;
                     bool ok = ctx->decoder.DecodeAndRenderFrame(
                         nextFrame.codecId,
                         nextFrame.isKeyFrame,
@@ -5664,10 +5718,12 @@ namespace
                         nextFrame.payload.size(),
                         stats,
                         decMs,
-                        h264DecodeFailure,
+                        videoFailure,
+                        presented,
                         queuedAfterPop > 0);
 
-                    if (ok)
+                    hasAcceptedFrame = hasAcceptedFrame || ok;
+                    if (presented)
                     {
                         ctx->decodeOkCount.fetch_add(1, std::memory_order_relaxed);
                         ctx->lastRenderOkMs.store(NowMillis(), std::memory_order_relaxed);
@@ -5700,15 +5756,15 @@ namespace
                             }
                         }
                     }
-                    if (!ok || h264DecodeFailure)
+                    if (!ok || videoFailure)
                     {
                         ctx->decodeFailCount.fetch_add(1, std::memory_order_relaxed);
-                        if (h264DecodeFailure)
+                        if (videoFailure)
                         {
                             std::lock_guard<std::mutex> lock(ctx->queueMutex);
                             ctx->decodeGate.RequireKeyframe();
                         }
-                        requestIdrBackoff(nowMs, rttMs, h264DecodeFailure ? &nextFrame : nullptr);
+                        requestIdrBackoff(nowMs, rttMs, videoFailure ? &nextFrame : nullptr);
                     }
                 }
             }
@@ -7903,7 +7959,7 @@ OSMIUM_API int32_t Osmium_RunClientSession(
 
     uint32_t decodedTotal = 0, renderedWindow = 0;
     double avgDecodeMs = 0.0;
-    bool firedStarted = false, hasRenderedFirstFrame = false;
+    bool firedStarted = false, hasRenderedFirstFrame = false, hasAcceptedFrame = false;
     uint64_t lastIdrReqMs = 0, lastStatsMs = NowMillis(), lastGamepadPollMs = 0;
     uint64_t lastDecodeFailureReportMs = 0;
 
@@ -7970,7 +8026,7 @@ OSMIUM_API int32_t Osmium_RunClientSession(
         }
         else
         {
-            if (!hasRenderedFirstFrame && !nextFrame.isKeyFrame)
+            if (!hasAcceptedFrame && !nextFrame.isKeyFrame)
             {
                 if (nowMs - lastIdrReqMs >= idrMinGapMs)
                 {
@@ -7987,13 +8043,15 @@ OSMIUM_API int32_t Osmium_RunClientSession(
                 stats.droppedFrames = droppedFrames.load();
                 stats.rttMs = t->GetLastRttMs();
 
-                bool h264DecodeFailure = false;
+                bool videoFailure = false;
+                bool presented = false;
                 bool ok = decoder.DecodeAndRenderFrame(
                     nextFrame.codecId, nextFrame.isKeyFrame, nextFrame.width, nextFrame.height, nextFrame.colorFlags,
-                    nextFrame.payload.data(), nextFrame.payload.size(), stats, decMs, h264DecodeFailure,
+                    nextFrame.payload.data(), nextFrame.payload.size(), stats, decMs, videoFailure, presented,
                     queuedAfterPop > 0);
 
-                if (ok)
+                hasAcceptedFrame = hasAcceptedFrame || ok;
+                if (presented)
                 {
                     hasRenderedFirstFrame = true;
                     decodedTotal++;
@@ -8009,14 +8067,14 @@ OSMIUM_API int32_t Osmium_RunClientSession(
                         }
                     }
                 }
-                if (!ok || h264DecodeFailure)
+                if (!ok || videoFailure)
                 {
-                    if (h264DecodeFailure)
+                    if (videoFailure)
                     {
                         std::lock_guard<std::mutex> lock(queueMutex);
                         decodeGate.RequireKeyframe();
                     }
-                    if (h264DecodeFailure && ReportH264DecodeFailure(t, nextFrame, nowMs, lastDecodeFailureReportMs))
+                    if (videoFailure && ReportVideoDecodeFailure(t, nextFrame, nowMs, lastDecodeFailureReportMs))
                     {
                         lastIdrReqMs = nowMs;
                     }
