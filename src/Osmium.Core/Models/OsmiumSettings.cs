@@ -487,6 +487,12 @@ public sealed class OsmiumSettings
         set;
     } = true;
 
+    public bool HostDisableEnergySaverDuringSession
+    {
+        get;
+        set;
+    } = true;
+
     public bool HostAllowPrivacyScreen
     {
         get;

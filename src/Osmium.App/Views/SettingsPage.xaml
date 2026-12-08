@@ -412,6 +412,14 @@
                                                       Toggled="HostPermissionSwitch_Toggled" />
                                     </controls:SettingsRowCard>
 
+                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                    <controls:SettingsRowCard x:Name="RowHostDisableEnergySaver" IsGrouped="True" ShowIcon="False">
+                                        <ToggleSwitch x:Name="HostDisableEnergySaverSwitch"
+                                                      Style="{StaticResource OsmiumCompactToggleStyle}"
+                                                      Toggled="HostPermissionSwitch_Toggled" />
+                                    </controls:SettingsRowCard>
+
                                     <Border x:Name="HostPrivacyScreenDivider"
                                             Style="{StaticResource OsmiumHorizontalDividerStyle}" />
 

@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
+using Osmium.Core.Interop;
 
 namespace Osmium.Core.Services;
 
@@ -107,7 +108,7 @@ internal sealed partial class WindowsSleepPrevention : IDisposable
                 threadRequestHeld |= threadRequest;
                 bool idleReset = SetThreadExecutionState(SystemRequired) != 0;
                 bool refresh = Interlocked.Exchange(ref _refreshRequested, 0) != 0;
-                byte powerSource = GetSystemPowerStatus(out var status) ? status.AcLineStatus : byte.MaxValue;
+                byte powerSource = WindowsPowerStatus.TryRead(out var status) ? status.AcLineStatus : WindowsPowerStatus.Unknown;
                 long nowMs = Environment.TickCount64;
                 if (refresh || powerSource != lastPowerSource || nowMs >= nextRefreshMs)
                 {
@@ -236,17 +237,6 @@ internal sealed partial class WindowsSleepPrevention : IDisposable
         public nint Context;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct SystemPowerStatus
-    {
-        public byte AcLineStatus;
-        public byte BatteryFlag;
-        public byte BatteryLifePercent;
-        public byte SystemStatusFlag;
-        public uint BatteryLifeTime;
-        public uint BatteryFullLifeTime;
-    }
-
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     private delegate uint PowerNotificationCallback(nint context, uint type, nint setting);
 
@@ -263,10 +253,6 @@ internal sealed partial class WindowsSleepPrevention : IDisposable
 
     [LibraryImport("kernel32.dll")]
     private static partial uint SetThreadExecutionState(uint flags);
-
-    [LibraryImport("kernel32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GetSystemPowerStatus(out SystemPowerStatus status);
 
     [LibraryImport("powrprof.dll")]
     private static partial uint PowerRegisterSuspendResumeNotification(

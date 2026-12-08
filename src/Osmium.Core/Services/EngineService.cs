@@ -216,6 +216,7 @@ public sealed class EngineService : IDisposable
 
         try
         {
+            WindowsEnergySaverSession.RestorePending(SettingsService.DataDirectory, Logging);
             string dbPath = Path.Combine(AppContext.BaseDirectory, "gamecontrollerdb.txt");
             if (!File.Exists(dbPath)) dbPath = string.Empty;
 

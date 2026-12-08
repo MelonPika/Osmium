@@ -1610,6 +1610,8 @@ public sealed partial class P2PCoordinator : IDisposable
                 HostSessionStartedAtUtc = DateTimeOffset.UtcNow;
                 ActiveHostSessionInfo = confirmedHostInfo;
                 auxCh = Volatile.Read(ref _hostAuxChannel);
+                if (_settings.Settings.HostDisableEnergySaverDuringSession)
+                    _hostEnergySaverSession = WindowsEnergySaverSession.TryStart(_settings.DataDirectory, _log);
             }
         }
 
@@ -1925,6 +1927,7 @@ public sealed partial class P2PCoordinator : IDisposable
         WebRtcPeerTransport? hostWebRtc;
         CancellationTokenSource? confirmCts;
         CancellationTokenSource? videoWatchdogCts;
+        WindowsEnergySaverSession? energySaverSession;
         uint? displaySlot;
         string? sid;
         string? peerId;
@@ -1945,6 +1948,8 @@ public sealed partial class P2PCoordinator : IDisposable
             hostWebRtc = _activeHostWebRtc;
             confirmCts = _hostConfirmTimeoutCts;
             videoWatchdogCts = _hostVideoWatchdogCts;
+            energySaverSession = _hostEnergySaverSession;
+            _hostEnergySaverSession = null;
             sid = _activeHostSessionId;
             peerId = _activeHostPeerId;
             wasEstablished = _hostSessionEstablished;
@@ -1974,6 +1979,8 @@ public sealed partial class P2PCoordinator : IDisposable
             HostSessionStartedAtUtc = null;
             ActiveHostSessionInfo = null;
         }
+
+        energySaverSession?.Dispose();
 
         if (confirmCts != null)
         {
