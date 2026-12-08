@@ -21,10 +21,11 @@ Future<T> waitForRelay<T>(
   RelayDeadline? showDeadline, {
   FutureOr<T> Function()? onTimeout,
 }) {
+  if (showDeadline == null) return future.timeout(timeout, onTimeout: onTimeout);
   final clock = Stopwatch()..start();
-  Duration remaining() => timeout - clock.elapsed;
-  showDeadline?.call(remaining);
-  return future.timeout(remaining(), onTimeout: onTimeout);
+  final result = future.timeout(timeout, onTimeout: onTimeout);
+  showDeadline(() => timeout - clock.elapsed);
+  return result;
 }
 
 /// Follows allocations while keeping the existing native transport and keys.
@@ -53,13 +54,13 @@ class CommunityRelayConnection {
   Future<bool> start(
     RelayFallbackEvent first, {
     RelayDeadline? showDeadline,
-    void Function(RelayQueueStatus queue)? showQueue,
+    void Function(RelayQueueStatus? queue)? showQueue,
   }) {
     void armDeadline(Duration limit) {
       final clock = Stopwatch()..start();
       Duration remaining() => limit - clock.elapsed;
       _deadline?.cancel();
-      _deadline = Timer(remaining(), () {
+      _deadline = Timer(limit, () {
         startupTimedOut = !_initial.isCompleted;
         close();
       });
@@ -69,6 +70,10 @@ class CommunityRelayConnection {
     final sid = first.sessionId.toUpperCase();
     _subscription = signaling.relayFallbackStream.listen((route) {
       if (route.sessionId.toUpperCase() == sid && route.channel == first.channel) {
+        if (!_initial.isCompleted && !route.unavailable &&
+            route.routeId.isNotEmpty && !_seen.contains(route.routeId)) {
+          showQueue?.call(null);
+        }
         _switch(route);
       }
     });
@@ -270,13 +275,12 @@ Future<({Stream<dynamic> stream, bool? flowControl})?> openRelayInbound(
   WebSocket socket,
   RelayFallbackEvent? route, {
   Future<bool> Function()? commit,
-  RelayDeadline? showDeadline,
 }) async {
   if (route == null) return (stream: socket, flowControl: null);
   final messages = StreamIterator<dynamic>(socket);
   var accepted = false;
   try {
-    if (!await waitForRelay(messages.moveNext(), const Duration(seconds: 5), showDeadline)) {
+    if (!await messages.moveNext().timeout(const Duration(seconds: 5))) {
       throw const FormatException('Missing relay proof');
     }
     final raw = messages.current;

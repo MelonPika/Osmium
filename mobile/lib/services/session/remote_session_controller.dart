@@ -515,13 +515,12 @@ class RemoteSessionController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _setPhase(SessionPhase next, String label, {int? relayCountdownSeconds}) {
+  void _setPhase(SessionPhase next, String label) {
     if (_disposed) return;
     if (next != SessionPhase.connectingRelay) _stopRelayCountdown();
     _phase = next;
     _sessionDebugLog?.record('phase', {'phase': next.name});
     _statusText = label;
-    _relayCountdownSeconds = relayCountdownSeconds;
     notifyListeners();
   }
 
@@ -1080,7 +1079,6 @@ class RemoteSessionController extends ChangeNotifier {
       );
 
 
-      bool relayAttempted = false;
       bool relayTimedOut = false;
       String text(String zh, String en) =>
           OsmiumI18n.languageCode.startsWith('zh') ? zh : en;
@@ -1090,7 +1088,7 @@ class RemoteSessionController extends ChangeNotifier {
             ? text('P2P 打洞失败', 'P2P hole punching failed')
             : text('直连/P2P 尝试失败', 'Direct/P2P connection failed');
       String connectionFailure() {
-        if (!relayAttempted) return failedDirectPath();
+        if (isLanVideo) return failedDirectPath();
         final relayFailure = relayTimedOut ? text('云端中继连接超时', 'Cloud relay connection timed out') : text('云端中继连接失败', 'Cloud relay connection failed');
         final directFailure = failedDirectPath();
         return skipDirectVideo ? relayFailure : text('连接失败（$directFailure，$relayFailure）', 'Connection failed ($directFailure, $relayFailure)');
@@ -1098,55 +1096,38 @@ class RemoteSessionController extends ChangeNotifier {
 
       Future<bool> switchToRelay() async {
         if (isLanVideo) return false;
-        relayAttempted = true;
         relayTimedOut = false;
         _stopRelayCountdown();
         var label = text('正在申请云端中继', 'Requesting Cloud Relay…');
         final visibility = Stopwatch();
-        Duration Function()? overall;
-        Duration Function()? step;
+        Duration Function()? deadline;
         void updateStatus() {
           if (aborted()) return;
-          final primary = overall?.call();
-          final current = step?.call();
-          final left = primary == null || current != null && current < primary
-              ? current
-              : primary;
-          final ms = left?.inMilliseconds ?? 0;
+          final ms = deadline?.call().inMilliseconds ?? 0;
           final seconds = visibility.elapsedMilliseconds >= 5000 && ms > 0
-              ? (ms + 999) ~/ 1000 : null;
+              ? (ms + 999) ~/ 1000
+              : null;
           if (_phase != SessionPhase.connectingRelay || label != _statusText) {
-            _setPhase(SessionPhase.connectingRelay, label, relayCountdownSeconds: seconds);
+            _relayCountdownSeconds = seconds;
+            _setPhase(SessionPhase.connectingRelay, label);
           } else if (_relayCountdownSeconds != seconds) {
             _relayCountdownSeconds = seconds;
             notifyListeners();
           }
         }
-        void showDeadline(Duration Function() remaining) {
+        void showDeadline(Duration Function()? next) {
           if (aborted()) return;
-          overall = remaining;
-          if (!visibility.isRunning) visibility.start();
-          _relayCountdown ??= Timer.periodic(const Duration(seconds: 1), (_) => updateStatus());
-          updateStatus();
-        }
-        void showStep(String stage, Duration Function()? remaining) {
-          if (aborted()) return;
-          label = stage;
-          step = remaining;
-          if (!visibility.isRunning && remaining != null) visibility.start();
-          if (visibility.isRunning) {
+          deadline = next;
+          if (next == null) {
+            _stopRelayCountdown();
+          } else {
+            if (!visibility.isRunning) visibility.start();
             _relayCountdown ??= Timer.periodic(const Duration(seconds: 1), (_) => updateStatus());
           }
           updateStatus();
         }
-        void connecting(Duration Function() remaining) =>
-            showStep(text('正在连接云端中继', 'Connecting to Cloud Relay…'), remaining);
-        void waitingForPeer(Duration Function()? remaining) =>
-            showStep(text('正在等待中继对端', 'Waiting for the relay peer…'), remaining);
-        void timedOut() => relayTimedOut = true;
-        void showQueue(RelayQueueStatus queue) {
-          label = OsmiumI18n.current.relayQueue(queue.position, queue.total);
-          step = null;
+        void showQueue(RelayQueueStatus? queue) {
+          label = queue == null ? OsmiumI18n.current.connectingToTheCloudRelay : OsmiumI18n.current.relayQueue(queue.position, queue.total);
           updateStatus();
         }
         updateStatus();
@@ -1170,7 +1151,7 @@ class RemoteSessionController extends ChangeNotifier {
             if (rf.relayToken.trim().isNotEmpty) relayToken = rf.relayToken;
             if (rf.relayPath.trim().isNotEmpty) relayPath = rf.relayPath;
           } on TimeoutException {
-            timedOut();
+            relayTimedOut = true;
           } catch (_) {}
         }
         if (aborted() || relayToken.trim().isEmpty) {
@@ -1183,8 +1164,8 @@ class RemoteSessionController extends ChangeNotifier {
           return false;
         }
 
-        overall = null;
-        showStep(text('正在连接云端中继', 'Connecting to Cloud Relay…'), null);
+        label = OsmiumI18n.current.connectingToTheCloudRelay;
+        showDeadline(null);
         final route = allocation;
         final bool relayOk;
         if (route != null && route.routeId.isNotEmpty) {
@@ -1194,11 +1175,7 @@ class RemoteSessionController extends ChangeNotifier {
             aborted,
             showDeadline: showDeadline,
             showQueue: showQueue,
-            onConnectWait: connecting,
-            onPeerWait: waitingForPeer,
-            onWaitTimeout: timedOut,
-            onAttempt: () => relayTimedOut = false,
-            onFailed: () => showStep(OsmiumI18n.current.connectingToTheCloudRelay, null),
+            onWaitTimeout: () => relayTimedOut = true,
           );
         } else {
           relayOk = await _connectCloudRelay(
@@ -1207,9 +1184,11 @@ class RemoteSessionController extends ChangeNotifier {
             relayToken: relayToken,
             sessionToken: sessionToken,
             aborted: aborted,
-            onConnectWait: connecting,
-            onPeerWait: waitingForPeer,
-            onWaitTimeout: timedOut,
+            onWait: (peer, remaining) {
+              label = peer ? text('正在等待中继对端', 'Waiting for the relay peer…') : OsmiumI18n.current.connectingToTheCloudRelay;
+              showDeadline(remaining);
+            },
+            onWaitTimeout: () => relayTimedOut = true,
           );
         }
         if (aborted() || !relayOk) {
@@ -1309,7 +1288,7 @@ class RemoteSessionController extends ChangeNotifier {
       var authOutcome = await authenticate(relay: usedRelay);
       if (aborted()) return;
 
-      if (authOutcome.$1 == 0 && !usedRelay && relayFallbackAllowed && _relayAttempts == 0) {
+      if (authOutcome.$1 == 0 && !usedRelay && !isLanVideo && relayFallbackAllowed && _relayAttempts == 0) {
         if (await switchToRelay()) {
           usedRelay = true;
           engine.setTransportKcpEnabled(
@@ -1320,15 +1299,13 @@ class RemoteSessionController extends ChangeNotifier {
             _setPhase(SessionPhase.authenticating, OsmiumI18n.current.verifyingTheSecurityKey);
             authOutcome = await authenticate(relay: true);
           }
+        } else {
+          if (!aborted()) _fail(connectionFailure());
+          return;
         }
       }
       if (aborted()) return;
       _reliableAuxTransport = usedRelay || bridge.kcpEnabled;
-
-      if (relayAttempted && !usedRelay) {
-        _fail(connectionFailure());
-        return;
-      }
       if (authOutcome.$1 <= 0) {
         _fail(authOutcome.$2.isNotEmpty ? authOutcome.$2 : OsmiumI18n.current.streamAuthenticationFailed);
         return;
@@ -1512,19 +1489,14 @@ class RemoteSessionController extends ChangeNotifier {
     bool liveSwitch = false,
     bool Function()? canOpen,
     RelayDeadline? showDeadline,
-    void Function(RelayQueueStatus)? showQueue,
-    RelayDeadline? onConnectWait,
-    void Function(Duration Function()? remaining)? onPeerWait,
+    void Function(RelayQueueStatus?)? showQueue,
     VoidCallback? onWaitTimeout,
-    VoidCallback? onAttempt,
-    VoidCallback? onFailed,
   }) async {
     _videoCommunityRelay?.close();
     var opened = false;
     final connection = _videoCommunityRelay = CommunityRelayConnection(
       signaling,
       (offer, cancelled, lost, commit) async {
-        if (!opened && !cancelled() && !aborted()) onAttempt?.call();
         final connected = await _connectCloudRelay(
           sessionId: route.sessionId,
           relayPath: offer.relayPath,
@@ -1535,16 +1507,9 @@ class RemoteSessionController extends ChangeNotifier {
           allocation: offer,
           commit: commit,
           requirePeerReady: liveSwitch,
-          onConnectWait: !opened && commit == null ? onConnectWait : null,
-          onPeerWait: !opened && commit == null ? onPeerWait : null,
-          onWaitTimeout: !opened && commit == null ? onWaitTimeout : null,
           canOpen: opened ? null : canOpen,
         );
-        if (connected) {
-          opened = true;
-        } else if (!opened && !cancelled() && !aborted()) {
-          onFailed?.call();
-        }
+        if (connected) opened = true;
         return connected;
       },
       (defer) {
@@ -1705,8 +1670,7 @@ class RemoteSessionController extends ChangeNotifier {
     void Function(String reason)? connectionLost,
     RelayFallbackEvent? allocation,
     CommitRelay? commit,
-    RelayDeadline? onConnectWait,
-    void Function(Duration Function()? remaining)? onPeerWait,
+    void Function(bool waitingForPeer, Duration Function()? remaining)? onWait,
     VoidCallback? onWaitTimeout,
     bool requirePeerReady = false,
     bool Function()? canOpen,
@@ -1725,9 +1689,7 @@ class RemoteSessionController extends ChangeNotifier {
       final headers = relayAdmissionHeaders(allocation, relayToken);
       final ws = await openVerifiedRelaySocket(
         relayUri, allocation?.node?.address, () => WebSocket.connect(relayUri.toString(), headers: headers), headers,
-        showDeadline: (remaining) {
-          if (!aborted()) onConnectWait?.call(remaining);
-        },
+        showDeadline: onWait == null ? null : (remaining) => onWait(false, remaining),
       );
       if (aborted() || canOpen?.call() == false || _transportHandle == null) {
         await ws.close();
@@ -1760,9 +1722,6 @@ class RemoteSessionController extends ChangeNotifier {
 
       final inbound = await openRelayInbound(
         signaling, ws, allocation,
-        showDeadline: (remaining) {
-          if (!aborted()) onConnectWait?.call(remaining);
-        },
         commit: commit == null ? null : () => commit(
           () => !aborted() && ws.readyState == WebSocket.open && bindNative(),
         ),
@@ -1848,17 +1807,11 @@ class RemoteSessionController extends ChangeNotifier {
         _flushRelayOutgoing(ws, transport);
       });
 
-      if (!peerReady.isCompleted && !requirePeerReady) onPeerWait?.call(null);
-      final ready = await waitForRelay(
-        peerReady.future,
+      if (!peerReady.isCompleted) onWait?.call(true, null);
+      final ready = await peerReady.future.timeout(
         const Duration(seconds: 12),
-        requirePeerReady && !peerReady.isCompleted
-            ? (remaining) => onPeerWait?.call(remaining) : null,
         onTimeout: () {
-          if (requirePeerReady) {
-            onWaitTimeout?.call();
-            return false;
-          }
+          if (requirePeerReady) return false;
           // The peer has not joined the route yet — usually because the host is
           // still finishing its own direct attempts, which on a long-RTT link
           // easily exceeds this window. Dropping the route here is what broke
@@ -3137,6 +3090,7 @@ class RemoteSessionController extends ChangeNotifier {
   void _stopRelayCountdown() {
     _relayCountdown?.cancel();
     _relayCountdown = null;
+    _relayCountdownSeconds = null;
   }
 
   Future<void> _cleanupNative({required bool notifySignaling}) {

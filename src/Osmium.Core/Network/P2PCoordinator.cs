@@ -1632,7 +1632,6 @@ public sealed partial class P2PCoordinator : IDisposable
                 int p2pPunchTimeoutMs = GetEffectiveP2pPunchTimeoutMs();
                 var epSb = new StringBuilder(128);
                 int transportRoute = 0;
-                bool directAttempted = false;
                 async Task<bool> TryDirectVideoAsync()
                 {
                     int punchOk = 0;
@@ -1656,7 +1655,6 @@ public sealed partial class P2PCoordinator : IDisposable
                             }
                         }
 
-                        directAttempted = true;
                         long attemptStartMs = Environment.TickCount64;
                         epSb.Clear();
                         punchOk = await Task.Run(() => NativeMethods.Osmium_ConnectPeerP2P(
@@ -1705,9 +1703,9 @@ public sealed partial class P2PCoordinator : IDisposable
                     string lastFailure = relayTimedOut
                         ? Tr("Conn_RelayStartupTimeout", "Cloud relay connection timed out")
                         : Tr("Conn_RelayFailed", "Cloud relay connection failed");
-                    return directAttempted
-                        ? Tr("Conn_MultiplePathsFailedFmt", "Connection failed ({0}, {1})", DirectFailure(), lastFailure)
-                        : lastFailure;
+                    return skipDirectVideo
+                        ? lastFailure
+                        : Tr("Conn_MultiplePathsFailedFmt", "Connection failed ({0}, {1})", DirectFailure(), lastFailure);
                 }
 
                 void ReportRelayWait(RelayStartupPhase phase, long deadline, RelayQueueStatus? queue = null)
@@ -1780,10 +1778,8 @@ public sealed partial class P2PCoordinator : IDisposable
                     if (!relayOk)
                     {
                         relayTimedOut = clientRelay.StartupTimedOut;
-                        ReportStage(RelayFailure());
-                        var failedRelay = clientRelay;
+                        clientRelay.Dispose();
                         clientRelay = null;
-                        await Task.Run(failedRelay.Dispose);
                         return false;
                     }
 

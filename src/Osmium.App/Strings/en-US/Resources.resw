@@ -796,7 +796,7 @@
   <data name="Conn_MultiplePathsFailedFmt" xml:space="preserve"><value>Connection failed ({0}, {1})</value></data>
   <data name="Conn_RelayQueue" xml:space="preserve"><value>Relay full - Position {0} of {1}</value></data>
   <data name="Acc_RegistrationDisabled" xml:space="preserve"><value>Registration is unavailable on this server.</value></data>
-  <data name="Conn_RelayFailed" xml:space="preserve"><value>Cloud relay connection failed</value></data>
+  <data name="Conn_RelayFailed" xml:space="preserve"><value>Could not connect to Cloud Relay</value></data>
   <data name="Conn_SwitchingRelay" xml:space="preserve"><value>Direct connection unavailable, switching to Cloud Relay...</value></data>
   <data name="Conn_ModeAutoFallback" xml:space="preserve"><value>No connection within 35 seconds, switching back to Automatic...</value></data>
   <data name="Conn_DirectOnlyNoRelay" xml:space="preserve"><value>No direct path available with the current connection method...</value></data>
