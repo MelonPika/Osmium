@@ -223,6 +223,8 @@
             </Grid>
         </NavigationView>
 
+        <Border x:Name="LaunchSplashHost" Grid.RowSpan="2" />
+
         <Grid x:Name="RemoteLockOverlay"
               Grid.Row="0"
               Grid.RowSpan="2"
