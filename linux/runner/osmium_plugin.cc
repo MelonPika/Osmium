@@ -58,6 +58,7 @@ struct DesktopBridge {
   FlMethodChannel* methods = nullptr;
   FlEventChannel* input = nullptr;
   FlEventChannel* deepLinks = nullptr;
+  FlEventChannel* permissionEvents = nullptr;
   OsmiumTexture* texture = nullptr;
   guint inhibition = 0;
 
@@ -124,6 +125,19 @@ void CreateSurface(DesktopBridge& bridge, FlMethodCall* call) {
       fl_value_new_int(fl_texture_get_id(FL_TEXTURE(bridge.texture))));
   fl_value_set_string_take(response, "surfaceHandleId", fl_value_new_int(bridge.texture->surface));
   Respond(call, response);
+}
+
+FlMethodErrorResponse* ListenForPermissionChanges(FlEventChannel* channel, FlValue*, gpointer) {
+  osmium::linux_desktop::SetWaylandPermissionChangedCallback([channel] {
+    g_autoptr(FlValue) event = fl_value_new_bool(true);
+    fl_event_channel_send(channel, event, nullptr, nullptr);
+  });
+  return nullptr;
+}
+
+FlMethodErrorResponse* StopListeningForPermissionChanges(FlEventChannel*, FlValue*, gpointer) {
+  osmium::linux_desktop::SetWaylandPermissionChangedCallback({});
+  return nullptr;
 }
 
 void Methods(FlMethodChannel*, FlMethodCall* call, gpointer data) {
@@ -228,8 +242,14 @@ void RegisterOsmiumPlugin(FlView* view, GtkWindow* window) {
   fl_method_channel_set_method_call_handler(bridge->methods, Methods, bridge, nullptr);
   bridge->input = fl_event_channel_new(messenger, "com.osmium.mac/input_events", FL_METHOD_CODEC(codec));
   bridge->deepLinks = fl_event_channel_new(messenger, "com.osmium.mac/deep_links", FL_METHOD_CODEC(codec));
+  bridge->permissionEvents = fl_event_channel_new(
+      messenger, "com.osmium.mac/host_permission_changes", FL_METHOD_CODEC(codec));
+  fl_event_channel_set_stream_handlers(bridge->permissionEvents,
+      ListenForPermissionChanges, StopListeningForPermissionChanges, nullptr, nullptr);
   g_signal_connect(view, "destroy", G_CALLBACK(+[](GtkWidget*, gpointer data) {
     auto* bridge = static_cast<DesktopBridge*>(data);
+    osmium::linux_desktop::SetWaylandPermissionChangedCallback({});
+    fl_event_channel_set_stream_handlers(bridge->permissionEvents, nullptr, nullptr, nullptr, nullptr);
     osmium::linux_desktop::ReleaseWaylandPermissions();
     bridge->PreventSleep(false);
     bridge->DestroySurface();
@@ -237,6 +257,7 @@ void RegisterOsmiumPlugin(FlView* view, GtkWindow* window) {
     g_object_unref(bridge->methods);
     g_object_unref(bridge->input);
     g_object_unref(bridge->deepLinks);
+    g_object_unref(bridge->permissionEvents);
     g_object_unref(bridge->registrar);
     delete bridge;
   }), bridge);
