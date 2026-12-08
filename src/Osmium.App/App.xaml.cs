@@ -161,7 +161,10 @@ public partial class App : Application
         }
         else
         {
-            MainWindowInstance.ShowLaunchSplash();
+            if (s.ShowLaunchAnimation)
+            {
+                MainWindowInstance.ShowLaunchSplash();
+            }
             MainWindowInstance.Activate();
         }
 

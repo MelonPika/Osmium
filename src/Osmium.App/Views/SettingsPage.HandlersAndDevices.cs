@@ -523,6 +523,7 @@ public sealed partial class SettingsPage : Page
                            s.HideToTrayOnMinimize != HideToTrayOnMinimizeSwitch.IsOn;
         s.CloseToTray = CloseToTraySwitch.IsOn;
         s.HideToTrayOnMinimize = HideToTrayOnMinimizeSwitch.IsOn;
+        s.ShowLaunchAnimation = ShowLaunchAnimationSwitch.IsOn;
         s.EnableSharedClipboard = SharedClipboardDefaultSwitch.IsOn;
         s.SharedClipboardSyncImages = SharedClipboardImagesSwitch.IsOn;
         s.EnableFileTransfer = FileTransferDefaultSwitch.IsOn;

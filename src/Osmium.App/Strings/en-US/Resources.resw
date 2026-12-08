@@ -170,6 +170,7 @@
   <data name="Set_KeepAwakeDesc" xml:space="preserve"><value>Keep this PC available for remote access by preventing automatic sleep while Osmium is running</value></data>
   <data name="Set_CloseToTray" xml:space="preserve"><value>Hide to System Tray on Close</value></data>
   <data name="Set_HideToTrayOnMinimize" xml:space="preserve"><value>Hide Directly to System Tray on Minimize</value></data>
+  <data name="Set_ShowLaunchAnimation" xml:space="preserve"><value>Launch Animation</value></data>
   <data name="Set_AutoStart" xml:space="preserve"><value>Launch at Windows Startup</value></data>
   <data name="Set_AutoStartDesc" xml:space="preserve"><value>Automatically start Osmium when signing in to Windows</value></data>
   <data name="Tray_OpenMain" xml:space="preserve"><value>Open Osmium</value></data>

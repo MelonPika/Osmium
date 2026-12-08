@@ -790,6 +790,12 @@ public sealed class OsmiumSettings
         set;
     } = false;
 
+    public bool ShowLaunchAnimation
+    {
+        get;
+        set;
+    } = true;
+
     public bool HostNotifyOnConnect
     {
         get;

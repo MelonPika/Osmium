@@ -544,6 +544,7 @@ public sealed partial class SettingsPage : Page
         KeepAwakeSwitch.IsOn = s.KeepAwake;
         CloseToTraySwitch.IsOn = s.CloseToTray;
         HideToTrayOnMinimizeSwitch.IsOn = s.HideToTrayOnMinimize;
+        ShowLaunchAnimationSwitch.IsOn = s.ShowLaunchAnimation;
         SharedClipboardDefaultSwitch.IsOn = s.EnableSharedClipboard;
         SharedClipboardImagesSwitch.IsOn = s.SharedClipboardSyncImages;
         SelectByTag(SharedClipboardMaxSizeCombo, Math.Clamp(s.SharedClipboardMaxSizeMb, 2, 32).ToString());
@@ -589,6 +590,8 @@ public sealed partial class SettingsPage : Page
         RowKeepAwake.Description = LocalizationService.GetString("Set_KeepAwakeDesc");
         RowCloseToTray.Title = LocalizationService.GetString("Set_CloseToTray");
         RowHideToTrayOnMinimize.Title = LocalizationService.GetString("Set_HideToTrayOnMinimize");
+        RowShowLaunchAnimation.Title = LocalizationService.GetString("Set_ShowLaunchAnimation");
+        AutomationProperties.SetName(ShowLaunchAnimationSwitch, RowShowLaunchAnimation.Title);
         RowLaunchOnStartup.Title = LocalizationService.GetString("Set_AutoStart");
         RowLaunchOnStartup.Description = LocalizationService.GetString("Set_AutoStartDesc");
         RowServiceAutoStart.Title = LocalizationService.GetString("Set_ServiceAutoStart");
