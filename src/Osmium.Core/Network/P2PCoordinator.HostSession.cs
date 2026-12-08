@@ -83,9 +83,22 @@ public sealed partial class P2PCoordinator : IDisposable
 
             if (HasActiveHostPipeline)
             {
-                await _signaling.SendConnectRejectAsync(args.SessionId, args.ClientDeviceId, "HOST_BUSY",
-                    "Another remote control session is already active");
-                return;
+                bool sameController;
+                lock (_hostLock)
+                {
+                    sameController = _activeHostHandle != IntPtr.Zero &&
+                                     string.Equals(_activeHostPeerId, peerId, StringComparison.Ordinal);
+                }
+
+                // The same controller is allowed to re-authenticate so it can replace a
+                // session that has not hit its keepalive timeout yet. Different devices
+                // are still rejected before any authentication work is done.
+                if (!sameController)
+                {
+                    await _signaling.SendConnectRejectAsync(args.SessionId, args.ClientDeviceId, "HOST_BUSY",
+                        "Another remote control session is already active");
+                    return;
+                }
             }
 
             bool relayOnly = _settings.Settings.RelayOnly || args.RelayOnly;
@@ -320,6 +333,39 @@ public sealed partial class P2PCoordinator : IDisposable
                     await _signaling.SendConnectRejectAsync(args.SessionId, args.ClientDeviceId, "INVALID_ACCESS_CODE",
                         "Invalid remote access code");
                     return;
+                }
+
+                if (HasActiveHostPipeline)
+                {
+                    string? staleSessionId;
+                    bool sameController;
+                    lock (_hostLock)
+                    {
+                        sameController = _activeHostHandle != IntPtr.Zero &&
+                                         string.Equals(_activeHostPeerId, peerId, StringComparison.Ordinal);
+                        staleSessionId = _activeHostSessionId;
+                    }
+
+                    if (!sameController)
+                    {
+                        await _signaling.SendConnectRejectAsync(args.SessionId, args.ClientDeviceId, "HOST_BUSY",
+                            "Another remote control session is already active");
+                        return;
+                    }
+
+                    // The controller already proved it owns the access code. Its previous
+                    // session can be stuck waiting for the 15-35 second peer keepalive
+                    // timeout after a media path drop, so replace it with this new session.
+                    _log.Info($"Controller {peerId} reconnected; replacing host session {staleSessionId}");
+                    StopHostSession(notifyPeer: true,
+                        notifyEndedReason: "Controller reconnected with a new session",
+                        expectedSessionId: staleSessionId);
+                    if (HasActiveHostPipeline)
+                    {
+                        await _signaling.SendConnectRejectAsync(args.SessionId, args.ClientDeviceId, "HOST_BUSY",
+                            "Another remote control session is already active");
+                        return;
+                    }
                 }
 
                 string localCandidatesJson;
