@@ -101,13 +101,9 @@ class PlatformBridge {
   static const _methodChannel = MethodChannel('com.osmium.mac/native');
   static const _eventChannel = EventChannel('com.osmium.mac/input_events');
   static const _deepLinkChannel = EventChannel('com.osmium.mac/deep_links');
-  static const _hostPermissionChannel = EventChannel(
-    'com.osmium.mac/host_permission_changes',
-  );
 
   Stream<NativeInputEvent>? _events;
   Stream<String>? _deepLinks;
-  Stream<void>? _hostPermissionChanges;
   String? _lastClipboardText;
   String? _remoteClipboardText;
   int _clipboardRevision = 0;
@@ -189,6 +185,11 @@ class PlatformBridge {
           ?.whereType<String>()
           .toList() ??
       const [];
+
+  static const _hostPermissionChannel = EventChannel(
+    'com.osmium.mac/host_permission_changes',
+  );
+  Stream<void>? _hostPermissionChanges;
 
   Stream<void> get hostPermissionChanges => _hostPermissionChanges ??=
       _hostPermissionChannel.receiveBroadcastStream().map<void>((_) {});
