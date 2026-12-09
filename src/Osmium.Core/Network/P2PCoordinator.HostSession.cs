@@ -1377,8 +1377,8 @@ public sealed partial class P2PCoordinator : IDisposable
                     _hostSessionEstablished = false;
                     _pendingHostSessionInfo = activeInfo;
                     _pendingHostRefreshTempCode = !args.SameAccountVerified &&
-                                                  _settings.Identity.RefreshPolicy !=
-                                                  AccessCodeRefreshPolicy.ManualOnly;
+                                                  _settings.Identity.RefreshPolicy ==
+                                                  AccessCodeRefreshPolicy.AfterEachSession;
                     _hostConfirmTimeoutCts?.Cancel();
                     _hostConfirmTimeoutCts?.Dispose();
                     _hostConfirmTimeoutCts = confirmWatchdogCts;
@@ -1637,6 +1637,7 @@ public sealed partial class P2PCoordinator : IDisposable
             if (shouldRefreshTempCode)
             {
                 _settings.RefreshTemporaryAccessCode();
+                _log.Info("Temporary access code rotated for new connections after host session confirmation");
             }
 
             _log.Info($"Host session mutually confirmed by both peers: {sessionId}");
