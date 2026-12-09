@@ -4549,6 +4549,30 @@ abstract class AppLocalizations {
   /// **'Key layouts'**
   String get layoutExchangeTitle;
 
+  String get layoutExchangeDetails;
+
+  String get layoutExchangePublisher;
+
+  String get layoutExchangeComponents;
+
+  String get layoutExchangeLike;
+
+  String get layoutExchangeUnlike;
+
+  String get layoutExchangeFavorite;
+
+  String get layoutExchangeUnfavorite;
+
+  String get layoutExchangeFavoritesOnly;
+
+  String get layoutExchangeUpdate;
+
+  String get layoutExchangeUpdated;
+
+  String get layoutExchangeUpdateRejected;
+
+  String get layoutExchangeTemplateEmpty;
+
   /// No description provided for @layoutExchangeInbox.
   ///
   /// In en, this message translates to:

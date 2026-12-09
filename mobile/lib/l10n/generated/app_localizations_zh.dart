@@ -2541,6 +2541,42 @@ class AppLocalizationsZh extends AppLocalizations {
   String get layoutExchangeTitle => '键位模板';
 
   @override
+  String get layoutExchangeDetails => '模板详情';
+
+  @override
+  String get layoutExchangePublisher => '发布者';
+
+  @override
+  String get layoutExchangeComponents => '模板组件';
+
+  @override
+  String get layoutExchangeLike => '点赞';
+
+  @override
+  String get layoutExchangeUnlike => '取消点赞';
+
+  @override
+  String get layoutExchangeFavorite => '收藏';
+
+  @override
+  String get layoutExchangeUnfavorite => '取消收藏';
+
+  @override
+  String get layoutExchangeFavoritesOnly => '只看收藏';
+
+  @override
+  String get layoutExchangeUpdate => '更新模板';
+
+  @override
+  String get layoutExchangeUpdated => '模板已更新。';
+
+  @override
+  String get layoutExchangeUpdateRejected => '更新未通过敏感词审核，原版本已保留。';
+
+  @override
+  String get layoutExchangeTemplateEmpty => '请至少添加一个模板按键。';
+
+  @override
   String get layoutExchangeInbox => '收件箱';
 
   @override
