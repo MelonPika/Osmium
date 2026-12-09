@@ -2713,6 +2713,22 @@ abstract class AppLocalizations {
   /// **'About'**
   String get about;
 
+  String get aboutGithubRepository;
+
+  String get aboutGithubContributors;
+
+  String get aboutViewContributors;
+
+  String get aboutVersion;
+
+  String get aboutBuildHash;
+
+  String get aboutBuildInfoUnavailable;
+
+  String get aboutOpenSourceLicenses;
+
+  String get aboutLinkFailed;
+
   /// No description provided for @checkForUpdates.
   ///
   /// In en, this message translates to:

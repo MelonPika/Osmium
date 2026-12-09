@@ -1467,6 +1467,30 @@ class AppLocalizationsZh extends AppLocalizations {
   String get about => '关于';
 
   @override
+  String get aboutGithubRepository => 'GitHub开源地址';
+
+  @override
+  String get aboutGithubContributors => 'GitHub贡献者';
+
+  @override
+  String get aboutViewContributors => '在GitHub查看完整名单';
+
+  @override
+  String get aboutVersion => '软件版本号';
+
+  @override
+  String get aboutBuildHash => '编译Git哈希';
+
+  @override
+  String get aboutBuildInfoUnavailable => '不可用';
+
+  @override
+  String get aboutOpenSourceLicenses => '开源许可';
+
+  @override
+  String get aboutLinkFailed => '无法打开链接';
+
+  @override
   String get checkForUpdates => '检查更新';
 
   @override

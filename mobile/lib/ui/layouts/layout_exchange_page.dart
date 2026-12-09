@@ -829,8 +829,7 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
               ),
             ),
           Expanded(
-            child: RefreshIndicator(
-              color: OsmiumColors.brand(isDark),
+            child: MobilePullToRefresh(
               onRefresh: () async {
                 if (!_action) await _load();
               },
@@ -841,9 +840,7 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
                   16,
                   MediaQuery.paddingOf(context).bottom + 24,
                 ),
-                physics: const AlwaysScrollableScrollPhysics(
-                  parent: BouncingScrollPhysics(),
-                ),
+                physics: MobilePullToRefresh.physics,
                 children: [
                   if (view == null) ...[
                     MobileCard(

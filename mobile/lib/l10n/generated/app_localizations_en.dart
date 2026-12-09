@@ -1506,6 +1506,30 @@ class AppLocalizationsEn extends AppLocalizations {
   String get about => 'About';
 
   @override
+  String get aboutGithubRepository => 'GitHub source code';
+
+  @override
+  String get aboutGithubContributors => 'GitHub contributors';
+
+  @override
+  String get aboutViewContributors => 'View all contributors on GitHub';
+
+  @override
+  String get aboutVersion => 'App version';
+
+  @override
+  String get aboutBuildHash => 'Build Git hash';
+
+  @override
+  String get aboutBuildInfoUnavailable => 'Unavailable';
+
+  @override
+  String get aboutOpenSourceLicenses => 'Open-source licenses';
+
+  @override
+  String get aboutLinkFailed => 'Unable to open the link';
+
+  @override
   String get checkForUpdates => 'Check for updates';
 
   @override

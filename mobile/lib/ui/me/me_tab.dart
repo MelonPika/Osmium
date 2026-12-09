@@ -157,8 +157,8 @@ class _MeTabState extends ConsumerState<MeTab> {
 
     return Container(
       color: OsmiumColors.pageBg(isDark),
-      child: RefreshIndicator(
-        color: OsmiumColors.brand(isDark),
+      child: MobilePullToRefresh(
+        topInset: topPad,
         onRefresh: () async {
           if (app.isLoggedIn) {
             await app.refreshAccountProfile();
@@ -168,9 +168,7 @@ class _MeTabState extends ConsumerState<MeTab> {
           builder: (context, constraints) {
             final hPad = responsiveHorizontalPadding(constraints.maxWidth);
             return ListView(
-              physics: const AlwaysScrollableScrollPhysics(
-                parent: BouncingScrollPhysics(),
-              ),
+              physics: MobilePullToRefresh.physics,
               padding: EdgeInsets.fromLTRB(
                 hPad,
                 topPad + 16,

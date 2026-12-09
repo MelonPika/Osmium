@@ -10,6 +10,71 @@ import 'package:osmium_mobile/core/models/stream_display_options.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
 
+class MobilePullToRefresh extends StatefulWidget {
+  const MobilePullToRefresh({
+    super.key,
+    required this.onRefresh,
+    required this.child,
+    this.topInset = 0,
+  });
+
+  static const physics = AlwaysScrollableScrollPhysics(
+    parent: ClampingScrollPhysics(),
+  );
+
+  final Future<void> Function() onRefresh;
+  final Widget child;
+  final double topInset;
+
+  @override
+  State<MobilePullToRefresh> createState() => _MobilePullToRefreshState();
+}
+
+class _MobilePullToRefreshState extends State<MobilePullToRefresh> {
+  bool _refreshing = false;
+  bool _failed = false;
+
+  Future<void> _refresh() async {
+    if (_refreshing) return;
+    setState(() {
+      _refreshing = true;
+      _failed = false;
+    });
+    try {
+      await widget.onRefresh();
+    } catch (error, stack) {
+      _failed = true;
+      FlutterError.reportError(
+        FlutterErrorDetails(exception: error, stack: stack),
+      );
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return MiuixPullToRefresh(
+      isRefreshing: _refreshing,
+      onRefresh: _refresh,
+      contentPadding: EdgeInsets.only(top: widget.topInset),
+      color: OsmiumColors.brand(isDark),
+      refreshTexts: [
+        l10n.pullToRefresh,
+        l10n.releaseToRefresh,
+        l10n.refreshing,
+        _failed ? '' : l10n.refreshed,
+      ],
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(overscroll: false),
+        child: widget.child,
+      ),
+    );
+  }
+}
+
 /// Clean rounded card (#FFFFFF in light mode, 14dp corner radius, subtle airy
 /// elevation, zero heavy borders).
 class MobileCard extends StatelessWidget {
