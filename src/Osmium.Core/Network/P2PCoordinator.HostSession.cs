@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
@@ -1925,6 +1926,10 @@ public sealed partial class P2PCoordinator : IDisposable
         }
     }
 
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool LockWorkStation();
+
     private void StopNativeHostSession(IntPtr handle)
     {
         if (handle == IntPtr.Zero) return;
@@ -1959,6 +1964,7 @@ public sealed partial class P2PCoordinator : IDisposable
         string? peerId;
         bool hadSession;
         bool wasEstablished;
+        bool lockScreen;
         lock (_hostLock)
         {
             if (expectedSessionId != null &&
@@ -1981,6 +1987,7 @@ public sealed partial class P2PCoordinator : IDisposable
             sid = _activeHostSessionId;
             peerId = _activeHostPeerId;
             wasEstablished = _hostSessionEstablished;
+            lockScreen = wasEstablished && _settings.Settings.HostLockScreenAfterSession;
             hadSession = handle != IntPtr.Zero || transport != IntPtr.Zero || audioTransport != IntPtr.Zero ||
                          hostRelay != null || hostAudioRelay != null || hostWebRtc != null ||
                          _activeHostDisplaySlot.HasValue;
@@ -2142,6 +2149,10 @@ public sealed partial class P2PCoordinator : IDisposable
             // abandon 模式下显示拓扑要等旧的原生会话释放后再恢复，
             // 否则可能卡在这里，让 _stoppingHost 一直为 true 而拒绝新连接。
             if (!abandonNative) RestoreHostDisplayBehavior(displaySlot);
+            if (lockScreen && !LockWorkStation())
+            {
+                _log.Warn($"Windows screen-lock request failed: {Marshal.GetLastPInvokeError()}");
+            }
             _stoppingHost = false;
             if (wasEstablished)
             {
