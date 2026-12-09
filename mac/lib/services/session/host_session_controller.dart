@@ -119,14 +119,14 @@ class HostSessionController extends ChangeNotifier {
         disconnectExtendedDisplay(sid, notifyPeer: false);
         return;
       }
-      final attempt = _attempt;
-      if (attempt?.request.sessionId == sid) {
-        if (event.$2 == SignalingClient.peerOfflineReason &&
-            _isDirectRoute(attempt?.transport)) {
-          return;
-        }
-        _end(notifyPeer: false);
+      final owner = _attempt;
+      final attempt = owner?.request.sessionId == sid ? owner : _replacement;
+      if (attempt == null || attempt.request.sessionId != sid) return;
+      if (event.$2 == SignalingClient.peerOfflineReason &&
+          _isDirectRoute(attempt.transport)) {
+        return;
       }
+      _cancelAttempt(attempt, notifyPeer: false);
     });
   }
 
@@ -168,6 +168,7 @@ class HostSessionController extends ChangeNotifier {
   late final StreamSubscription<IncomingConnectEvent> _incoming;
   late final StreamSubscription<(String, String)> _ended;
   _HostAttempt? _attempt;
+  _HostAttempt? _replacement;
   final Map<String, _ExtendedDisplayRuntime> _extendedDisplays = {};
   bool _enabled = false, _changing = false, _disposed = false;
   String? _controllerTargetId;
@@ -199,7 +200,8 @@ class HostSessionController extends ChangeNotifier {
   }
 
   bool get enabled => _enabled;
-  bool get canAcceptConnection => _enabled && _attempt == null;
+  bool get canAcceptConnection =>
+      _enabled && _attempt == null && _replacement == null;
   bool get changing => _changing;
   String get code => _enabled ? _code : '';
   String? get error => _error;
@@ -482,7 +484,7 @@ class HostSessionController extends ChangeNotifier {
   }
 
   void refreshCode() {
-    if (_enabled && _attempt == null) {
+    if (canAcceptConnection) {
       _rotateCode();
       _changed();
     }
@@ -514,10 +516,19 @@ class HostSessionController extends ChangeNotifier {
     };
   }
 
-  void _end({bool notifyPeer = true}) {
-    final attempt = _attempt;
-    if (attempt == null || attempt.cancelled.isCompleted) return;
+  void _end() {
+    if (_replacement case final pending?) _cancelAttempt(pending);
+    if (_attempt case final owner?) _cancelAttempt(owner);
+  }
+
+  void _cancelAttempt(_HostAttempt attempt, {bool notifyPeer = true}) {
+    if (!attempt.active) return;
     attempt.cancelled.complete();
+    attempt.relay?.close();
+    if (identical(_replacement, attempt)) {
+      _replacement = null;
+      _changed();
+    }
     attempt.portMapping?.dispose();
     attempt.fileWorkspace?.dispose();
     final transport = attempt.transport;
@@ -567,11 +578,16 @@ class HostSessionController extends ChangeNotifier {
         'Mac host disabled remote control',
       );
     }
-    if (_attempt != null) {
-      if (_attempt!.request.sessionId != sid) {
-        _reject(request, 'HOST_BUSY', 'Mac host is busy');
-      }
+    final previous = _attempt;
+    if (previous?.request.sessionId == sid ||
+        _replacement?.request.sessionId == sid) {
       return;
+    }
+    if (_replacement != null ||
+        (previous != null &&
+            (!previous.handshakeStarted ||
+                previous.request.clientId != request.clientId))) {
+      return _reject(request, 'HOST_BUSY', 'Mac host is busy');
     }
     final settings = _settings();
     final relayOnly = settings.relayOnly || request.relayOnly;
@@ -592,9 +608,13 @@ class HostSessionController extends ChangeNotifier {
       );
     }
     final attempt = _HostAttempt(request);
-    _attempt = attempt;
-    _error = null;
-    _changed();
+    if (previous == null) {
+      _attempt = attempt;
+      _error = null;
+      _changed();
+    } else {
+      _replacement = attempt;
+    }
     final token = Uint8List.fromList(
       List.generate(
         16,
@@ -689,6 +709,7 @@ class HostSessionController extends ChangeNotifier {
         (e) => e.$1 == sid && e.$2 == request.clientId,
         const Duration(seconds: 15),
       );
+      attempt.handshakeStarted = true;
       if (!_signaling.sendJson({
         'type': 'connect_challenge',
         'sessionId': sid,
@@ -719,7 +740,24 @@ class HostSessionController extends ChangeNotifier {
         );
       }
       authenticated = true;
-
+      if (previous != null) {
+        if (!_enabled || isControllingDevice(request.clientId)) {
+          return _reject(request, 'HOST_BUSY', 'Mac host is busy');
+        }
+        _cancelAttempt(previous);
+        final released = await attempt.race(
+          previous.released.future,
+          const Duration(seconds: 15),
+        );
+        if (!attempt.active) return;
+        if (released != true || _attempt != null || !_enabled) {
+          return _reject(request, 'HOST_BUSY', 'Mac host is busy');
+        }
+        _replacement = null;
+        _attempt = attempt;
+        _error = null;
+        _changed();
+      }
       _engine.setNatPunchConservative(settings.conservativeNatPunch);
       final (stunHost, stunPort) = _signaling.stunEndpoint(
         relayOnly: relayOnly,
@@ -1165,7 +1203,7 @@ class HostSessionController extends ChangeNotifier {
       }
     } catch (_) {
       if (attempt.active) {
-        _error = '无法建立远程控制连接。';
+        if (identical(_attempt, attempt)) _error = '无法建立远程控制连接。';
         if (!tunnelReady) {
           _reject(request, 'TRANSPORT_ERROR', 'Cannot start Mac host session');
         }
@@ -1200,14 +1238,18 @@ class HostSessionController extends ChangeNotifier {
       _engine.destroyTransport(transport);
       material?.aesKey32.fillRange(0, 32, 0);
       material?.authTag32.fillRange(0, 32, 0);
-      _attempt = null;
-      if (tunnelReady &&
-          refreshesCodeAfterSession(
-            _settings().accessCodeRefreshPolicy,
-            sameAccount: request.sameAccountVerified,
-          )) {
-        _rotateCode();
+      if (identical(_replacement, attempt)) _replacement = null;
+      if (identical(_attempt, attempt)) {
+        _attempt = null;
+        if (tunnelReady &&
+            refreshesCodeAfterSession(
+              _settings().accessCodeRefreshPolicy,
+              sameAccount: request.sameAccountVerified,
+            )) {
+          _rotateCode();
+        }
       }
+      attempt.released.complete(true);
       _changed();
     }
   }
@@ -1912,6 +1954,8 @@ class _HostAttempt implements _ActiveSignal {
   _HostAttempt(this.request);
   final IncomingConnectEvent request;
   final cancelled = Completer<void>();
+  final released = Completer<bool>();
+  bool handshakeStarted = false;
   @override
   bool get active => !cancelled.isCompleted;
   bool streaming = false;
