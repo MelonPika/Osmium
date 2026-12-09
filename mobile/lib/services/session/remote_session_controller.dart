@@ -444,6 +444,8 @@ class RemoteSessionController extends ChangeNotifier {
   AuxTransferChannel? _auxChannel;
   PortMappingClient? _portMapping;
   StreamSubscription<NativeInputEvent>? _nativeInputSub;
+  final Map<Object, WinKeySpec> _pressedPhysicalKeys = {};
+  bool _physicalKeyboardActive = false;
   StreamSubscription<(String, String)>? _sessionEndSub;
   StreamSubscription<String>? _relayBitrateSub;
   StreamSubscription<String>? _sessionEstablishedSub;
@@ -2421,6 +2423,17 @@ class RemoteSessionController extends ChangeNotifier {
           engine.sendMouseWheel(_sessionHandle, dx: dx, dy: dy);
         }
         break;
+      case NativePhysicalKeyEvent(
+        :final deviceId,
+        :final scanCode,
+        :final keyCode,
+        :final isDown,
+      ):
+        final key = WinKeys.fromAndroidKeyboardKey(scanCode, keyCode);
+        if (key != null) {
+          sendPhysicalKey((deviceId, scanCode, keyCode), key, isDown);
+        }
+        break;
       case NativeGamepadEvent():
         if (!_viewOnly) {
           engine.sendGamepad(
@@ -2658,6 +2671,38 @@ class RemoteSessionController extends ChangeNotifier {
       isDown: isDown,
       isExtended: key.isExtended,
     );
+  }
+
+  void setPhysicalKeyboardActive(bool active) {
+    if (_physicalKeyboardActive == active) return;
+    _physicalKeyboardActive = active;
+    if (!active) {
+      for (final key in _pressedPhysicalKeys.values.toSet()) {
+        sendKey(key, false);
+      }
+      _pressedPhysicalKeys.clear();
+    }
+    if (Platform.isAndroid) {
+      unawaited(
+        platformBridge.setPhysicalKeyboardCapture(
+          scanCodes: active ? WinKeys.androidKeyboardScanCodes : const [],
+          keyCodes: active ? WinKeys.androidKeyboardKeyCodes : const [],
+        ),
+      );
+    }
+  }
+
+  void sendPhysicalKey(Object identity, WinKeySpec key, bool isDown) {
+    if (isDown) {
+      if (!_physicalKeyboardActive || _viewOnly || _sessionHandle == null) return;
+      _pressedPhysicalKeys[identity] = key;
+      sendKey(key, true);
+    } else {
+      final pressed = _pressedPhysicalKeys.remove(identity);
+      if (pressed != null && !_pressedPhysicalKeys.containsValue(pressed)) {
+        sendKey(pressed, false);
+      }
+    }
   }
 
   void tapKey(WinKeySpec key) {
@@ -2928,6 +2973,7 @@ class RemoteSessionController extends ChangeNotifier {
   /// Stops (or resumes) sending input while keeping the picture live.
   void toggleViewOnly() {
     if (viewOnlyLocked) return;
+    if (!_viewOnly) setPhysicalKeyboardActive(false);
     _viewOnly = !_viewOnly;
     if (Platform.isAndroid &&
         _settings.controlMode == ControlMode.precisionMouse) {
@@ -3083,6 +3129,7 @@ class RemoteSessionController extends ChangeNotifier {
   }
 
   Future<void> _cleanupNative({required bool notifySignaling}) {
+    setPhysicalKeyboardActive(false);
     _stopRelayCountdown();
     if (notifySignaling) _sendSessionEnd('CLIENT_CLOSED', failed: false);
     final pending = _cleanupFuture;
